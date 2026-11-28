@@ -220,7 +220,7 @@ export async function loginAdminWithUniqueCode(
 ): Promise<{ ok: boolean; error?: string }> {
   const clean = code.trim();
   if (!clean) {
-    return { ok: false, error: 'Masukkan kode unik penjual terlebih dahulu.' };
+    return { ok: false, error: 'Masukkan kode unik terlebih dahulu.' };
   }
 
   if (IS_DEMO_MODE) {
@@ -233,7 +233,7 @@ export async function loginAdminWithUniqueCode(
     if (!isValid) {
       return {
         ok: false,
-        error: 'Kode unik penjual tidak valid. Periksa kembali kode akses Anda.',
+        error: 'Kode unik tidak valid. Periksa kembali kode akses Anda.',
       };
     }
 
@@ -253,7 +253,7 @@ export async function loginAdminWithUniqueCode(
       error:
         err instanceof ApiError
           ? err.message
-          : 'Gagal memverifikasi kode unik penjual.',
+          : 'Gagal memverifikasi kode unik.',
     };
   }
 }

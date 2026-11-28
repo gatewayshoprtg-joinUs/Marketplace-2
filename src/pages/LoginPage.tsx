@@ -3,7 +3,6 @@ import { Eye, EyeOff, KeyRound, Loader2, X } from 'lucide-react';
 import { IS_DEMO_MODE } from '../config/storeConfig';
 import { PublicStoreConfig } from '../types/marketplace';
 import {
-  DEMO_ADMIN_ACCESS_CODE,
   loginAdminWithUniqueCode,
   loginDemoBuyerWithGoogle,
 } from '../lib/apiClient';
@@ -88,7 +87,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     try {
       const res = await loginAdminWithUniqueCode(adminCode, stayLoggedIn);
       if (!res.ok) {
-        setErrorMsg(res.error || 'Kode unik penjual tidak valid.');
+        setErrorMsg(res.error || 'Kode unik tidak valid.');
         return;
       }
       await onLoginSuccess();
@@ -112,10 +111,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({
             {adminCodeMode ? (
               <div className="space-y-1 pt-1">
                 <h1 className="font-display text-lg font-bold text-slate-900">
-                  Akses Pusat Penjual
+                  Kode Unik
                 </h1>
                 <p className="text-xs text-slate-500 leading-relaxed">
-                  Masukkan kode unik penjual untuk mengelola pesanan, produk, dan pengaturan toko.
+                  Masukkan kode unik untuk masuk ke dashboard pengelolaan.
                 </p>
               </div>
             ) : (
@@ -174,7 +173,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                   }}
                   className="text-xs font-semibold text-slate-500 hover:text-slate-800 underline underline-offset-4 py-1"
                 >
-                  Masuk sebagai Penjual (Kode Unik)
+                  Kode Unik
                 </button>
               </div>
             </div>
@@ -186,7 +185,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                   htmlFor="admin-unique-code"
                   className="block text-xs font-semibold text-slate-700 mb-1.5"
                 >
-                  Kode Unik Penjual
+                  Kode Unik
                 </label>
                 <div className="flex items-center gap-2.5 rounded-xl border border-slate-300 focus-within:border-[#EA580C] bg-white px-3.5 h-12 transition-colors">
                   <KeyRound className="w-4 h-4 text-slate-400 shrink-0" />
@@ -197,7 +196,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                     autoFocus
                     value={adminCode}
                     onChange={(e) => setAdminCode(e.target.value)}
-                    placeholder="Masukkan kode unik penjual"
+                    placeholder="Masukkan kode unik"
                     className="w-full min-w-0 bg-transparent text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none font-mono"
                   />
                   <button
@@ -214,20 +213,6 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                   </button>
                 </div>
               </div>
-
-              {IS_DEMO_MODE && !import.meta.env.VITE_ADMIN_ACCESS_CODE && (
-                <div className="rounded-xl bg-slate-50 border border-slate-200/80 px-3.5 py-2.5 text-[11px] text-slate-600 flex items-center justify-between gap-2">
-                  <span>Kode unik demo:</span>
-                  <button
-                    type="button"
-                    onClick={() => setAdminCode(DEMO_ADMIN_ACCESS_CODE)}
-                    className="font-mono font-bold text-slate-900 hover:underline"
-                    title="Klik untuk isi otomatis"
-                  >
-                    {DEMO_ADMIN_ACCESS_CODE}
-                  </button>
-                </div>
-              )}
 
               <label className="flex items-center gap-2 cursor-pointer select-none text-xs text-slate-600">
                 <input
