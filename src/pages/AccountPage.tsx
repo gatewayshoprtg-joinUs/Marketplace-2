@@ -1,0 +1,561 @@
+import React, { useState } from 'react';
+import {
+  LogIn,
+  LogOut,
+  MapPin,
+  Plus,
+  ShieldAlert,
+  ShieldCheck,
+  Trash2,
+  User,
+} from 'lucide-react';
+import { IS_DEMO_MODE } from '../config/storeConfig';
+import {
+  Address,
+  Profile,
+  PublicStoreConfig,
+} from '../types/marketplace';
+import { ApiError, apiClient, setDemoRole } from '../lib/apiClient';
+import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import { MapPinPicker } from '../components/MapPinPicker';
+import { IndonesiaAddressFields } from '../components/IndonesiaAddressFields';
+
+interface AccountPageProps {
+  profile: Profile | null;
+  accessToken: string | null;
+  storeConfig: PublicStoreConfig;
+  addresses: Address[];
+  onRefreshAuthAndData: () => Promise<void>;
+  onOpenAdmin: () => void;
+  onLoggedOut: () => void;
+}
+
+export const AccountPage: React.FC<AccountPageProps> = ({
+  profile,
+  accessToken,
+  storeConfig,
+  addresses,
+  onRefreshAuthAndData,
+  onOpenAdmin,
+  onLoggedOut,
+}) => {
+  const [fullName, setFullName] = useState(profile?.full_name || '');
+  const [phone, setPhone] = useState(profile?.phone || '');
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [errMsg, setErrMsg] = useState<string | null>(null);
+
+  const [showAddAddr, setShowAddAddr] = useState(false);
+  const [editingAddrId, setEditingAddrId] = useState<string | null>(null);
+  const [addrLabel, setAddrLabel] = useState('Rumah');
+  const [addrRecipient, setAddrRecipient] = useState('');
+  const [addrPhone, setAddrPhone] = useState('');
+  const [addrProvince, setAddrProvince] = useState('');
+  const [addrRegency, setAddrRegency] = useState('');
+  const [addrDistrict, setAddrDistrict] = useState('');
+  const [addrVillage, setAddrVillage] = useState('');
+  const [addrStreet, setAddrStreet] = useState('');
+  const [addrLandmark, setAddrLandmark] = useState('');
+  const [addrLat, setAddrLat] = useState<number | null>(null);
+  const [addrLng, setAddrLng] = useState<number | null>(null);
+  const [addrPinConfirmed, setAddrPinConfirmed] = useState(false);
+
+  const [confirmDeleteAccount, setConfirmDeleteAccount] = useState(false);
+
+  const handleGoogleLogin = async () => {
+    setErrMsg(null);
+    if (IS_DEMO_MODE) {
+      setDemoRole('buyer');
+      await onRefreshAuthAndData();
+      return;
+    }
+    if (!supabase || !isSupabaseConfigured) {
+      setErrMsg(
+        'VITE_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY belum dikonfigurasi.'
+      );
+      return;
+    }
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: { redirectTo: window.location.origin },
+    });
+    if (error) {
+      setErrMsg(error.message);
+    }
+  };
+
+  const handleLogout = async () => {
+    if (IS_DEMO_MODE) {
+      setDemoRole('guest');
+      await onRefreshAuthAndData();
+      onLoggedOut();
+      return;
+    }
+    if (supabase) {
+      await supabase.auth.signOut();
+    }
+    await onRefreshAuthAndData();
+    onLoggedOut();
+  };
+
+  const handleSaveProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingProfile(true);
+    setMsg(null);
+    setErrMsg(null);
+    try {
+      await apiClient.updateMe(
+        { full_name: fullName.trim(), phone: phone.trim() },
+        accessToken
+      );
+      setMsg('Profil berhasil disimpan.');
+      await onRefreshAuthAndData();
+    } catch (err) {
+      setErrMsg(
+        err instanceof ApiError ? err.message : 'Gagal menyimpan profil.'
+      );
+    } finally {
+      setSavingProfile(false);
+    }
+  };
+
+  const openNewAddressForm = () => {
+    setEditingAddrId(null);
+    setAddrLabel('Rumah');
+    setAddrRecipient(profile?.full_name || '');
+    setAddrPhone(profile?.phone || '');
+    setAddrProvince('');
+    setAddrRegency('');
+    setAddrDistrict('');
+    setAddrVillage('');
+    setAddrStreet('');
+    setAddrLandmark('');
+    setAddrLat(null);
+    setAddrLng(null);
+    setAddrPinConfirmed(false);
+    setShowAddAddr(true);
+  };
+
+  const openEditAddress = (a: Address) => {
+    setEditingAddrId(a.id);
+    setAddrLabel(a.label);
+    setAddrRecipient(a.recipient_name);
+    setAddrPhone(a.phone);
+    setAddrProvince(a.province);
+    setAddrRegency(a.regency);
+    setAddrDistrict(a.district);
+    setAddrVillage(a.village);
+    setAddrStreet(a.street_address);
+    setAddrLandmark(a.landmark);
+    setAddrLat(a.latitude);
+    setAddrLng(a.longitude);
+    setAddrPinConfirmed(true);
+    setShowAddAddr(true);
+  };
+
+  const handleSaveAddress = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrMsg(null);
+    if (!addrPinConfirmed || addrLat === null || addrLng === null) {
+      setErrMsg('Harap konfirmasi titik pin lokasi pada peta.');
+      return;
+    }
+    const payload = {
+      label: addrLabel.trim() || 'Rumah',
+      recipient_name: addrRecipient.trim(),
+      phone: addrPhone.trim(),
+      province: addrProvince.trim(),
+      regency: addrRegency.trim(),
+      district: addrDistrict.trim(),
+      village: addrVillage.trim(),
+      street_address: addrStreet.trim(),
+      house_number: '',
+      landmark: addrLandmark.trim(),
+      latitude: addrLat,
+      longitude: addrLng,
+      is_primary: addresses.length === 0,
+    };
+    try {
+      if (editingAddrId) {
+        await apiClient.updateAddress(editingAddrId, payload, accessToken);
+        setMsg('Alamat berhasil diperbarui.');
+      } else {
+        await apiClient.createAddress(payload, accessToken);
+        setMsg('Alamat baru berhasil ditambahkan.');
+      }
+      setShowAddAddr(false);
+      setEditingAddrId(null);
+      await onRefreshAuthAndData();
+    } catch (err) {
+      setErrMsg(
+        err instanceof ApiError ? err.message : 'Gagal menyimpan alamat.'
+      );
+    }
+  };
+
+  const handleDeleteAddress = async (id: string) => {
+    try {
+      await apiClient.deleteAddress(id, accessToken);
+      await onRefreshAuthAndData();
+    } catch (err) {
+      setErrMsg(
+        err instanceof ApiError ? err.message : 'Gagal menghapus alamat.'
+      );
+    }
+  };
+
+  const handleDeleteAccount = async () => {
+    try {
+      await apiClient.deleteMe(accessToken);
+      if (IS_DEMO_MODE) {
+        setDemoRole('guest');
+      }
+      if (supabase) await supabase.auth.signOut();
+      setConfirmDeleteAccount(false);
+      await onRefreshAuthAndData();
+      onLoggedOut();
+    } catch (err) {
+      setErrMsg(
+        err instanceof ApiError ? err.message : 'Gagal menghapus akun.'
+      );
+    }
+  };
+
+  return (
+    <div className="mx-auto max-w-4xl px-3.5 sm:px-4 md:px-6 pt-[max(1rem,env(safe-area-inset-top))] md:pt-6 pb-28 md:pb-12 space-y-5 sm:space-y-6">
+      <h1 className="text-xl font-extrabold text-slate-900">Akun & Alamat</h1>
+
+      {msg && (
+        <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3.5 text-xs font-semibold text-emerald-800">
+          {msg}
+        </div>
+      )}
+      {errMsg && (
+        <div className="rounded-xl bg-rose-50 border border-rose-200 p-3.5 text-xs font-semibold text-rose-800">
+          {errMsg}
+        </div>
+      )}
+
+      {!profile ? (
+        <div className="rounded-2xl bg-white border border-slate-200 p-6 sm:p-8 text-center space-y-4">
+          <User className="w-10 h-10 text-[#EA580C] mx-auto" />
+          <h2 className="text-lg font-extrabold text-slate-900">
+            Masuk sebagai Pembeli
+          </h2>
+          <p className="text-sm text-slate-600 max-w-md mx-auto">
+            Login menggunakan akun Google melalui Supabase Auth untuk menyimpan alamat pengiriman dan membuat pesanan COD. Tidak ada pendaftaran penjual baru karena toko ini dikelola oleh penjual tunggal.
+          </p>
+          <button
+            type="button"
+            onClick={handleGoogleLogin}
+            style={{ backgroundColor: storeConfig.primary_color }}
+            className="inline-flex items-center justify-center gap-2 rounded-xl px-6 py-3 text-sm font-bold text-white min-h-[48px]"
+          >
+            <LogIn className="w-4 h-4" />
+            <span>Masuk dengan Google</span>
+          </button>
+        </div>
+      ) : (
+        <>
+          {/* Kartu Profil */}
+          <div className="rounded-2xl bg-white border border-slate-200 p-4 sm:p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+              <div className="min-w-0">
+                <p className="text-xs font-medium text-slate-500 break-words">
+                  {profile.email} · Peran:{' '}
+                  <strong className="text-slate-900">
+                    {profile.role === 'admin' ? 'Admin Tunggal Toko' : 'Pembeli'}
+                  </strong>
+                </p>
+                <h2 className="text-lg font-extrabold text-slate-900 mt-0.5 break-words">
+                  {profile.full_name || 'Profil Pembeli'}
+                </h2>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {profile.role === 'admin' && (
+                  <button
+                    type="button"
+                    onClick={onOpenAdmin}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white min-h-[42px]"
+                  >
+                    <ShieldCheck className="w-4 h-4 text-yellow-300" />
+                    <span>Buka Dashboard Admin</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 min-h-[42px]"
+                >
+                  <LogOut className="w-4 h-4" />
+                  <span>Keluar</span>
+                </button>
+              </div>
+            </div>
+
+            <form
+              onSubmit={handleSaveProfile}
+              className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end"
+            >
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Nama Lengkap
+                </label>
+                <input
+                  required
+                  minLength={2}
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  className="w-full h-11 rounded-xl border border-slate-300 px-3.5 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Nomor WhatsApp
+                </label>
+                <input
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="0812..."
+                  className="w-full h-11 rounded-xl border border-slate-300 px-3.5 text-sm"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <button
+                  type="submit"
+                  disabled={savingProfile}
+                  style={{ backgroundColor: storeConfig.primary_color }}
+                  className="rounded-xl px-5 py-2.5 text-xs font-bold text-white min-h-[42px]"
+                >
+                  {savingProfile ? 'Menyimpan...' : 'Simpan Profil'}
+                </button>
+              </div>
+            </form>
+          </div>
+
+          {/* Alamat Saya */}
+          <div className="rounded-2xl bg-white border border-slate-200 p-4 sm:p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-base font-extrabold text-slate-900">
+                Alamat Pengiriman Tersimpan
+              </h2>
+              <button
+                type="button"
+                onClick={() => (showAddAddr ? setShowAddAddr(false) : openNewAddressForm())}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-bold text-white min-h-[42px]"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Tambah Alamat</span>
+              </button>
+            </div>
+
+            {showAddAddr && (
+              <form
+                onSubmit={handleSaveAddress}
+                className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-3"
+              >
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Label Alamat *
+                    </label>
+                    <input
+                      required
+                      value={addrLabel}
+                      onChange={(e) => setAddrLabel(e.target.value)}
+                      placeholder="Rumah / Kantor"
+                      className="w-full h-10 rounded-xl border border-slate-300 bg-white px-3 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Nama Penerima *
+                    </label>
+                    <input
+                      required
+                      value={addrRecipient}
+                      onChange={(e) => setAddrRecipient(e.target.value)}
+                      placeholder="Nama lengkap penerima"
+                      className="w-full h-10 rounded-xl border border-slate-300 bg-white px-3 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Nomor WhatsApp *
+                    </label>
+                    <input
+                      required
+                      value={addrPhone}
+                      onChange={(e) => setAddrPhone(e.target.value)}
+                      placeholder="0812..."
+                      className="w-full h-10 rounded-xl border border-slate-300 bg-white px-3 text-sm"
+                    />
+                  </div>
+                </div>
+
+                <IndonesiaAddressFields
+                  compact
+                  province={addrProvince}
+                  regency={addrRegency}
+                  district={addrDistrict}
+                  village={addrVillage}
+                  streetAddress={addrStreet}
+                  storeRegencyHint={storeConfig.regency_name}
+                  onChange={(patch) => {
+                    if (patch.province !== undefined) setAddrProvince(patch.province);
+                    if (patch.regency !== undefined) setAddrRegency(patch.regency);
+                    if (patch.district !== undefined) setAddrDistrict(patch.district);
+                    if (patch.village !== undefined) setAddrVillage(patch.village);
+                    if (patch.streetAddress !== undefined)
+                      setAddrStreet(patch.streetAddress);
+                  }}
+                />
+                <input
+                  required
+                  value={addrLandmark}
+                  onChange={(e) => setAddrLandmark(e.target.value)}
+                  placeholder="Patokan Alamat * (misal: Sebelah apotek)"
+                  className="w-full h-10 rounded-lg border border-slate-300 bg-white px-3 text-xs"
+                />
+
+                <MapPinPicker
+                  latitude={addrLat}
+                  longitude={addrLng}
+                  storeLat={storeConfig.latitude}
+                  storeLng={storeConfig.longitude}
+                  confirmed={addrPinConfirmed}
+                  autoDetectGps={!editingAddrId}
+                  onChangeCoords={(lat, lng) => {
+                    setAddrLat(lat);
+                    setAddrLng(lng);
+                    setAddrPinConfirmed(false);
+                  }}
+                  onConfirmCoords={() => setAddrPinConfirmed(true)}
+                  onAutoFillAddress={(resolved) => {
+                    setAddrProvince(resolved.province);
+                    setAddrRegency(resolved.regency);
+                    setAddrDistrict(resolved.district);
+                    setAddrVillage(resolved.village);
+                    setAddrStreet(resolved.streetAddress);
+                    if (!addrLandmark.trim() && resolved.landmarkHint) {
+                      setAddrLandmark(resolved.landmarkHint);
+                    }
+                  }}
+                />
+
+                <div className="flex gap-2">
+                  <button
+                    type="submit"
+                    className="rounded-lg bg-[#EA580C] hover:bg-[#D9480F] px-4 py-2 text-xs font-bold text-white min-h-[40px]"
+                  >
+                    Simpan Alamat
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowAddAddr(false)}
+                    className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 min-h-[40px]"
+                  >
+                    Batal
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {addresses.length === 0 ? (
+              <p className="text-sm text-slate-500">
+                Belum ada alamat tersimpan.
+              </p>
+            ) : (
+              <div className="space-y-3">
+                {addresses.map((a) => (
+                  <div
+                    key={a.id}
+                    className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 rounded-xl border border-slate-200 p-3.5 sm:p-4 text-xs"
+                  >
+                    <div className="space-y-1 min-w-0 break-words">
+                      <div className="flex items-center gap-2 font-bold text-slate-900">
+                        <MapPin className="w-3.5 h-3.5 text-[#EA580C] shrink-0" />
+                        <span>
+                          {a.label} {a.is_primary ? '(Utama)' : ''}
+                        </span>
+                      </div>
+                      <p className="text-slate-700 font-medium">
+                        {a.recipient_name} · {a.phone}
+                      </p>
+                      <p className="text-slate-600">
+                        {a.street_address}, {a.village}, {a.district},{' '}
+                        {a.regency}, {a.province}
+                      </p>
+                      <p className="text-slate-500">Patokan: {a.landmark}</p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
+                      <button
+                        type="button"
+                        onClick={() => openEditAddress(a)}
+                        className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 min-h-[40px]"
+                      >
+                        Ubah
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteAddress(a.id)}
+                        aria-label={`Hapus alamat ${a.label}`}
+                        className="flex h-10 w-10 items-center justify-center rounded-lg text-rose-600 hover:bg-rose-50"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Privasi & Kebijakan Penghapusan Data */}
+          <div className="rounded-2xl bg-white border border-slate-200 p-4 sm:p-6 space-y-3">
+            <div className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
+              <ShieldAlert className="w-4 h-4 text-slate-700 shrink-0" />
+              <span>Privasi Lokasi & Penghapusan Akun</span>
+            </div>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Aplikasi tidak melacak lokasi Anda di latar belakang. Izin GPS hanya digunakan saat Anda mengisi atau mendeteksi titik pengantaran untuk menghitung ongkir COD dan memandu kurir. Anda dapat menghapus alamat tersimpan kapan saja atau mengajukan penghapusan data akun berikut:
+            </p>
+
+            {!confirmDeleteAccount ? (
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteAccount(true)}
+                className="rounded-xl border border-rose-300 bg-rose-50 px-4 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100 min-h-[44px]"
+              >
+                Hapus Profil & Semua Alamat Saya
+              </button>
+            ) : (
+              <div className="rounded-xl bg-rose-50 border border-rose-200 p-4 space-y-3">
+                <p className="text-xs font-bold text-rose-900">
+                  Apakah Anda yakin ingin menghapus semua alamat tersimpan dan menganonimkan profil akun Anda?
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={handleDeleteAccount}
+                    className="rounded-lg bg-rose-600 px-4 py-2 text-xs font-bold text-white min-h-[42px]"
+                  >
+                    Ya, Hapus Data Saya
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDeleteAccount(false)}
+                    className="rounded-lg bg-white border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700 min-h-[42px]"
+                  >
+                    Batal
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </>
+      )}
+    </div>
+  );
+};

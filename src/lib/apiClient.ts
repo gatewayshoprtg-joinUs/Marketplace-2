@@ -1,0 +1,1068 @@
+import { API_BASE_URL, IS_DEMO_MODE, defaultStoreConfig } from '../config/storeConfig';
+import {
+  Address,
+  AdminDashboardSummary,
+  Category,
+  CheckoutQuoteResponse,
+  Order,
+  OrderStatus,
+  Product,
+  ProductReview,
+  ProductReviewListResponse,
+  Profile,
+  PublicStoreConfig,
+  ReviewEligibilityResponse,
+  StoreSettingsAdmin,
+} from '../types/marketplace';
+import {
+  DEMO_ADDRESSES,
+  DEMO_BUYER_PROFILE,
+  DEMO_CATEGORIES,
+  DEMO_ORDERS,
+  DEMO_PRODUCTS,
+  DEMO_REVIEWS,
+  DEMO_STORE_SETTINGS,
+} from './demoData';
+
+export class ApiError extends Error {
+  status: number;
+  code: string;
+  constructor(status: number, code: string, message: string) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
+
+const SESSION_ROLE_KEY = 'pasar_lokal_session_role';
+const SESSION_USER_KEY = 'pasar_lokal_session_user';
+const STORE_BRAND_STORAGE_KEY = 'pasar_lokal_store_brand_v1';
+
+function readStoredBrandOverride(): Partial<
+  Pick<StoreSettingsAdmin, 'store_name' | 'logo_text' | 'logo_url' | 'primary_color'>
+> {
+  try {
+    const raw = window.localStorage.getItem(STORE_BRAND_STORAGE_KEY);
+    if (!raw) return {};
+    return JSON.parse(raw);
+  } catch {
+    return {};
+  }
+}
+
+function saveStoredBrandOverride(settings: StoreSettingsAdmin): void {
+  try {
+    window.localStorage.setItem(
+      STORE_BRAND_STORAGE_KEY,
+      JSON.stringify({
+        store_name: settings.store_name,
+        logo_text: settings.logo_text,
+        logo_url: settings.logo_url || '',
+        primary_color: settings.primary_color,
+      })
+    );
+  } catch {
+    // Abaikan jika penyimpanan tidak tersedia
+  }
+}
+
+function readInitialDemoRole(): 'guest' | 'buyer' | 'admin' {
+  try {
+    const saved = window.localStorage.getItem(SESSION_ROLE_KEY);
+    if (saved === 'buyer' || saved === 'admin') return saved;
+  } catch {
+    // Abaikan
+  }
+  return 'guest';
+}
+
+function readInitialBuyerProfile(): Profile {
+  try {
+    const raw = window.localStorage.getItem(SESSION_USER_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<Profile>;
+      return { ...DEMO_BUYER_PROFILE, ...parsed };
+    }
+  } catch {
+    // Abaikan
+  }
+  return { ...DEMO_BUYER_PROFILE };
+}
+
+// State in-memory khusus Mode Demo (aktif hanya jika VITE_API_BASE_URL kosong)
+class DemoState {
+  store: StoreSettingsAdmin = {
+    ...DEMO_STORE_SETTINGS,
+    logo_url: defaultStoreConfig.logoUrl || DEMO_STORE_SETTINGS.logo_url || '',
+    ...readStoredBrandOverride(),
+  };
+  categories: Category[] = DEMO_CATEGORIES.map((c) => ({ ...c }));
+  products: Product[] = DEMO_PRODUCTS.map((p) => ({ ...p }));
+  addresses: Address[] = DEMO_ADDRESSES.map((a) => ({ ...a }));
+  orders: Order[] = DEMO_ORDERS.map((o) => ({ ...o }));
+  reviews: (ProductReview & { user_id: string })[] = DEMO_REVIEWS.map((r) => ({ ...r }));
+  buyerProfile: Profile = readInitialBuyerProfile();
+  demoRole: 'guest' | 'buyer' | 'admin' = readInitialDemoRole();
+  demoRoutingSimulated = true;
+}
+
+const demo = new DemoState();
+
+export function getDemoRole(): 'guest' | 'buyer' | 'admin' {
+  return demo.demoRole;
+}
+
+export function setDemoRole(
+  role: 'guest' | 'buyer' | 'admin',
+  remember = false
+): void {
+  demo.demoRole = role;
+  try {
+    if (role === 'guest') {
+      window.localStorage.removeItem(SESSION_ROLE_KEY);
+      window.localStorage.removeItem(SESSION_USER_KEY);
+      demo.buyerProfile = { ...DEMO_BUYER_PROFILE };
+    } else if (remember) {
+      window.localStorage.setItem(SESSION_ROLE_KEY, role);
+    } else {
+      window.localStorage.removeItem(SESSION_ROLE_KEY);
+    }
+  } catch {
+    // Abaikan
+  }
+}
+
+export function loginDemoWithCredentials(
+  identifier: string,
+  remember = false
+): 'buyer' | 'admin' {
+  const clean = identifier.trim();
+  const lower = clean.toLowerCase();
+  const isAdmin =
+    lower === 'admin' ||
+    lower === 'admin@pasarlokal.id' ||
+    lower.startsWith('admin@');
+
+  if (!isAdmin && clean) {
+    const looksPhone = /^[+0-9][0-9\s-]{6,}$/.test(clean);
+    const updatedProfile: Profile = {
+      ...DEMO_BUYER_PROFILE,
+      email: clean.includes('@') ? clean : DEMO_BUYER_PROFILE.email,
+      phone: looksPhone ? clean : DEMO_BUYER_PROFILE.phone,
+      full_name: clean.includes('@')
+        ? clean.split('@')[0]
+        : looksPhone
+        ? 'Pembeli Pasar Lokal'
+        : clean,
+    };
+    demo.buyerProfile = updatedProfile;
+    try {
+      if (remember) {
+        window.localStorage.setItem(
+          SESSION_USER_KEY,
+          JSON.stringify(updatedProfile)
+        );
+      }
+    } catch {
+      // Abaikan
+    }
+  }
+
+  const nextRole: 'buyer' | 'admin' = isAdmin ? 'admin' : 'buyer';
+  setDemoRole(nextRole, remember);
+  return nextRole;
+}
+
+export function getDemoRoutingSimulated(): boolean {
+  return demo.demoRoutingSimulated;
+}
+
+export function setDemoRoutingSimulated(enabled: boolean): void {
+  demo.demoRoutingSimulated = enabled;
+}
+
+function haversineApproxRouteKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  // Khusus Mode Demo: estimasi jarak jalan sekitar 1.28x garis lurus agar simulasi rute terasa realistis.
+  // Pada backend Go nyata, jarak dihitung oleh RouteDistanceProvider (OSRM / OpenRouteService / Google Routes).
+  const R = 6371;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLon = ((lon2 - lon1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos((lat1 * Math.PI) / 180) *
+      Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLon / 2) ** 2;
+  const straight = R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return Math.round(straight * 1.28 * 100) / 100;
+}
+
+async function request<T>(
+  path: string,
+  options: RequestInit = {},
+  token?: string | null
+): Promise<T> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...((options.headers as Record<string, string>) || {}),
+  };
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
+
+  const res = await fetch(`${API_BASE_URL}${path}`, {
+    ...options,
+    headers,
+  });
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const errObj = data?.error || {};
+    throw new ApiError(
+      res.status,
+      errObj.code || 'HTTP_ERROR',
+      errObj.message || 'Terjadi kesalahan saat menghubungi server.'
+    );
+  }
+  return data as T;
+}
+
+export const apiClient = {
+  async getPublicStoreConfig(): Promise<PublicStoreConfig> {
+    const brandOverride = readStoredBrandOverride();
+    if (IS_DEMO_MODE) {
+      return {
+        store_name: demo.store.store_name,
+        logo_text: demo.store.logo_text,
+        logo_url: demo.store.logo_url || defaultStoreConfig.logoUrl || '',
+        primary_color: demo.store.primary_color,
+        whatsapp_number: demo.store.whatsapp_number,
+        store_address: demo.store.store_address,
+        regency_name: demo.store.regency_name,
+        store_coordinates_set: demo.store.latitude !== null && demo.store.longitude !== null,
+        latitude: demo.store.latitude,
+        longitude: demo.store.longitude,
+        service_radius_km: demo.store.service_radius_km,
+        base_shipping_fee_idr: demo.store.base_shipping_fee_idr,
+        per_km_fee_idr: demo.store.per_km_fee_idr,
+        round_up_km: demo.store.round_up_km,
+        provisional_shipping_fee_idr: demo.store.provisional_shipping_fee_idr,
+        routing_configured: demo.demoRoutingSimulated,
+      };
+    }
+    const cfg = await request<PublicStoreConfig>('/api/store/config');
+    return {
+      ...cfg,
+      logo_url: cfg.logo_url || brandOverride.logo_url || defaultStoreConfig.logoUrl || '',
+      logo_text: brandOverride.logo_text || cfg.logo_text,
+    };
+  },
+
+  async listCategories(): Promise<Category[]> {
+    if (IS_DEMO_MODE) {
+      return demo.categories.filter((c) => c.is_active);
+    }
+    const res = await request<{ items: Category[] }>('/api/categories');
+    return res.items || [];
+  },
+
+  async listProducts(categorySlug = '', search = ''): Promise<Product[]> {
+    if (IS_DEMO_MODE) {
+      return demo.products
+        .filter((p) => {
+          if (!p.is_active || p.stock <= 0) return false;
+          if (categorySlug) {
+            const cat = demo.categories.find((c) => c.slug === categorySlug);
+            if (!cat || p.category_id !== cat.id) return false;
+          }
+          if (search) {
+            const q = search.toLowerCase();
+            return (
+              p.name.toLowerCase().includes(q) ||
+              p.description.toLowerCase().includes(q)
+            );
+          }
+          return true;
+        })
+        .map((p) => {
+          const prodReviews = demo.reviews.filter((r) => r.product_id === p.id);
+          const avg =
+            prodReviews.length > 0
+              ? Math.round(
+                  (prodReviews.reduce((s, r) => s + r.rating, 0) / prodReviews.length) * 10
+                ) / 10
+              : 0;
+          return {
+            ...p,
+            avg_rating: avg,
+            review_count: prodReviews.length,
+            sold_count: p.sold_count || 0,
+          };
+        });
+    }
+    const params = new URLSearchParams();
+    if (categorySlug) params.set('category', categorySlug);
+    if (search) params.set('q', search);
+    const qs = params.toString() ? `?${params.toString()}` : '';
+    const res = await request<{ items: Product[] }>(`/api/products${qs}`);
+    return res.items || [];
+  },
+
+  async listProductReviews(productId: string): Promise<ProductReviewListResponse> {
+    if (IS_DEMO_MODE) {
+      const items = demo.reviews
+        .filter((r) => r.product_id === productId)
+        .sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime())
+        .map(({ user_id: _uid, ...rest }) => rest);
+      const counts: Record<string, number> = { '5': 0, '4': 0, '3': 0, '2': 0, '1': 0 };
+      let sum = 0;
+      items.forEach((r) => {
+        sum += r.rating;
+        const k = String(r.rating);
+        counts[k] = (counts[k] || 0) + 1;
+      });
+      const avg = items.length > 0 ? Math.round((sum / items.length) * 10) / 10 : 0;
+      return {
+        summary: {
+          average_rating: avg,
+          total_reviews: items.length,
+          rating_counts: counts,
+        },
+        items,
+      };
+    }
+    return request<ProductReviewListResponse>(`/api/products/${productId}/reviews`);
+  },
+
+  async getProductReviewEligibility(
+    productId: string,
+    token?: string | null
+  ): Promise<ReviewEligibilityResponse> {
+    if (IS_DEMO_MODE) {
+      if (demo.demoRole === 'guest') {
+        return {
+          can_review: false,
+          has_completed_order: false,
+          reason: 'Silakan masuk dengan Google untuk memberikan rating dan ulasan.',
+        };
+      }
+      const userId = demo.buyerProfile.id;
+      const hasCompleted = demo.orders.some(
+        (o) =>
+          o.user_id === userId &&
+          o.status === 'selesai' &&
+          (o.items || []).some((it) => it.product_id === productId)
+      );
+      if (!hasCompleted) {
+        return {
+          can_review: false,
+          has_completed_order: false,
+          reason:
+            'Testimoni hanya dapat ditulis setelah Anda menerima pesanan yang berisi produk ini (status Selesai).',
+        };
+      }
+      const existing = demo.reviews.find(
+        (r) => r.product_id === productId && r.user_id === userId
+      );
+      return {
+        can_review: true,
+        has_completed_order: true,
+        existing_review: existing
+          ? (() => {
+              const { user_id: _uid, ...rest } = existing;
+              return rest;
+            })()
+          : undefined,
+      };
+    }
+    return request<ReviewEligibilityResponse>(
+      `/api/products/${productId}/review-eligibility`,
+      {},
+      token
+    );
+  },
+
+  async submitProductReview(
+    productId: string,
+    payload: { rating: number; comment: string; photos?: string[] },
+    token?: string | null
+  ): Promise<ProductReview> {
+    if (IS_DEMO_MODE) {
+      if (demo.demoRole === 'guest') {
+        throw new ApiError(401, 'UNAUTHORIZED', 'Silakan login dengan Google terlebih dahulu.');
+      }
+      const trimmed = payload.comment.trim();
+      if (payload.rating < 1 || payload.rating > 5) {
+        throw new ApiError(400, 'VALIDATION_ERROR', 'Rating bintang harus antara 1 sampai 5.');
+      }
+      if (trimmed.length < 5 || trimmed.length > 500) {
+        throw new ApiError(
+          400,
+          'VALIDATION_ERROR',
+          'Ulasan singkat harus antara 5 sampai 500 karakter.'
+        );
+      }
+      const userId = demo.buyerProfile.id;
+      const hasCompleted = demo.orders.some(
+        (o) =>
+          o.user_id === userId &&
+          o.status === 'selesai' &&
+          (o.items || []).some((it) => it.product_id === productId)
+      );
+      if (!hasCompleted) {
+        throw new ApiError(
+          403,
+          'REVIEW_NOT_ELIGIBLE',
+          'Ulasan hanya dapat diberikan setelah pesanan berisi produk ini berstatus selesai.'
+        );
+      }
+      const now = new Date().toISOString();
+      const idx = demo.reviews.findIndex(
+        (r) => r.product_id === productId && r.user_id === userId
+      );
+      const reviewerName =
+        demo.demoRole === 'admin'
+          ? 'Pemilik Toko'
+          : demo.buyerProfile.full_name || 'Pembeli Lokal';
+      const photosArr = (payload.photos || []).slice(0, 3);
+      if (idx >= 0) {
+        demo.reviews[idx] = {
+          ...demo.reviews[idx],
+          reviewer_name: reviewerName,
+          rating: payload.rating,
+          comment: trimmed,
+          photos: photosArr.length > 0 ? photosArr : demo.reviews[idx].photos,
+          updated_at: now,
+        };
+        const { user_id: _uid, ...rest } = demo.reviews[idx];
+        return rest;
+      }
+      const created = {
+        id: `rev-${Date.now()}`,
+        product_id: productId,
+        user_id: userId,
+        reviewer_name: reviewerName,
+        rating: payload.rating,
+        comment: trimmed,
+        photos: photosArr,
+        verified_purchase: true,
+        created_at: now,
+        updated_at: now,
+      };
+      demo.reviews.unshift(created);
+      const { user_id: _uid, ...rest } = created;
+      return rest;
+    }
+    return request<ProductReview>(
+      `/api/products/${productId}/reviews`,
+      { method: 'POST', body: JSON.stringify(payload) },
+      token
+    );
+  },
+
+  async getMe(token?: string | null): Promise<Profile | null> {
+    if (IS_DEMO_MODE) {
+      if (demo.demoRole === 'guest') return null;
+      return {
+        ...demo.buyerProfile,
+        email: demo.demoRole === 'admin' ? 'admin.demo@example.com' : demo.buyerProfile.email,
+        full_name: demo.demoRole === 'admin' ? 'Pemilik Toko' : demo.buyerProfile.full_name,
+        role: demo.demoRole === 'admin' ? 'admin' : 'buyer',
+      };
+    }
+    if (!token) return null;
+    return request<Profile>('/api/me', {}, token);
+  },
+
+  async updateMe(
+    payload: { full_name: string; phone: string },
+    token?: string | null
+  ): Promise<Profile> {
+    if (IS_DEMO_MODE) {
+      demo.buyerProfile = {
+        ...demo.buyerProfile,
+        full_name: payload.full_name,
+        phone: payload.phone,
+        updated_at: new Date().toISOString(),
+      };
+      return demo.buyerProfile;
+    }
+    return request<Profile>(
+      '/api/me',
+      { method: 'PUT', body: JSON.stringify(payload) },
+      token
+    );
+  },
+
+  async deleteMe(token?: string | null): Promise<void> {
+    if (IS_DEMO_MODE) {
+      demo.addresses = [];
+      demo.demoRole = 'guest';
+      return;
+    }
+    await request('/api/me', { method: 'DELETE' }, token);
+  },
+
+  async listAddresses(token?: string | null): Promise<Address[]> {
+    if (IS_DEMO_MODE) {
+      if (demo.demoRole === 'guest') return [];
+      return [...demo.addresses];
+    }
+    const res = await request<{ items: Address[] }>('/api/addresses', {}, token);
+    return res.items || [];
+  },
+
+  async createAddress(
+    addr: Omit<Address, 'id'>,
+    token?: string | null
+  ): Promise<Address> {
+    if (IS_DEMO_MODE) {
+      if (addr.is_primary) {
+        demo.addresses = demo.addresses.map((a) => ({ ...a, is_primary: false }));
+      }
+      const created: Address = { ...addr, id: `addr-${Date.now()}` };
+      demo.addresses.unshift(created);
+      return created;
+    }
+    return request<Address>(
+      '/api/addresses',
+      { method: 'POST', body: JSON.stringify(addr) },
+      token
+    );
+  },
+
+  async updateAddress(
+    id: string,
+    addr: Omit<Address, 'id'>,
+    token?: string | null
+  ): Promise<Address> {
+    if (IS_DEMO_MODE) {
+      if (addr.is_primary) {
+        demo.addresses = demo.addresses.map((a) => ({ ...a, is_primary: false }));
+      }
+      const idx = demo.addresses.findIndex((a) => a.id === id);
+      if (idx === -1) throw new ApiError(404, 'NOT_FOUND', 'Alamat tidak ditemukan.');
+      const updated: Address = { ...addr, id };
+      demo.addresses[idx] = updated;
+      return updated;
+    }
+    return request<Address>(
+      `/api/addresses/${id}`,
+      { method: 'PUT', body: JSON.stringify(addr) },
+      token
+    );
+  },
+
+  async deleteAddress(id: string, token?: string | null): Promise<void> {
+    if (IS_DEMO_MODE) {
+      demo.addresses = demo.addresses.filter((a) => a.id !== id);
+      return;
+    }
+    await request(`/api/addresses/${id}`, { method: 'DELETE' }, token);
+  },
+
+  async getCheckoutQuote(
+    payload: { items: { product_id: string; quantity: number }[]; latitude: number; longitude: number },
+    token?: string | null
+  ): Promise<CheckoutQuoteResponse> {
+    if (IS_DEMO_MODE) {
+      let subtotal = 0;
+      for (const it of payload.items) {
+        const p = demo.products.find((pr) => pr.id === it.product_id);
+        if (!p || p.stock < it.quantity) {
+          throw new ApiError(409, 'INSUFFICIENT_STOCK', `Stok ${p?.name || 'produk'} tidak mencukupi.`);
+        }
+        subtotal += p.price_idr * it.quantity;
+      }
+
+      if (
+        !demo.demoRoutingSimulated ||
+        demo.store.latitude === null ||
+        demo.store.longitude === null
+      ) {
+        const prov = demo.store.provisional_shipping_fee_idr;
+        return {
+          subtotal_idr: subtotal,
+          route_distance_km: null,
+          billed_distance_km: null,
+          shipping_fee_idr: prov,
+          total_cod_idr: subtotal + prov,
+          shipping_status: 'pending_confirmation',
+          formula_explanation:
+            'Layanan rute peta belum dikonfigurasi pada simulasi ini. Ongkir sementara menunggu konfirmasi admin.',
+          message:
+            'Ongkir perlu dikonfirmasi admin sebelum pesanan diteruskan. Anda akan melihat total final di halaman pesanan.',
+          out_of_radius: false,
+          service_radius_km: demo.store.service_radius_km,
+        };
+      }
+
+      const rawKm = haversineApproxRouteKm(
+        demo.store.latitude,
+        demo.store.longitude,
+        payload.latitude,
+        payload.longitude
+      );
+      if (rawKm > demo.store.service_radius_km) {
+        const q: CheckoutQuoteResponse = {
+          subtotal_idr: subtotal,
+          route_distance_km: rawKm,
+          billed_distance_km: null,
+          shipping_fee_idr: 0,
+          total_cod_idr: subtotal,
+          shipping_status: 'calculated',
+          formula_explanation: `Jarak rute ${rawKm} km melebihi batas layanan ${demo.store.service_radius_km} km.`,
+          message: `Maaf, alamat Anda berjarak ${rawKm} km dan di luar jangkauan layanan kami (maksimal ${demo.store.service_radius_km} km).`,
+          out_of_radius: true,
+          service_radius_km: demo.store.service_radius_km,
+        };
+        throw new ApiError(422, 'OUT_OF_SERVICE_RADIUS', q.message);
+      }
+
+      const billedKm = demo.store.round_up_km ? Math.max(1, Math.ceil(rawKm)) : rawKm;
+      const fee =
+        demo.store.base_shipping_fee_idr +
+        Math.round(billedKm * demo.store.per_km_fee_idr);
+
+      return {
+        subtotal_idr: subtotal,
+        route_distance_km: rawKm,
+        billed_distance_km: billedKm,
+        shipping_fee_idr: fee,
+        total_cod_idr: subtotal + fee,
+        shipping_status: 'calculated',
+        formula_explanation: `Tarif dasar Rp${demo.store.base_shipping_fee_idr.toLocaleString('id-ID')} + (${billedKm} km × Rp${demo.store.per_km_fee_idr.toLocaleString('id-ID')}/km${demo.store.round_up_km ? ', dibulatkan ke atas' : ''})`,
+        message: 'Estimasi ongkir berdasarkan rute jalan.',
+        out_of_radius: false,
+        service_radius_km: demo.store.service_radius_km,
+      };
+    }
+
+    return request<CheckoutQuoteResponse>(
+      '/api/checkout/quote',
+      { method: 'POST', body: JSON.stringify(payload) },
+      token
+    );
+  },
+
+  async createOrder(
+    payload: {
+      items: { product_id: string; quantity: number }[];
+      recipient_name: string;
+      phone: string;
+      province: string;
+      regency: string;
+      district: string;
+      village: string;
+      street_address: string;
+      house_number: string;
+      landmark: string;
+      latitude: number;
+      longitude: number;
+      courier_note: string;
+      cod_confirmed: boolean;
+    },
+    token?: string | null
+  ): Promise<Order> {
+    if (IS_DEMO_MODE) {
+      if (demo.demoRole === 'guest') {
+        throw new ApiError(401, 'UNAUTHORIZED', 'Silakan login dengan Google terlebih dahulu sebelum checkout.');
+      }
+      if (!payload.cod_confirmed) {
+        throw new ApiError(400, 'COD_CONFIRMATION_REQUIRED', 'Harap setujui pembayaran tunai COD.');
+      }
+      const quote = await this.getCheckoutQuote({
+        items: payload.items,
+        latitude: payload.latitude,
+        longitude: payload.longitude,
+      });
+
+      const orderItems = payload.items.map((it, idx) => {
+        const p = demo.products.find((pr) => pr.id === it.product_id)!;
+        p.stock -= it.quantity;
+        return {
+          id: `oi-${Date.now()}-${idx}`,
+          order_id: '',
+          product_id: p.id,
+          product_name_snapshot: p.name,
+          unit_snapshot: p.unit,
+          price_idr_snapshot: p.price_idr,
+          quantity: it.quantity,
+          subtotal_idr: p.price_idr * it.quantity,
+        };
+      });
+
+      const now = new Date().toISOString();
+      const newOrder: Order = {
+        id: `ord-${Date.now()}`,
+        order_number: `PL-${new Date().toISOString().slice(2, 10).replace(/-/g, '')}-${Math.floor(100 + Math.random() * 900)}`,
+        user_id: demo.buyerProfile.id,
+        status: 'menunggu_konfirmasi',
+        recipient_name: payload.recipient_name,
+        recipient_phone: payload.phone,
+        province: payload.province,
+        regency: payload.regency,
+        district: payload.district,
+        village: payload.village,
+        street_address: payload.street_address,
+        house_number: payload.house_number,
+        landmark: payload.landmark,
+        latitude: payload.latitude,
+        longitude: payload.longitude,
+        courier_note: payload.courier_note,
+        route_distance_km: quote.route_distance_km,
+        shipping_status: quote.shipping_status,
+        shipping_note: quote.formula_explanation,
+        subtotal_idr: quote.subtotal_idr,
+        shipping_fee_idr: quote.shipping_fee_idr,
+        total_cod_idr: quote.total_cod_idr,
+        cod_confirmed: true,
+        cancel_reason: '',
+        created_at: now,
+        updated_at: now,
+        items: orderItems,
+        history: [
+          {
+            id: `hist-${Date.now()}`,
+            order_id: '',
+            old_status: '',
+            new_status: 'menunggu_konfirmasi',
+            actor_email: demo.buyerProfile.email,
+            actor_role: 'buyer',
+            note: 'Pesanan COD dibuat oleh pembeli',
+            created_at: now,
+          },
+        ],
+      };
+      demo.orders.unshift(newOrder);
+      return newOrder;
+    }
+
+    return request<Order>(
+      '/api/orders',
+      { method: 'POST', body: JSON.stringify(payload) },
+      token
+    );
+  },
+
+  async listMyOrders(token?: string | null): Promise<Order[]> {
+    if (IS_DEMO_MODE) {
+      if (demo.demoRole === 'guest') return [];
+      return [...demo.orders];
+    }
+    const res = await request<{ items: Order[] }>('/api/orders', {}, token);
+    return res.items || [];
+  },
+
+  async getMyOrder(id: string, token?: string | null): Promise<Order> {
+    if (IS_DEMO_MODE) {
+      const o = demo.orders.find((ord) => ord.id === id);
+      if (!o) throw new ApiError(404, 'NOT_FOUND', 'Pesanan tidak ditemukan.');
+      return o;
+    }
+    return request<Order>(`/api/orders/${id}`, {}, token);
+  },
+
+  async cancelMyOrder(id: string, reason: string, token?: string | null): Promise<Order> {
+    if (IS_DEMO_MODE) {
+      const idx = demo.orders.findIndex((o) => o.id === id);
+      if (idx === -1) throw new ApiError(404, 'NOT_FOUND', 'Pesanan tidak ditemukan.');
+      const ord = demo.orders[idx];
+      if (ord.status !== 'menunggu_konfirmasi' && ord.status !== 'dikonfirmasi') {
+        throw new ApiError(
+          409,
+          'CANCEL_NOT_ALLOWED',
+          `Pesanan berstatus '${ord.status}' tidak dapat dibatalkan karena barang sudah disiapkan atau sedang dikirim.`
+        );
+      }
+      // Kembalikan stok
+      ord.items?.forEach((it) => {
+        const p = demo.products.find((pr) => pr.id === it.product_id);
+        if (p) p.stock += it.quantity;
+      });
+      const updated: Order = {
+        ...ord,
+        status: 'dibatalkan',
+        cancel_reason: reason || 'Dibatalkan oleh pembeli',
+        updated_at: new Date().toISOString(),
+        history: [
+          ...(ord.history || []),
+          {
+            id: `hist-${Date.now()}`,
+            order_id: ord.id,
+            old_status: ord.status,
+            new_status: 'dibatalkan',
+            actor_email: demo.buyerProfile.email,
+            actor_role: 'buyer',
+            note: reason || 'Dibatalkan oleh pembeli',
+            created_at: new Date().toISOString(),
+          },
+        ],
+      };
+      demo.orders[idx] = updated;
+      return updated;
+    }
+    return request<Order>(
+      `/api/orders/${id}/cancel`,
+      { method: 'POST', body: JSON.stringify({ reason }) },
+      token
+    );
+  },
+
+  // --- ADMIN API ---
+  async adminDashboard(token?: string | null): Promise<AdminDashboardSummary> {
+    if (IS_DEMO_MODE) {
+      if (demo.demoRole !== 'admin') {
+        throw new ApiError(403, 'FORBIDDEN', 'Akses ditolak. Khusus admin toko.');
+      }
+      return {
+        pending_orders_count: demo.orders.filter((o) => o.status === 'menunggu_konfirmasi').length,
+        active_orders_count: demo.orders.filter((o) =>
+          ['dikonfirmasi', 'disiapkan', 'dalam_pengantaran'].includes(o.status)
+        ).length,
+        completed_sales_idr: demo.orders
+          .filter((o) => o.status === 'selesai')
+          .reduce((acc, o) => acc + o.total_cod_idr, 0),
+        low_stock_count: demo.products.filter((p) => p.is_active && p.stock <= 5).length,
+      };
+    }
+    return request<AdminDashboardSummary>('/api/admin/dashboard', {}, token);
+  },
+
+  async adminListProducts(token?: string | null): Promise<Product[]> {
+    if (IS_DEMO_MODE) return [...demo.products];
+    const res = await request<{ items: Product[] }>('/api/admin/products', {}, token);
+    return res.items || [];
+  },
+
+  async adminCreateProduct(
+    p: Omit<Product, 'id' | 'created_at' | 'updated_at'>,
+    token?: string | null
+  ): Promise<Product> {
+    if (IS_DEMO_MODE) {
+      const now = new Date().toISOString();
+      const cat = demo.categories.find((c) => c.id === p.category_id);
+      const created: Product = {
+        ...p,
+        id: `prod-${Date.now()}`,
+        category_name: cat?.name || '',
+        created_at: now,
+        updated_at: now,
+      };
+      demo.products.unshift(created);
+      return created;
+    }
+    return request<Product>(
+      '/api/admin/products',
+      { method: 'POST', body: JSON.stringify(p) },
+      token
+    );
+  },
+
+  async adminUpdateProduct(
+    id: string,
+    p: Omit<Product, 'id' | 'created_at' | 'updated_at'>,
+    token?: string | null
+  ): Promise<Product> {
+    if (IS_DEMO_MODE) {
+      const idx = demo.products.findIndex((x) => x.id === id);
+      if (idx === -1) throw new ApiError(404, 'NOT_FOUND', 'Produk tidak ditemukan.');
+      const cat = demo.categories.find((c) => c.id === p.category_id);
+      const updated: Product = {
+        ...demo.products[idx],
+        ...p,
+        category_name: cat?.name || '',
+        updated_at: new Date().toISOString(),
+      };
+      demo.products[idx] = updated;
+      return updated;
+    }
+    return request<Product>(
+      `/api/admin/products/${id}`,
+      { method: 'PUT', body: JSON.stringify(p) },
+      token
+    );
+  },
+
+  async adminDeleteProduct(id: string, token?: string | null): Promise<void> {
+    if (IS_DEMO_MODE) {
+      demo.products = demo.products.filter((p) => p.id !== id);
+      return;
+    }
+    await request(`/api/admin/products/${id}`, { method: 'DELETE' }, token);
+  },
+
+  async adminListCategories(token?: string | null): Promise<Category[]> {
+    if (IS_DEMO_MODE) return [...demo.categories];
+    const res = await request<{ items: Category[] }>('/api/admin/categories', {}, token);
+    return res.items || [];
+  },
+
+  async adminCreateCategory(
+    c: Omit<Category, 'id'>,
+    token?: string | null
+  ): Promise<Category> {
+    if (IS_DEMO_MODE) {
+      const created: Category = { ...c, id: `cat-${Date.now()}` };
+      demo.categories.push(created);
+      return created;
+    }
+    return request<Category>(
+      '/api/admin/categories',
+      { method: 'POST', body: JSON.stringify(c) },
+      token
+    );
+  },
+
+  async adminUpdateCategory(
+    id: string,
+    c: Omit<Category, 'id'>,
+    token?: string | null
+  ): Promise<Category> {
+    if (IS_DEMO_MODE) {
+      const idx = demo.categories.findIndex((x) => x.id === id);
+      if (idx === -1) throw new ApiError(404, 'NOT_FOUND', 'Kategori tidak ditemukan.');
+      const updated: Category = { ...c, id };
+      demo.categories[idx] = updated;
+      return updated;
+    }
+    return request<Category>(
+      `/api/admin/categories/${id}`,
+      { method: 'PUT', body: JSON.stringify(c) },
+      token
+    );
+  },
+
+  async adminDeleteCategory(id: string, token?: string | null): Promise<void> {
+    if (IS_DEMO_MODE) {
+      demo.categories = demo.categories.filter((c) => c.id !== id);
+      return;
+    }
+    await request(`/api/admin/categories/${id}`, { method: 'DELETE' }, token);
+  },
+
+  async adminListOrders(token?: string | null): Promise<Order[]> {
+    if (IS_DEMO_MODE) return [...demo.orders];
+    const res = await request<{ items: Order[] }>('/api/admin/orders', {}, token);
+    return res.items || [];
+  },
+
+  async adminSetOrderShipping(
+    id: string,
+    shippingFeeIDR: number,
+    note: string,
+    token?: string | null
+  ): Promise<Order> {
+    if (IS_DEMO_MODE) {
+      const idx = demo.orders.findIndex((o) => o.id === id);
+      if (idx === -1) throw new ApiError(404, 'NOT_FOUND', 'Pesanan tidak ditemukan.');
+      const ord = demo.orders[idx];
+      const updated: Order = {
+        ...ord,
+        shipping_fee_idr: shippingFeeIDR,
+        total_cod_idr: ord.subtotal_idr + shippingFeeIDR,
+        shipping_status: 'confirmed_by_admin',
+        shipping_note: note || 'Ongkir final ditetapkan admin',
+        updated_at: new Date().toISOString(),
+        history: [
+          ...(ord.history || []),
+          {
+            id: `hist-${Date.now()}`,
+            order_id: ord.id,
+            old_status: ord.status,
+            new_status: ord.status,
+            actor_email: 'admin.demo@example.com',
+            actor_role: 'admin',
+            note: `Admin menetapkan ongkir final Rp${shippingFeeIDR.toLocaleString('id-ID')}`,
+            created_at: new Date().toISOString(),
+          },
+        ],
+      };
+      demo.orders[idx] = updated;
+      return updated;
+    }
+    return request<Order>(
+      `/api/admin/orders/${id}/shipping`,
+      {
+        method: 'PUT',
+        body: JSON.stringify({ shipping_fee_idr: shippingFeeIDR, note }),
+      },
+      token
+    );
+  },
+
+  async adminUpdateOrderStatus(
+    id: string,
+    status: OrderStatus,
+    note: string,
+    token?: string | null
+  ): Promise<Order> {
+    if (IS_DEMO_MODE) {
+      const idx = demo.orders.findIndex((o) => o.id === id);
+      if (idx === -1) throw new ApiError(404, 'NOT_FOUND', 'Pesanan tidak ditemukan.');
+      const ord = demo.orders[idx];
+      if (status === 'dibatalkan' && ord.status !== 'dibatalkan') {
+        ord.items?.forEach((it) => {
+          const p = demo.products.find((pr) => pr.id === it.product_id);
+          if (p) p.stock += it.quantity;
+        });
+      }
+      if (status === 'selesai' && ord.status !== 'selesai') {
+        ord.items?.forEach((it) => {
+          const p = demo.products.find((pr) => pr.id === it.product_id);
+          if (p) p.sold_count = (p.sold_count || 0) + it.quantity;
+        });
+      }
+      const updated: Order = {
+        ...ord,
+        status,
+        shipping_status:
+          status === 'dikonfirmasi' && ord.shipping_status === 'pending_confirmation'
+            ? 'confirmed_by_admin'
+            : ord.shipping_status,
+        cancel_reason: status === 'dibatalkan' ? note : ord.cancel_reason,
+        updated_at: new Date().toISOString(),
+        history: [
+          ...(ord.history || []),
+          {
+            id: `hist-${Date.now()}`,
+            order_id: ord.id,
+            old_status: ord.status,
+            new_status: status,
+            actor_email: 'admin.demo@example.com',
+            actor_role: 'admin',
+            note: note || `Status diubah menjadi ${status}`,
+            created_at: new Date().toISOString(),
+          },
+        ],
+      };
+      demo.orders[idx] = updated;
+      return updated;
+    }
+    return request<Order>(
+      `/api/admin/orders/${id}/status`,
+      { method: 'PUT', body: JSON.stringify({ status, note }) },
+      token
+    );
+  },
+
+  async adminGetStoreSettings(token?: string | null): Promise<StoreSettingsAdmin> {
+    if (IS_DEMO_MODE) return { ...demo.store };
+    return request<StoreSettingsAdmin>('/api/admin/store-settings', {}, token);
+  },
+
+  async adminUpdateStoreSettings(
+    settings: StoreSettingsAdmin,
+    token?: string | null
+  ): Promise<StoreSettingsAdmin> {
+    saveStoredBrandOverride(settings);
+    if (IS_DEMO_MODE) {
+      demo.store = { ...settings, updated_at: new Date().toISOString() };
+      return demo.store;
+    }
+    return request<StoreSettingsAdmin>(
+      '/api/admin/store-settings',
+      { method: 'PUT', body: JSON.stringify(settings) },
+      token
+    );
+  },
+};

@@ -1,0 +1,692 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  ArrowLeft,
+  CheckCircle2,
+  MessageSquareText,
+  Minus,
+  Package,
+  Plus,
+  ShieldCheck,
+  ShoppingCart,
+  Star,
+} from 'lucide-react';
+import {
+  Product,
+  ProductReviewListResponse,
+  Profile,
+  PublicStoreConfig,
+  ReviewEligibilityResponse,
+} from '../types/marketplace';
+import { ApiError, apiClient } from '../lib/apiClient';
+import { formatRupiah, formatTanggalID } from '../lib/format';
+import { compressImageFile } from '../lib/imageCompression';
+
+interface ProductDetailPageProps {
+  product: Product;
+  storeConfig: PublicStoreConfig;
+  currentCartQty: number;
+  profile: Profile | null;
+  accessToken: string | null;
+  onBack: () => void;
+  onAddQty: (product: Product, qty: number) => void;
+  onGoToCart: () => void;
+  onRequireLogin: () => void;
+  onReviewsUpdated?: () => void;
+}
+
+const RATING_LABELS: Record<number, string> = {
+  1: 'Sangat Kurang',
+  2: 'Kurang Memuaskan',
+  3: 'Cukup Baik',
+  4: 'Bagus',
+  5: 'Sangat Puas',
+};
+
+export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
+  product,
+  storeConfig,
+  currentCartQty,
+  profile,
+  accessToken,
+  onBack,
+  onAddQty,
+  onGoToCart,
+  onRequireLogin,
+  onReviewsUpdated,
+}) => {
+  const [qty, setQty] = useState(1);
+  const [imgError, setImgError] = useState(false);
+  const [addedFeedback, setAddedFeedback] = useState(false);
+
+  const [reviewsData, setReviewsData] = useState<ProductReviewListResponse | null>(null);
+  const [reviewsLoading, setReviewsLoading] = useState(true);
+  const [eligibility, setEligibility] = useState<ReviewEligibilityResponse | null>(null);
+
+  const [ratingInput, setRatingInput] = useState<number>(5);
+  const [hoverRating, setHoverRating] = useState<number>(0);
+  const [commentInput, setCommentInput] = useState('');
+  const [reviewPhotos, setReviewPhotos] = useState<string[]>([]);
+  const [compressingPhoto, setCompressingPhoto] = useState(false);
+  const [submittingReview, setSubmittingReview] = useState(false);
+  const [reviewError, setReviewError] = useState<string | null>(null);
+  const [reviewSuccess, setReviewSuccess] = useState<string | null>(null);
+
+  const maxAddable = Math.max(0, product.stock - currentCartQty);
+  const outOfStock = product.stock <= 0;
+
+  const loadReviewsAndEligibility = useCallback(async () => {
+    setReviewsLoading(true);
+    try {
+      const listRes = await apiClient.listProductReviews(product.id);
+      setReviewsData(listRes);
+      if (profile) {
+        const elig = await apiClient.getProductReviewEligibility(
+          product.id,
+          accessToken
+        );
+        setEligibility(elig);
+        if (elig.existing_review) {
+          setRatingInput(elig.existing_review.rating);
+          setCommentInput(elig.existing_review.comment);
+          setReviewPhotos(elig.existing_review.photos || []);
+        } else {
+          setRatingInput(5);
+          setCommentInput('');
+          setReviewPhotos([]);
+        }
+      } else {
+        setEligibility(null);
+      }
+    } catch {
+      // Abaikan gangguan jaringan sementara dan pertahankan UI produk utama tetap interaktif
+    } finally {
+      setReviewsLoading(false);
+    }
+  }, [product.id, profile, accessToken]);
+
+  useEffect(() => {
+    setImgError(false);
+    setQty(1);
+    setReviewError(null);
+    setReviewSuccess(null);
+    loadReviewsAndEligibility();
+  }, [loadReviewsAndEligibility]);
+
+  const handleAdd = () => {
+    if (maxAddable <= 0) return;
+    const addCount = Math.min(qty, maxAddable);
+    onAddQty(product, addCount);
+    setAddedFeedback(true);
+    setTimeout(() => setAddedFeedback(false), 1800);
+  };
+
+  const handleSubmitReview = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setReviewError(null);
+    setReviewSuccess(null);
+
+    const trimmed = commentInput.trim();
+    if (ratingInput < 1 || ratingInput > 5) {
+      setReviewError('Pilih rating 1 hingga 5 bintang terlebih dahulu.');
+      return;
+    }
+    if (trimmed.length < 5) {
+      setReviewError('Tulis ulasan singkat minimal 5 karakter.');
+      return;
+    }
+
+    setSubmittingReview(true);
+    try {
+      await apiClient.submitProductReview(
+        product.id,
+        {
+          rating: ratingInput,
+          comment: trimmed,
+          photos: reviewPhotos.length > 0 ? reviewPhotos : undefined,
+        },
+        accessToken
+      );
+      setReviewSuccess(
+        eligibility?.existing_review
+          ? 'Testimoni Anda berhasil diperbarui.'
+          : 'Terima kasih! Rating dan testimoni Anda telah ditampilkan.'
+      );
+      await loadReviewsAndEligibility();
+      onReviewsUpdated?.();
+    } catch (err) {
+      setReviewError(
+        err instanceof ApiError
+          ? err.message
+          : 'Gagal mengirim testimoni. Pastikan pesanan Anda sudah berstatus Selesai.'
+      );
+    } finally {
+      setSubmittingReview(false);
+    }
+  };
+
+  const summary = reviewsData?.summary;
+  const displayRating = summary
+    ? summary.average_rating
+    : product.avg_rating || 0;
+  const displayCount = summary
+    ? summary.total_reviews
+    : product.review_count || 0;
+  const activeStarValue = hoverRating || ratingInput;
+
+  return (
+    <div className="mx-auto max-w-5xl px-3.5 sm:px-4 md:px-6 pt-[max(0.75rem,env(safe-area-inset-top))] md:pt-5 pb-28 md:pb-12 space-y-6 sm:space-y-8">
+      <div>
+        <button
+          type="button"
+          onClick={onBack}
+          className="inline-flex items-center gap-2 text-sm font-semibold text-slate-700 hover:text-slate-900 min-h-[44px]"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          <span>Kembali ke Katalog</span>
+        </button>
+
+        <div className="mt-3 grid grid-cols-1 md:grid-cols-2 gap-6 lg:gap-8 items-start">
+          {/* Foto Produk */}
+          <div className="aspect-[4/3] w-full rounded-2xl bg-white border border-slate-200 overflow-hidden">
+            {!imgError && product.image_url ? (
+              <img
+                src={product.image_url}
+                alt={product.name}
+                referrerPolicy="no-referrer"
+                onError={() => setImgError(true)}
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <div className="flex h-full w-full flex-col items-center justify-center bg-slate-100 p-6 text-center">
+                <Package className="w-12 h-12 text-slate-400 mb-2" />
+                <span className="text-sm font-medium text-slate-500">
+                  {product.name}
+                </span>
+              </div>
+            )}
+          </div>
+
+          {/* Contiguous Purchase Module */}
+          <div className="rounded-2xl bg-white border border-slate-200 p-4 sm:p-6 space-y-5 min-w-0">
+            <div>
+              <p className="text-xs font-medium text-slate-500">
+                {product.category_name || 'Produk Lokal'} · Satuan {product.unit}
+              </p>
+              <h1 className="mt-1 text-xl sm:text-2xl font-extrabold text-slate-900 leading-snug break-words">
+                {product.name}
+              </h1>
+
+              {/* Ringkasan Rating & Terjual Inline */}
+              <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs font-medium text-slate-600 tabular-nums">
+                <a
+                  href="#ulasan-produk"
+                  className="inline-flex items-center gap-1.5 hover:text-[#C2410C]"
+                >
+                  <Star className="w-4 h-4 text-amber-500 fill-amber-400" />
+                  <span className="font-bold text-slate-900">
+                    {displayCount > 0 ? displayRating.toFixed(1) : 'Belum ada rating'}
+                  </span>
+                  {displayCount > 0 && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="underline decoration-slate-300 underline-offset-4">
+                        {displayCount} ulasan pembeli
+                      </span>
+                    </>
+                  )}
+                </a>
+                <span aria-hidden="true">·</span>
+                <span className="font-semibold text-slate-700">
+                  Terjual {product.sold_count ?? 0} {product.unit}
+                </span>
+              </div>
+
+              <p className="mt-3 text-2xl font-extrabold text-slate-900 tabular-nums">
+                {formatRupiah(product.price_idr)}
+              </p>
+              <p className="mt-1 text-xs font-medium text-slate-600 tabular-nums">
+                {outOfStock
+                  ? 'Stok saat ini habis'
+                  : `Stok tersedia: ${product.stock} ${product.unit}`}
+                {currentCartQty > 0 && ` (${currentCartQty} sudah di keranjang)`}
+              </p>
+            </div>
+
+            <div className="border-t border-slate-100 pt-4">
+              <h2 className="text-xs font-bold text-slate-800 uppercase tracking-wider">
+                Deskripsi Produk
+              </h2>
+              <p className="mt-2 text-sm text-slate-600 leading-relaxed break-words">
+                {product.description || 'Produk pilihan segar langsung dari toko lokal.'}
+              </p>
+            </div>
+
+            <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3.5 flex items-start gap-2.5 text-xs text-slate-600">
+              <ShieldCheck className="w-4 h-4 text-[#EA580C] shrink-0 mt-0.5" />
+              <span>
+                Pembayaran hanya dilakukan secara tunai (COD) saat kurir mengantarkan pesanan ke alamat Anda.
+              </span>
+            </div>
+
+            {/* Quantity & Add CTA */}
+            <div className="space-y-3 pt-1">
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-semibold text-slate-700">Jumlah</span>
+                <div className="flex items-center rounded-xl border border-slate-200 bg-slate-50">
+                  <button
+                    type="button"
+                    onClick={() => setQty((q) => Math.max(1, q - 1))}
+                    className="flex h-11 w-11 items-center justify-center text-slate-700 hover:bg-slate-200/60 rounded-l-xl"
+                  >
+                    <Minus className="w-4 h-4" />
+                  </button>
+                  <span className="w-10 text-center text-sm font-bold text-slate-900 tabular-nums">
+                    {qty}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={qty >= maxAddable}
+                    onClick={() => setQty((q) => Math.min(maxAddable, q + 1))}
+                    className="flex h-11 w-11 items-center justify-center text-slate-700 hover:bg-slate-200/60 rounded-r-xl disabled:opacity-40"
+                  >
+                    <Plus className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex flex-col sm:flex-row gap-2.5">
+                <button
+                  type="button"
+                  disabled={outOfStock || maxAddable <= 0}
+                  onClick={handleAdd}
+                  style={
+                    !outOfStock && maxAddable > 0
+                      ? { backgroundColor: storeConfig.primary_color || '#EA580C' }
+                      : undefined
+                  }
+                  className="flex-1 min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl px-5 py-3 text-sm font-bold text-white transition-opacity hover:opacity-90 disabled:bg-slate-200 disabled:text-slate-500"
+                >
+                  <ShoppingCart className="w-4 h-4" />
+                  <span>
+                    {outOfStock
+                      ? 'Stok Habis'
+                      : maxAddable <= 0
+                      ? 'Maksimal Stok di Keranjang'
+                      : addedFeedback
+                      ? 'Ditambahkan ke Keranjang'
+                      : 'Tambah ke Keranjang'}
+                  </span>
+                </button>
+
+                {currentCartQty > 0 && (
+                  <button
+                    type="button"
+                    onClick={onGoToCart}
+                    className="min-h-[48px] rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-bold text-slate-900 hover:bg-slate-50"
+                  >
+                    Lihat Keranjang ({currentCartQty})
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Bagian Rating Bintang & Testimoni Pelanggan */}
+      <section
+        id="ulasan-produk"
+        className="rounded-2xl bg-white border border-slate-200 p-4 sm:p-6 space-y-5 sm:space-y-6"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-4">
+          <div className="flex items-start sm:items-center gap-2.5 min-w-0">
+            <MessageSquareText className="w-5 h-5 text-[#EA580C] shrink-0 mt-0.5 sm:mt-0" />
+            <div className="min-w-0">
+              <h2 className="text-base sm:text-lg font-extrabold text-slate-900">
+                Rating &amp; Testimoni Pelanggan
+              </h2>
+              <p className="text-xs text-slate-500">
+                Ulasan berasal dari pelanggan yang telah menerima produk ini.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start">
+          {/* Ringkasan Bintang & Form Testimoni */}
+          <div className="lg:col-span-5 space-y-5 min-w-0">
+            {/* Skor Rata-Rata & Distribusi */}
+            <div className="rounded-xl bg-[#FAF9F7] border border-slate-200/80 p-4 space-y-4">
+              <div className="flex items-center gap-3 sm:gap-4">
+                <div className="text-center pr-3 sm:pr-4 border-r border-slate-200 shrink-0">
+                  <p className="text-3xl font-extrabold text-slate-900 tabular-nums leading-none">
+                    {displayCount > 0 ? displayRating.toFixed(1) : '0.0'}
+                  </p>
+                  <p className="mt-1 text-[11px] font-medium text-slate-500">
+                    dari 5 bintang
+                  </p>
+                </div>
+                <div className="space-y-1">
+                  <div className="flex items-center gap-1">
+                    {[1, 2, 3, 4, 5].map((star) => (
+                      <Star
+                        key={star}
+                        className={`w-4 h-4 ${
+                          star <= Math.round(displayRating)
+                            ? 'text-amber-500 fill-amber-400'
+                            : 'text-slate-300'
+                        }`}
+                      />
+                    ))}
+                  </div>
+                  <p className="text-xs font-semibold text-slate-700 tabular-nums">
+                    {displayCount > 0
+                      ? `${displayCount} testimoni terverifikasi`
+                      : 'Belum ada testimoni'}
+                  </p>
+                </div>
+              </div>
+
+              {/* Batang Distribusi 5 -> 1 */}
+              <div className="space-y-1.5">
+                {[5, 4, 3, 2, 1].map((star) => {
+                  const count = summary?.rating_counts?.[String(star)] || 0;
+                  const pct =
+                    displayCount > 0 ? Math.round((count / displayCount) * 100) : 0;
+                  return (
+                    <div
+                      key={star}
+                      className="flex items-center gap-2 text-xs text-slate-600 tabular-nums"
+                    >
+                      <span className="w-8 font-semibold text-slate-700">
+                        {star} ★
+                      </span>
+                      <div className="flex-1 h-2 rounded-full bg-slate-200 overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-amber-400 transition-all"
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                      <span className="w-6 text-right text-slate-500">{count}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Form Tulis / Perbarui Testimoni */}
+            <div className="rounded-xl border border-slate-200 p-4 space-y-3">
+              <h3 className="text-sm font-extrabold text-slate-900">
+                {eligibility?.existing_review
+                  ? 'Perbarui Testimoni Anda'
+                  : 'Tulis Testimoni Anda'}
+              </h3>
+
+              {!profile ? (
+                <div className="space-y-3">
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    Masuk dengan akun Google untuk memberikan rating bintang dan ulasan singkat setelah pesanan Anda diterima.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={onRequireLogin}
+                    style={{ backgroundColor: storeConfig.primary_color || '#EA580C' }}
+                    className="w-full rounded-xl px-4 py-2.5 text-xs font-bold text-white min-h-[44px]"
+                  >
+                    Masuk dengan Google
+                  </button>
+                </div>
+              ) : eligibility && !eligibility.can_review ? (
+                <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 text-xs text-slate-600 leading-relaxed">
+                  {eligibility.reason ||
+                    'Testimoni hanya dapat dikirim setelah Anda menerima pesanan yang berisi produk ini (status Selesai).'}
+                </div>
+              ) : (
+                <form onSubmit={handleSubmitReview} className="space-y-3.5">
+                  <div>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <span className="text-xs font-semibold text-slate-700">
+                        Pilih Rating Bintang
+                      </span>
+                      <span className="text-xs font-bold text-[#EA580C]">
+                        {RATING_LABELS[activeStarValue]}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-0.5 sm:gap-1">
+                      {[1, 2, 3, 4, 5].map((star) => {
+                        const filled = star <= activeStarValue;
+                        return (
+                          <button
+                            key={star}
+                            type="button"
+                            aria-label={`Beri ${star} bintang`}
+                            onMouseEnter={() => setHoverRating(star)}
+                            onMouseLeave={() => setHoverRating(0)}
+                            onClick={() => setRatingInput(star)}
+                            className="flex h-11 w-10 sm:w-11 items-center justify-center rounded-xl hover:bg-orange-50 transition-colors"
+                          >
+                            <Star
+                              className={`w-6 h-6 transition-transform ${
+                                filled
+                                  ? 'text-amber-500 fill-amber-400 scale-105'
+                                  : 'text-slate-300'
+                              }`}
+                            />
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label
+                        htmlFor="review-comment"
+                        className="text-xs font-semibold text-slate-700"
+                      >
+                        Ulasan Singkat
+                      </label>
+                      <span className="text-[11px] text-slate-400 tabular-nums">
+                        {commentInput.length}/500
+                      </span>
+                    </div>
+                    <textarea
+                      id="review-comment"
+                      required
+                      minLength={5}
+                      maxLength={500}
+                      rows={3}
+                      value={commentInput}
+                      onChange={(e) => setCommentInput(e.target.value)}
+                      placeholder="Ceritakan kualitas produk dan pengalaman pengantaran COD Anda..."
+                      className="w-full rounded-xl border border-slate-300 p-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#EA580C] focus:outline-none"
+                    />
+                  </div>
+
+                  {/* Unggah Foto Ulasan (Maksimal 3 foto, kompresi otomatis) */}
+                  <div>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label className="block text-xs font-semibold text-slate-700">
+                        Foto Produk Diterima (Maks. 3 Foto)
+                      </label>
+                      <span className="text-[11px] text-slate-400">
+                        {reviewPhotos.length}/3 foto terunggah
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      {reviewPhotos.map((photoUrl, idx) => (
+                        <div
+                          key={idx}
+                          className="relative h-16 w-16 rounded-xl border border-slate-200 overflow-hidden bg-slate-100 group"
+                        >
+                          <img
+                            src={photoUrl}
+                            alt={`Lampiran ulasan ${idx + 1}`}
+                            className="h-full w-full object-cover"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setReviewPhotos((prev) =>
+                                prev.filter((_, i) => i !== idx)
+                              )
+                            }
+                            className="absolute top-1 right-1 flex h-5 w-5 items-center justify-center rounded-full bg-slate-900/70 text-white hover:bg-rose-600 transition-colors"
+                            aria-label="Hapus foto"
+                          >
+                            &times;
+                          </button>
+                        </div>
+                      ))}
+
+                      {reviewPhotos.length < 3 && (
+                        <label className="flex h-16 w-16 cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 bg-slate-50 hover:bg-orange-50/50 hover:border-[#EA580C] text-slate-500 transition-colors">
+                          {compressingPhoto ? (
+                            <div className="w-5 h-5 border-2 border-[#EA580C] border-t-transparent rounded-full animate-spin" />
+                          ) : (
+                            <>
+                              <span className="text-xl font-bold leading-none">+</span>
+                              <span className="text-[10px] font-medium mt-0.5">Foto</span>
+                            </>
+                          )}
+                          <input
+                            type="file"
+                            accept="image/*"
+                            disabled={compressingPhoto}
+                            className="sr-only"
+                            onChange={async (e) => {
+                              const file = e.target.files?.[0];
+                              if (!file) return;
+                              if (file.size > 5 * 1024 * 1024) {
+                                setReviewError('Ukuran file maksimal 5MB sebelum kompresi.');
+                                return;
+                              }
+                              setCompressingPhoto(true);
+                              setReviewError(null);
+                              try {
+                                const compressed = await compressImageFile(file, 800, 0.78);
+                                setReviewPhotos((prev) => [...prev, compressed].slice(0, 3));
+                              } catch {
+                                setReviewError('Gagal memproses gambar ulasan.');
+                              } finally {
+                                setCompressingPhoto(false);
+                                e.target.value = '';
+                              }
+                            }}
+                          />
+                        </label>
+                      )}
+                    </div>
+                  </div>
+
+                  {reviewError && (
+                    <p className="rounded-lg bg-rose-50 border border-rose-200 px-3 py-2 text-xs font-medium text-rose-800">
+                      {reviewError}
+                    </p>
+                  )}
+                  {reviewSuccess && (
+                    <p className="rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs font-medium text-emerald-800 flex items-center gap-1.5">
+                      <CheckCircle2 className="w-4 h-4 shrink-0" />
+                      <span>{reviewSuccess}</span>
+                    </p>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={submittingReview}
+                    style={{ backgroundColor: storeConfig.primary_color || '#EA580C' }}
+                    className="w-full min-h-[44px] rounded-xl px-4 py-2.5 text-xs font-bold text-white hover:opacity-90 disabled:opacity-60"
+                  >
+                    {submittingReview
+                      ? 'Menyimpan...'
+                      : eligibility?.existing_review
+                      ? 'Simpan Perubahan Testimoni'
+                      : 'Kirim Testimoni'}
+                  </button>
+                </form>
+              )}
+            </div>
+          </div>
+
+          {/* Daftar Testimoni Pelanggan */}
+          <div className="lg:col-span-7 space-y-3">
+            {reviewsLoading ? (
+              <div className="space-y-3">
+                {[1, 2].map((i) => (
+                  <div
+                    key={i}
+                    className="h-24 rounded-xl bg-slate-100 animate-pulse"
+                  />
+                ))}
+              </div>
+            ) : !reviewsData || reviewsData.items.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-slate-200 bg-[#FAF9F7] p-8 text-center">
+                <p className="text-sm font-bold text-slate-800">
+                  Belum ada ulasan untuk produk ini
+                </p>
+                <p className="mt-1 text-xs text-slate-500">
+                  Jadilah pembeli pertama yang membagikan testimoni setelah menerima pesanan.
+                </p>
+              </div>
+            ) : (
+              reviewsData.items.map((rev) => (
+                <article
+                  key={rev.id}
+                  className="rounded-xl border border-slate-200/90 bg-white p-4 space-y-2"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="text-sm font-bold text-slate-900">
+                        {rev.reviewer_name}
+                      </p>
+                      <p className="text-[11px] font-medium text-slate-500">
+                        Pembeli Terverifikasi · {formatTanggalID(rev.updated_at)}
+                      </p>
+                    </div>
+                    <div
+                      className="flex items-center gap-0.5"
+                      aria-label={`Rating ${rev.rating} dari 5 bintang`}
+                    >
+                      {[1, 2, 3, 4, 5].map((star) => (
+                        <Star
+                          key={star}
+                          className={`w-3.5 h-3.5 ${
+                            star <= rev.rating
+                              ? 'text-amber-500 fill-amber-400'
+                              : 'text-slate-200'
+                          }`}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                  <p className="text-sm text-slate-700 leading-relaxed break-words">
+                    {rev.comment}
+                  </p>
+                  {rev.photos && rev.photos.length > 0 && (
+                    <div className="flex flex-wrap gap-2 pt-1.5">
+                      {rev.photos.map((pUrl, pIdx) => (
+                        <a
+                          key={pIdx}
+                          href={pUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="block h-16 w-16 rounded-lg border border-slate-200 overflow-hidden bg-slate-100 hover:opacity-95 transition-opacity"
+                        >
+                          <img
+                            src={pUrl}
+                            alt={`Foto ulasan ${pIdx + 1}`}
+                            className="h-full w-full object-cover"
+                          />
+                        </a>
+                      ))}
+                    </div>
+                  )}
+                </article>
+              ))
+            )}
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+};

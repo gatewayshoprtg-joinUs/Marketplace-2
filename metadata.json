@@ -1,0 +1,6 @@
+{
+  "name": "Pasar Lokal",
+  "description": "Marketplace lokal satu kabupaten dengan pembayaran COD dan ongkir berbasis jarak rute jalan.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": []
+}

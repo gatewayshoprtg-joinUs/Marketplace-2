@@ -1,0 +1,248 @@
+Buat aplikasi web marketplace lokal yang siap dikembangkan, dengan satu penjual saja: pemilik aplikasi adalah satu-satunya admin dan penjual. Jangan membuat fitur pendaftaran penjual lain.
+
+NAMA SEMENTARA
+“Pasar Lokal”
+Buat nama, logo teks, alamat toko, nomor WhatsApp, dan warna utama agar mudah diganti lewat konfigurasi.
+
+TUJUAN APLIKASI
+Aplikasi digunakan untuk menjual produk kepada pembeli dalam satu kabupaten. Pembeli memesan barang dengan metode pembayaran COD. Ongkir dihitung berdasarkan jarak perjalanan dari toko ke alamat pembeli, bukan jarak garis lurus.
+
+ARSITEKTUR WAJIB
+Pisahkan proyek menjadi dua bagian:
+
+1. Frontend web responsif/PWA:
+   - Gunakan React + TypeScript.
+   - Antarmuka bahasa Indonesia.
+   - Nyaman digunakan dari HP.
+   - Sediakan tampilan pembeli dan dashboard admin dalam aplikasi yang sama, tetapi rute dan hak aksesnya berbeda.
+   - Frontend memanggil backend melalui REST API.
+   - Jangan mengakses database Supabase secara langsung dari halaman pembeli untuk operasi yang seharusnya dilakukan backend.
+
+2. Backend:
+   - Gunakan Go sebagai bahasa backend.
+   - Buat REST API dengan Go; jangan mengganti backend Go dengan Node.js, PHP, Python, atau bahasa lain.
+   - Gunakan PostgreSQL Supabase sebagai database.
+   - Gunakan Supabase Auth untuk login Google pembeli.
+   - Frontend mengirim access token Supabase sebagai Bearer token ke API Go.
+   - API Go wajib memvalidasi token sebelum memproses permintaan pengguna.
+   - Kredensial database, JWT secret, service-role key, dan semua rahasia hanya boleh berada di environment variable backend; jangan pernah ditaruh di source code frontend.
+   - Buat konfigurasi CORS yang hanya mengizinkan domain frontend dari environment variable.
+   - Jika lingkungan AI Studio tidak dapat menjalankan backend Go secara langsung, tetap hasilkan seluruh source code Go di folder backend dan jelaskan dengan jelas bahwa frontend harus memanggil API Go yang akan dijalankan di VPS. Jangan membuat backend palsu hanya dengan data lokal.
+
+TEKNOLOGI BACKEND GO
+- Gunakan Go versi stabil yang tersedia di lingkungan build.
+- Gunakan router Go ringan, misalnya chi, atau net/http jika lebih sederhana.
+- Gunakan driver PostgreSQL pgx.
+- Validasi semua input di server.
+- Berikan response JSON konsisten.
+- Gunakan context, timeout, logging, dan error handling.
+- Sediakan health check GET /health.
+- Sediakan migrasi SQL untuk seluruh tabel.
+- Sediakan Dockerfile untuk backend Go.
+- Sediakan .env.example tanpa nilai rahasia sungguhan.
+- Sediakan README langkah menjalankan lokal dan langkah deploy ke VPS Hostinger dengan environment variables.
+- Sertakan contoh konfigurasi reverse proxy dan TLS dalam dokumentasi, tetapi jangan menaruh kredensial nyata.
+- Buat API contract/OpenAPI jika memungkinkan.
+
+PERAN DAN AKSES
+
+A. Pembeli:
+- Bisa masuk menggunakan Google Sign-In melalui Supabase Auth.
+- Tidak boleh mendaftar sebagai penjual.
+- Bisa melihat dan mencari produk aktif.
+- Bisa mengelola profil dan alamat miliknya.
+- Bisa membuat pesanan COD.
+- Hanya bisa melihat, membatalkan sesuai aturan, dan memeriksa status pesanan miliknya sendiri.
+- Tidak boleh melihat pesanan, alamat, nomor telepon, atau data pembeli lain.
+
+B. Admin tunggal:
+- Login melalui Supabase Auth.
+- Hak admin ditentukan hanya oleh backend melalui environment variable ADMIN_EMAIL atau konfigurasi server yang aman.
+- Jangan menyediakan tombol atau API publik agar pengguna bisa mengangkat dirinya sendiri menjadi admin.
+- Admin dapat menambah, mengubah, menyembunyikan, dan menghapus produk secara aman.
+- Admin dapat mengelola stok, pesanan, status pesanan, tarif ongkir, radius layanan, alamat toko, dan pengaturan toko.
+- Buat halaman admin yang hanya dapat dibuka oleh akun admin yang telah diverifikasi backend.
+
+ALUR PEMBELI
+1. Pembeli membuka beranda dan melihat produk aktif.
+2. Pembeli dapat mencari produk dan memilih kategori.
+3. Pembeli membuka halaman detail produk, memilih jumlah, lalu menambahkannya ke keranjang.
+4. Jika belum login, minta pembeli login menggunakan Google sebelum checkout.
+5. Saat checkout, tampilkan form:
+   - Nama penerima.
+   - Nomor telepon/WhatsApp.
+   - Provinsi, kabupaten, kecamatan, desa/kelurahan.
+   - Nama jalan, nomor rumah jika ada, dan patokan.
+   - Pin lokasi pada peta.
+   - Catatan untuk kurir, opsional.
+6. Pin bisa dipilih dengan mengetuk peta atau menggeser marker. Tampilkan koordinat dan minta pembeli mengonfirmasi lokasi.
+7. Jangan hanya mengandalkan pin; alamat teks dan patokan wajib tersedia.
+8. Hitung estimasi jarak rute jalan dari lokasi toko ke pin pembeli.
+9. Tampilkan subtotal barang, ongkir, total COD, dan alamat sebelum pembeli menekan “Buat Pesanan”.
+10. Pembeli menyetujui bahwa pembayaran dilakukan tunai saat barang diterima.
+11. Setelah pesanan dibuat, tampilkan nomor pesanan, ringkasan pesanan, total COD, alamat, dan status.
+12. Sediakan tombol WhatsApp untuk menghubungi toko, tetapi jangan mengirim pesan otomatis tanpa tindakan pembeli.
+13. Pembeli dapat melihat riwayat dan detail status pesanannya.
+
+ALUR PESANAN COD
+Gunakan status berikut:
+- menunggu_konfirmasi
+- dikonfirmasi
+- disiapkan
+- dalam_pengantaran
+- selesai
+- dibatalkan
+
+Aturan:
+- Pesanan baru berstatus menunggu_konfirmasi.
+- Admin dapat mengonfirmasi pesanan, menolak atau membatalkan pesanan, menyiapkan barang, memulai pengantaran, dan menandai pesanan selesai.
+- Pesanan hanya boleh ditandai selesai oleh admin.
+- Pembeli hanya boleh membatalkan pesanan sebelum status disiapkan. Tampilkan alasan jika pembatalan ditolak.
+- Simpan riwayat perubahan status, waktu, dan admin yang melakukan perubahan.
+- Karena metode pembayaran hanya COD, jangan menambahkan pembayaran kartu, transfer, dompet digital, atau gateway pembayaran.
+- Pastikan stok tidak menjadi negatif. Validasi stok dan pembuatan pesanan harus aman dari dua checkout bersamaan.
+
+ONGKIR DAN PETA
+- Buat adapter/interface untuk penyedia perhitungan jarak rute, agar penyedia peta dapat diganti tanpa mengubah logika pesanan.
+- Ongkir dihitung berdasarkan jarak rute jalan, bukan jarak garis lurus.
+- Jangan mengarang API key atau koordinat toko.
+- Simpan konfigurasi toko: latitude, longitude, nama lokasi, radius layanan dalam kilometer, tarif dasar, harga per kilometer, dan aturan pembulatan.
+- Semua konfigurasi toko dan tarif dapat diubah admin.
+- Buat pengaturan tarif yang jelas, misalnya ongkir = tarif dasar + (jarak rute × tarif per km), dengan opsi pembulatan ke atas per kilometer.
+- Tampilkan rincian jarak dan rumus ongkir kepada pembeli.
+- Jika layanan peta/rute belum dikonfigurasi atau gagal, jangan menampilkan ongkir palsu. Tampilkan pesan bahwa ongkir perlu dikonfirmasi admin, lalu buat pesanan berstatus menunggu_konfirmasi dengan ongkir sementara yang jelas.
+- Admin dapat menetapkan ongkir final sebelum mengonfirmasi pesanan; pembeli harus melihat total final sebelum pesanan diteruskan.
+- Jika alamat di luar radius layanan, blokir checkout dan tampilkan pesan yang sopan.
+- Jangan meminta izin lokasi otomatis. Lokasi ditentukan secara sukarela oleh pembeli melalui pin peta.
+- Kunci peta yang digunakan di browser, jika ada, harus dibatasi berdasarkan domain. Kunci rahasia penyedia rute harus hanya disimpan di server.
+
+KATALOG DAN STOK
+Setiap produk memiliki:
+- ID.
+- Nama.
+- Slug.
+- Deskripsi.
+- Kategori.
+- Harga dalam rupiah integer, jangan gunakan floating point untuk uang.
+- Stok integer.
+- Satuan, misalnya pcs, kg, atau bungkus.
+- Foto produk.
+- Status aktif/nonaktif.
+- Waktu dibuat dan diperbarui.
+
+Aturan:
+- Pembeli hanya melihat produk aktif dengan stok tersedia.
+- Harga produk disalin sebagai snapshot ke item pesanan saat checkout supaya perubahan harga setelah checkout tidak mengubah pesanan lama.
+- Tampilkan kondisi stok habis.
+- Validasi harga, jumlah, dan stok di backend; jangan mempercayai nilai harga atau total dari frontend.
+
+DATABASE
+Buat desain PostgreSQL Supabase dan migration SQL untuk tabel:
+- profiles: id Supabase Auth, nama, nomor telepon, role, timestamps.
+- addresses: user_id, alamat teks, patokan, latitude, longitude, pilihan alamat utama.
+- products: data katalog dan stok.
+- categories.
+- orders: nomor pesanan, user_id, status, alamat snapshot, koordinat, subtotal, ongkir, total COD, catatan, timestamps.
+- order_items: order_id, product_id, nama produk snapshot, harga snapshot, jumlah, subtotal.
+- order_status_history: order_id, status lama, status baru, actor, catatan, waktu.
+- store_settings: alamat toko, koordinat, zona layanan, konfigurasi tarif, nomor WhatsApp.
+
+Tambahkan foreign key, index, constraint nilai positif, dan timestamps. Hindari menyimpan data yang tidak diperlukan. Alamat dan koordinat hanya boleh diakses pembeli pemiliknya dan admin.
+
+API MINIMUM
+Buat endpoint yang terdokumentasi untuk:
+- GET /health
+- GET /api/products
+- GET /api/products/{id}
+- GET /api/categories
+- GET /api/me
+- GET /api/addresses
+- POST /api/addresses
+- PUT /api/addresses/{id}
+- DELETE /api/addresses/{id}
+- POST /api/checkout/quote
+- POST /api/orders
+- GET /api/orders
+- GET /api/orders/{id}
+- POST /api/orders/{id}/cancel
+- Admin: CRUD produk dan kategori
+- Admin: melihat dan mengelola semua pesanan
+- Admin: memperbarui status pesanan
+- Admin: mengubah pengaturan toko dan ongkir
+
+Untuk setiap endpoint, jelaskan:
+- Apakah autentikasi wajib.
+- Apakah hanya admin yang boleh mengakses.
+- Bentuk request dan response JSON.
+- Kemungkinan error dan HTTP status yang benar.
+
+KEAMANAN DAN PRIVASI
+- Verifikasi identitas pengguna pada backend untuk setiap endpoint privat.
+- Jangan percaya user_id, role, harga, ongkir, total, atau status yang dikirim frontend; ambil dan hitung ulang di server.
+- Pembeli hanya boleh mengakses data miliknya.
+- Validasi semua input, ukuran teks, koordinat, harga, jumlah, dan ID.
+- Gunakan query parameterized; jangan membangun SQL dengan penggabungan input pengguna.
+- Jangan mencatat token, password, atau data alamat lengkap ke log.
+- Tambahkan rate limiting dasar pada login-related/public endpoints dan endpoint pembuatan pesanan.
+- Gunakan HTTPS di deployment.
+- Jangan membuat fitur mengumpulkan data lokasi berjalan di latar belakang. Simpan koordinat hanya untuk alamat/pengiriman yang dipilih pembeli.
+- Sediakan kebijakan penghapusan akun/profil dan alamat pelanggan.
+- Jangan membuat klaim sertifikasi keamanan.
+
+DESAIN TAMPILAN
+- Desain bersih, sederhana, cepat, mobile-first, dan mudah digunakan pembeli yang baru pertama kali belanja online.
+- Gunakan rupiah dengan format lokal Indonesia.
+- Navigasi pembeli: Beranda, Kategori, Keranjang, Pesanan, Akun.
+- Beranda memiliki pencarian, kategori, produk unggulan, dan produk terbaru.
+- Keranjang menampilkan jumlah barang, harga, subtotal, dan tombol checkout.
+- Checkout menampilkan alamat, pin, jarak, rincian ongkir, total COD, dan konfirmasi.
+- Dashboard admin: ringkasan pesanan baru, penjualan, stok rendah, produk, pesanan, pengaturan toko.
+- Gunakan state loading, empty state, error message, validasi form, dan konfirmasi sebelum aksi penting.
+- Jangan gunakan data palsu setelah backend terhubung. Untuk mode demo, beri label jelas “Data demo”.
+- Jangan gunakan lorem ipsum.
+- Pastikan antarmuka dapat digunakan dengan layar ponsel kecil dan tombol cukup besar untuk disentuh.
+
+PENGUJIAN WAJIB
+Buat test untuk:
+- Pengunjung melihat katalog.
+- Pengguna tanpa login tidak dapat membuat pesanan.
+- Pembeli A tidak dapat membaca pesanan atau alamat Pembeli B.
+- Pembeli tidak bisa mengakses endpoint admin.
+- Pengguna tidak bisa menjadikan dirinya admin.
+- Harga dan total dihitung ulang di backend.
+- Stok tidak bisa menjadi negatif.
+- Jarak/ongkir gagal dengan aman jika layanan peta belum dikonfigurasi.
+- Pesanan di luar radius ditolak.
+- Pembatalan hanya bisa pada status yang diizinkan.
+- Perubahan status hanya dapat dilakukan admin.
+- Validasi alamat dan koordinat.
+- Error database tidak membocorkan kredensial atau query internal.
+
+HASIL YANG HARUS DIBUAT
+1. Struktur folder proyek.
+2. Source code frontend lengkap.
+3. Source code backend Go lengkap.
+4. Migration SQL Supabase.
+5. .env.example untuk frontend dan backend tanpa secret nyata.
+6. README berbahasa Indonesia berisi:
+   - Cara membuat project Supabase.
+   - Cara mengaktifkan login Google di Supabase Auth.
+   - Cara menjalankan migration.
+   - Cara menjalankan frontend dan backend lokal.
+   - Cara mengisi environment variables.
+   - Cara menguji alur COD.
+   - Cara deploy backend Go ke VPS Hostinger.
+   - Cara menghubungkan frontend ke URL API.
+   - Cara mengatur domain dan HTTPS.
+   - Cara backup dan memeriksa log.
+7. Daftar pekerjaan yang masih memerlukan konfigurasi manual, terutama kredensial Supabase, OAuth Google, koordinat toko, penyedia peta/rute, domain, dan tarif ongkir.
+8. Jangan mengklaim aplikasi sudah siap produksi sebelum konfigurasi rahasia, pengujian keamanan, dan pengujian transaksi selesai.
+
+KERJAKAN BERTAHAP
+Jangan membuat hanya mockup.
+Tahap 1: buat struktur proyek, desain database, kontrak API, dan alur layar.
+Tahap 2: buat backend Go dan migration SQL.
+Tahap 3: buat frontend dan sambungkan ke API.
+Tahap 4: buat autentikasi, otorisasi, dan aturan admin.
+Tahap 5: buat test dan dokumentasi deployment.
+Setelah setiap tahap, tampilkan file yang dibuat, fitur yang benar-benar berfungsi, dan konfigurasi manual yang belum dilakukan. Jika ada batasan AI Studio yang membuat bagian tertentu tidak dapat dijalankan, jelaskan batasannya dan tetap hasilkan kode sumber yang diperlukan.
