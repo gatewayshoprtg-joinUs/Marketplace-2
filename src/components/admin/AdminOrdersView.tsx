@@ -209,7 +209,11 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                 ord.total_cod_idr
               )}).`
             );
-            const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${ord.latitude},${ord.longitude}`;
+            const hasValidCoords =
+              Number.isFinite(ord.latitude) && Number.isFinite(ord.longitude);
+            const mapsUrl = hasValidCoords
+              ? `https://www.google.com/maps/search/?api=1&query=${ord.latitude},${ord.longitude}`
+              : '';
             const showHistory = Boolean(expandedHistoryIds[ord.id]);
             const isBusy = busyOrderId === ord.id;
 
@@ -277,16 +281,18 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                           <span className="font-semibold text-slate-900">
                             Tujuan Pengantaran Kurir
                           </span>
-                          <a
-                            href={mapsUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex items-center gap-1 text-xs font-semibold text-sky-700 hover:underline whitespace-nowrap shrink-0"
-                          >
-                            <MapPin className="w-3.5 h-3.5" />
-                            <span>Buka Google Maps</span>
-                            <ExternalLink className="w-3 h-3" />
-                          </a>
+                          {mapsUrl && (
+                            <a
+                              href={mapsUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 text-xs font-semibold text-sky-700 hover:underline whitespace-nowrap shrink-0"
+                            >
+                              <MapPin className="w-3.5 h-3.5" />
+                              <span>Buka Google Maps</span>
+                              <ExternalLink className="w-3 h-3" />
+                            </a>
+                          )}
                         </div>
                         <p className="text-slate-700 leading-relaxed">
                           {ord.street_address}
@@ -297,8 +303,9 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                         <div className="flex flex-wrap gap-x-4 gap-y-1 text-slate-500">
                           {ord.landmark && <span>Patokan: {ord.landmark}</span>}
                           <span className="font-mono">
-                            Koordinat: {ord.latitude.toFixed(5)},{' '}
-                            {ord.longitude.toFixed(5)}
+                            {hasValidCoords
+                              ? `Koordinat: ${ord.latitude.toFixed(5)}, ${ord.longitude.toFixed(5)}`
+                              : 'Koordinat belum tersedia'}
                           </span>
                         </div>
                         {ord.courier_note && (

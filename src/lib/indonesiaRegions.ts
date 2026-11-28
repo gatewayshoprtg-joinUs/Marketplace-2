@@ -465,6 +465,66 @@ export async function checkGpsPermissionState(): Promise<GpsPermissionState> {
   }
 }
 
+export function isGeolocationBlockedByPolicy(err?: unknown): boolean {
+  const msg =
+    err && typeof err === 'object' && 'message' in err
+      ? String((err as { message?: unknown }).message || '').toLowerCase()
+      : '';
+  if (
+    msg.includes('permissions policy') ||
+    msg.includes('disabled in this document') ||
+    msg.includes('feature policy')
+  ) {
+    return true;
+  }
+  if (typeof document !== 'undefined') {
+    const docPolicy = document as unknown as {
+      permissionsPolicy?: { allowsFeature?: (f: string) => boolean };
+      featurePolicy?: { allowsFeature?: (f: string) => boolean };
+    };
+    const checker = docPolicy.permissionsPolicy || docPolicy.featurePolicy;
+    if (checker && typeof checker.allowsFeature === 'function') {
+      try {
+        if (!checker.allowsFeature('geolocation')) return true;
+      } catch {
+        // Abaikan jika browser tidak mengizinkan inspeksi policy
+      }
+    }
+  }
+  return false;
+}
+
+export function describeGeolocationError(err: unknown): string {
+  if (typeof window !== 'undefined' && !window.isSecureContext) {
+    return 'Deteksi GPS membutuhkan koneksi HTTPS (atau localhost). Buka aplikasi lewat tautan HTTPS untuk memakai GPS.';
+  }
+  const msg =
+    err && typeof err === 'object' && 'message' in err
+      ? String((err as { message?: unknown }).message || '').toLowerCase()
+      : '';
+  const code =
+    err && typeof err === 'object' && 'code' in err
+      ? Number((err as GeolocationPositionError).code)
+      : 0;
+
+  if (isGeolocationBlockedByPolicy(err)) {
+    return 'Akses GPS diblokir oleh frame preview. Buka aplikasi langsung di tab browser baru untuk memakai GPS, atau cari nama jalan/desa pada kolom pencarian peta.';
+  }
+  if (msg.includes('secure origin')) {
+    return 'Deteksi GPS membutuhkan koneksi HTTPS agar izin lokasi browser dapat bekerja.';
+  }
+  if (code === 1) {
+    return 'Izin lokasi ditolak. Ketuk ikon gembok/setelan di bilah alamat browser → Izin Lokasi → Izinkan, lalu ketuk ikon GPS lagi.';
+  }
+  if (code === 2) {
+    return 'Lokasi GPS HP belum aktif atau tidak terbaca. Nyalakan sakelar Lokasi/GPS di HP Anda lalu ketuk ikon GPS lagi.';
+  }
+  if (code === 3) {
+    return 'Waktu deteksi GPS habis. Pastikan Lokasi/GPS HP menyala lalu ketuk ikon GPS lagi atau cari lokasi di peta.';
+  }
+  return 'Gagal mendeteksi lokasi GPS. Pastikan Lokasi/GPS HP aktif, atau cari nama jalan/desa di peta.';
+}
+
 export function getAccurateGpsCoordinates(): Promise<AccurateGpsPosition> {
   return new Promise((resolve, reject) => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
@@ -475,19 +535,50 @@ export function getAccurateGpsCoordinates(): Promise<AccurateGpsPosition> {
     let best: AccurateGpsPosition | null = null;
     let watchId: number | null = null;
     let refineTimer: number | null = null;
+    let hardGuardTimer: number | null = null;
     let settled = false;
+
+    const cleanup = () => {
+      if (watchId !== null) {
+        try {
+          navigator.geolocation.clearWatch(watchId);
+        } catch {
+          // Abaikan jika sudah dibersihkan
+        }
+        watchId = null;
+      }
+      if (refineTimer !== null) {
+        window.clearTimeout(refineTimer);
+        refineTimer = null;
+      }
+      if (hardGuardTimer !== null) {
+        window.clearTimeout(hardGuardTimer);
+        hardGuardTimer = null;
+      }
+    };
 
     const finish = (pos: AccurateGpsPosition) => {
       if (settled) return;
       settled = true;
-      if (watchId !== null) {
-        navigator.geolocation.clearWatch(watchId);
-      }
-      if (refineTimer !== null) {
-        window.clearTimeout(refineTimer);
-      }
+      cleanup();
       resolve(pos);
     };
+
+    const fail = (err: unknown) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(err);
+    };
+
+    // Guard agar promise tidak pernah menggantung selamanya di WebView/browser HP
+    hardGuardTimer = window.setTimeout(() => {
+      if (best) {
+        finish(best);
+      } else {
+        fail({ code: 3, message: 'Timeout' });
+      }
+    }, 10500);
 
     const toSample = (p: GeolocationPosition): AccurateGpsPosition => ({
       lat: Number(p.coords.latitude.toFixed(6)),
@@ -496,66 +587,80 @@ export function getAccurateGpsCoordinates(): Promise<AccurateGpsPosition> {
     });
 
     const handleInitialSuccess = (initialPos: GeolocationPosition) => {
+      if (settled) return;
       const sample = toSample(initialPos);
       best = sample;
 
-      // Jika akurasi sudah presisi (<= 60 m), langsung pakai
-      if (sample.accuracy > 0 && sample.accuracy <= 60) {
+      // Jika akurasi sudah presisi (<= 100 m), langsung pakai
+      if (sample.accuracy > 0 && sample.accuracy <= 100) {
         finish(sample);
         return;
       }
 
-      // Jika akurasi awal masih lebar (cell-tower/Wi-Fi), dengarkan GPS hingga 2.5 detik
+      // Jika akurasi awal masih lebar (cell-tower/Wi-Fi), dengarkan GPS hingga 1.2 detik
       if (typeof navigator.geolocation.watchPosition === 'function') {
-        watchId = navigator.geolocation.watchPosition(
-          (nextPos) => {
-            const nextSample = toSample(nextPos);
-            if (
-              !best ||
-              (nextSample.accuracy > 0 &&
-                (best.accuracy === 0 || nextSample.accuracy < best.accuracy))
-            ) {
-              best = nextSample;
-            }
-            if (nextSample.accuracy > 0 && nextSample.accuracy <= 40) {
-              finish(best);
-            }
-          },
-          () => {
-            if (best) finish(best);
-          },
-          { enableHighAccuracy: true, timeout: 5000, maximumAge: 0 }
-        );
+        try {
+          watchId = navigator.geolocation.watchPosition(
+            (nextPos) => {
+              const nextSample = toSample(nextPos);
+              if (
+                !best ||
+                (nextSample.accuracy > 0 &&
+                  (best.accuracy === 0 || nextSample.accuracy < best.accuracy))
+              ) {
+                best = nextSample;
+              }
+              if (nextSample.accuracy > 0 && nextSample.accuracy <= 50) {
+                finish(best);
+              }
+            },
+            () => {
+              if (best) finish(best);
+            },
+            { enableHighAccuracy: true, timeout: 3500, maximumAge: 0 }
+          );
 
-        refineTimer = window.setTimeout(() => {
-          finish(best || sample);
-        }, 2500);
+          refineTimer = window.setTimeout(() => {
+            finish(best || sample);
+          }, 1200);
+        } catch {
+          finish(sample);
+        }
       } else {
         finish(sample);
       }
     };
 
-    navigator.geolocation.getCurrentPosition(
-      handleInitialSuccess,
-      (err) => {
-        // Jika ditolak user (PERMISSION_DENIED = 1), jangan fallback agar error izin jelas
-        if (err.code === 1) {
-          reject(err);
-          return;
-        }
-        // Fallback ke jaringan/Wi-Fi jika GPS akurasi tinggi timeout atau tidak tersedia
-        navigator.geolocation.getCurrentPosition(
-          (fallbackPos) => {
-            finish(toSample(fallbackPos));
-          },
-          (fallbackErr) => {
-            reject(fallbackErr);
-          },
-          { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 }
-        );
-      },
-      { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
-    );
+    try {
+      navigator.geolocation.getCurrentPosition(
+        handleInitialSuccess,
+        (err) => {
+          if (settled) return;
+          // Jika ditolak user (PERMISSION_DENIED = 1), jangan fallback agar error izin jelas
+          if (err && err.code === 1) {
+            fail(err);
+            return;
+          }
+          // Fallback cepat ke jaringan/Wi-Fi jika GPS akurasi tinggi timeout atau tidak tersedia
+          try {
+            navigator.geolocation.getCurrentPosition(
+              (fallbackPos) => {
+                finish(toSample(fallbackPos));
+              },
+              (fallbackErr) => {
+                fail(fallbackErr);
+              },
+              { enableHighAccuracy: false, timeout: 4500, maximumAge: 120000 }
+            );
+          } catch (fallbackThrow) {
+            fail(fallbackThrow);
+          }
+        },
+        { enableHighAccuracy: true, timeout: 4500, maximumAge: 15000 }
+      );
+    } catch (syncErr) {
+      fail(syncErr);
+    }
   });
 }
 
@@ -709,6 +814,112 @@ async function fetchPhotonReverse(
     return null;
   } finally {
     window.clearTimeout(timeout);
+  }
+}
+
+export interface GeocodeSearchResult {
+  label: string;
+  lat: number;
+  lng: number;
+}
+
+export async function searchIndonesiaLocations(
+  query: string
+): Promise<GeocodeSearchResult[]> {
+  const clean = query.trim();
+  if (clean.length < 3) return [];
+
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 6000);
+  try {
+    const nomUrl = `https://nominatim.openstreetmap.org/search?format=jsonv2&q=${encodeURIComponent(
+      clean
+    )}&countrycodes=id&limit=5&accept-language=id`;
+    const res = await fetch(nomUrl, {
+      signal: controller.signal,
+      headers: { Accept: 'application/json' },
+    });
+    if (res.ok) {
+      const items = (await res.json()) as Array<{
+        display_name?: string;
+        lat?: string;
+        lon?: string;
+      }>;
+      const mapped = (items || [])
+        .map((it) => ({
+          label: (it.display_name || '').trim(),
+          lat: Number(it.lat),
+          lng: Number(it.lon),
+        }))
+        .filter(
+          (it) =>
+            Boolean(it.label) &&
+            Number.isFinite(it.lat) &&
+            Number.isFinite(it.lng)
+        );
+      if (mapped.length > 0) return mapped;
+    }
+  } catch {
+    // Lanjut fallback ke Photon
+  } finally {
+    window.clearTimeout(timeout);
+  }
+
+  const photonCtrl = new AbortController();
+  const photonTimeout = window.setTimeout(() => photonCtrl.abort(), 5000);
+  try {
+    const pUrl = `https://photon.komoot.io/api/?q=${encodeURIComponent(
+      `${clean} Indonesia`
+    )}&limit=5`;
+    const res = await fetch(pUrl, {
+      signal: photonCtrl.signal,
+      headers: { Accept: 'application/json' },
+    });
+    if (!res.ok) return [];
+    const data = (await res.json()) as {
+      features?: Array<{
+        geometry?: { coordinates?: [number, number] };
+        properties?: {
+          name?: string;
+          street?: string;
+          locality?: string;
+          district?: string;
+          city?: string;
+          county?: string;
+          state?: string;
+        };
+      }>;
+    };
+    return (data?.features || [])
+      .map((f) => {
+        const coords = f.geometry?.coordinates;
+        const p = f.properties || {};
+        const label = [
+          p.name,
+          p.street,
+          p.locality,
+          p.district,
+          p.city || p.county,
+          p.state,
+        ]
+          .filter(Boolean)
+          .join(', ');
+        return {
+          label,
+          lat: Number(coords?.[1]),
+          lng: Number(coords?.[0]),
+        };
+      })
+      .filter(
+        (it) =>
+          Boolean(it.label) &&
+          Number.isFinite(it.lat) &&
+          Number.isFinite(it.lng)
+      );
+  } catch {
+    return [];
+  } finally {
+    window.clearTimeout(photonTimeout);
   }
 }
 

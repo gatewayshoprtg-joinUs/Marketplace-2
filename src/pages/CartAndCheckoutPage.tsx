@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   CheckCircle2,
+  ExternalLink,
   Loader2,
   LocateFixed,
   MapPin,
@@ -27,7 +28,9 @@ import { IndonesiaAddressFields } from '../components/IndonesiaAddressFields';
 import {
   DetectedGpsLocation,
   ResolvedIndonesiaAddress,
+  describeGeolocationError,
   getAccurateGpsCoordinates,
+  isGeolocationBlockedByPolicy,
   reverseGeocodeIndonesia,
 } from '../lib/indonesiaRegions';
 
@@ -114,13 +117,14 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
     setLandmark(addr.landmark);
     setLatitude(addr.latitude);
     setLongitude(addr.longitude);
-    setPinConfirmed(true);
+    setPinConfirmed(addr.latitude != null && addr.longitude != null);
     setQuote(null);
     setQuoteError(null);
   };
 
   const [gpsFilling, setGpsFilling] = useState(false);
   const [gpsFillMsg, setGpsFillMsg] = useState<string | null>(null);
+  const [gpsBlockedByFrame, setGpsBlockedByFrame] = useState(false);
 
   const hasAppliedDetectedRef = useRef(false);
 
@@ -130,11 +134,12 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
     if (resolved.district) setDistrict(resolved.district);
     if (resolved.village) setVillage(resolved.village);
     if (resolved.streetAddress) setStreetAddress(resolved.streetAddress);
-    if (
-      resolved.landmarkHint &&
-      (!landmark.trim() || landmark.trim().startsWith('Dekat '))
-    ) {
-      setLandmark(resolved.landmarkHint);
+    if (resolved.landmarkHint) {
+      setLandmark((prev) =>
+        !prev.trim() || prev.trim().startsWith('Dekat ')
+          ? resolved.landmarkHint
+          : prev
+      );
     }
   };
 
@@ -168,6 +173,7 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
     }
     setGpsFilling(true);
     setGpsFillMsg(null);
+    setGpsBlockedByFrame(false);
     try {
       const { lat, lng } = await getAccurateGpsCoordinates();
       setLatitude(lat);
@@ -176,7 +182,12 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
       setQuote(null);
       setQuoteError(null);
 
-      const resolved = await reverseGeocodeIndonesia(lat, lng);
+      let resolved: ResolvedIndonesiaAddress | null = null;
+      try {
+        resolved = await reverseGeocodeIndonesia(lat, lng);
+      } catch {
+        resolved = null;
+      }
       setGpsFilling(false);
       if (resolved) {
         applyResolvedGpsAddress(resolved);
@@ -190,19 +201,8 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
       }
     } catch (err) {
       setGpsFilling(false);
-      const code =
-        err && typeof err === 'object' && 'code' in err
-          ? (err as GeolocationPositionError).code
-          : 0;
-      if (code === 1) {
-        setGpsFillMsg(
-          'Izin lokasi ditolak. Aktifkan izin lokasi di ponsel/browser lalu ketuk ikon GPS lagi.'
-        );
-      } else {
-        setGpsFillMsg(
-          'Gagal mendeteksi lokasi GPS. Pastikan GPS aktif atau isi alamat secara manual.'
-        );
-      }
+      setGpsBlockedByFrame(isGeolocationBlockedByPolicy(err));
+      setGpsFillMsg(describeGeolocationError(err));
     }
   };
 
@@ -222,8 +222,15 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
     setQuoteError(null);
   };
 
+  const quoteRequestIdRef = useRef(0);
+  const cartSignature = cart
+    .map((c) => `${c.product.id}:${c.quantity}`)
+    .join('|');
+  const hasProfile = Boolean(profile);
+
   const fetchQuote = async () => {
     if (latitude === null || longitude === null || cart.length === 0) return;
+    const requestId = ++quoteRequestIdRef.current;
     setQuoteLoading(true);
     setQuoteError(null);
     try {
@@ -238,8 +245,10 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
         },
         accessToken
       );
+      if (requestId !== quoteRequestIdRef.current) return;
       setQuote(q);
     } catch (err) {
+      if (requestId !== quoteRequestIdRef.current) return;
       setQuote(null);
       if (err instanceof ApiError) {
         setQuoteError(err.message);
@@ -247,19 +256,36 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
         setQuoteError('Gagal menghitung estimasi ongkir.');
       }
     } finally {
-      setQuoteLoading(false);
+      if (requestId === quoteRequestIdRef.current) setQuoteLoading(false);
     }
   };
 
   useEffect(() => {
-    if (mode === 'checkout' && pinConfirmed && latitude !== null && longitude !== null && cart.length > 0 && profile) {
+    if (
+      mode === 'checkout' &&
+      pinConfirmed &&
+      latitude !== null &&
+      longitude !== null &&
+      cart.length > 0 &&
+      hasProfile
+    ) {
       fetchQuote();
+    } else {
+      setQuoteLoading(false);
     }
+    return () => {
+      // batalkan hasil request lama agar tidak menimpa data terbaru
+      quoteRequestIdRef.current += 1;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, pinConfirmed, latitude, longitude, cart.length]);
+  }, [mode, pinConfirmed, latitude, longitude, cartSignature, hasProfile, accessToken]);
+
+  const canSubmit =
+    !submitting && pinConfirmed && !quoteLoading && !quoteError && !!quote && codAgreed;
 
   const handleSubmitOrder = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     setSubmitError(null);
 
     if (!profile) {
@@ -268,6 +294,19 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
     }
     if (!pinConfirmed || latitude === null || longitude === null) {
       setSubmitError('Silakan pilih dan konfirmasi pin lokasi pada peta terlebih dahulu.');
+      return;
+    }
+    if (!province.trim() || !regency.trim() || !district.trim() || !village.trim() || !streetAddress.trim()) {
+      setSubmitError('Lengkapi provinsi, kabupaten/kota, kecamatan, desa/kelurahan, dan alamat jalan.');
+      return;
+    }
+    const normalizedPhone = phone.replace(/[\s-]/g, '');
+    if (!/^(\+62|62|0)8\d{7,12}$/.test(normalizedPhone)) {
+      setSubmitError('Nomor telepon tidak valid. Contoh: 081234567890.');
+      return;
+    }
+    if (quoteLoading || !quote) {
+      setSubmitError('Ongkir belum selesai dihitung. Mohon tunggu sebentar.');
       return;
     }
     if (quoteError) {
@@ -288,7 +327,7 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
             quantity: c.quantity,
           })),
           recipient_name: recipientName.trim(),
-          phone: phone.trim(),
+          phone: normalizedPhone,
           province: province.trim(),
           regency: regency.trim(),
           district: district.trim(),
@@ -372,12 +411,19 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
                       / {product.unit}
                     </span>
                   </p>
+                  {quantity > product.stock && (
+                    <p className="mt-1 text-xs font-semibold text-rose-600">
+                      Stok tersisa {product.stock}. Kurangi jumlah pesanan.
+                    </p>
+                  )}
                   <div className="mt-2.5 flex items-center justify-between gap-2">
                     <div className="flex items-center rounded-lg border border-slate-200 bg-slate-50">
                       <button
                         type="button"
+                        disabled={quantity <= 1}
+                        aria-label="Kurangi jumlah"
                         onClick={() => onChangeQty(product.id, quantity - 1)}
-                        className="flex h-10 w-10 items-center justify-center text-slate-700"
+                        className="flex h-10 w-10 items-center justify-center text-slate-700 disabled:opacity-40"
                       >
                         <Minus className="w-4 h-4" />
                       </button>
@@ -387,6 +433,7 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
                       <button
                         type="button"
                         disabled={quantity >= product.stock}
+                        aria-label="Tambah jumlah"
                         onClick={() => onChangeQty(product.id, quantity + 1)}
                         className="flex h-10 w-10 items-center justify-center text-slate-700 disabled:opacity-40"
                       >
@@ -423,6 +470,7 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
             </p>
             <button
               type="button"
+              disabled={cart.some((c) => c.quantity > c.product.stock)}
               onClick={() => {
                 if (!profile) {
                   onRequireLogin();
@@ -431,7 +479,7 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
                 }
               }}
               style={{ backgroundColor: storeConfig.primary_color }}
-              className="w-full min-h-[48px] rounded-xl px-5 py-3 text-sm font-bold text-white hover:opacity-90"
+              className="w-full min-h-[48px] rounded-xl px-5 py-3 text-sm font-bold text-white hover:opacity-90 disabled:opacity-50"
             >
               {profile ? 'Lanjut ke Checkout COD' : 'Masuk Google untuk Checkout'}
             </button>
@@ -534,8 +582,19 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
               </div>
 
               {gpsFillMsg && (
-                <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-700">
-                  {gpsFillMsg}
+                <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-700 space-y-2">
+                  <p>{gpsFillMsg}</p>
+                  {gpsBlockedByFrame && typeof window !== 'undefined' && (
+                    <a
+                      href={window.location.href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-800 hover:bg-slate-100 min-h-[36px]"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      <span>Buka di Tab Baru (Aktifkan GPS)</span>
+                    </a>
+                  )}
                 </div>
               )}
 
@@ -560,6 +619,9 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
                   </label>
                   <input
                     required
+                    type="tel"
+                    inputMode="tel"
+                    maxLength={20}
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
                     placeholder="Contoh: 081234567890"
@@ -673,7 +735,16 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
             ) : quoteError ? (
               <div className="rounded-xl bg-rose-50 border border-rose-200 p-3.5 text-xs text-rose-800 flex items-start gap-2">
                 <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-                <span>{quoteError}</span>
+                <div className="space-y-1.5">
+                  <span>{quoteError}</span>
+                  <button
+                    type="button"
+                    onClick={fetchQuote}
+                    className="block font-bold underline"
+                  >
+                    Coba lagi
+                  </button>
+                </div>
               </div>
             ) : quote ? (
               <div className="space-y-3">
@@ -681,7 +752,7 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
                   <div className="flex items-center gap-1.5 font-bold text-slate-900">
                     <Truck className="w-4 h-4 text-[#EA580C]" />
                     <span>
-                      {quote.route_distance_km !== null
+                      {quote.route_distance_km != null
                         ? `Jarak Rute Jalan: ${quote.route_distance_km} km`
                         : 'Ongkir Perlu Konfirmasi Admin'}
                     </span>
@@ -757,9 +828,9 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
 
             <button
               type="submit"
-              disabled={submitting || !pinConfirmed || Boolean(quoteError) || !codAgreed}
+              disabled={!canSubmit}
               style={
-                !submitting && pinConfirmed && !quoteError && codAgreed
+                canSubmit
                   ? { backgroundColor: storeConfig.primary_color }
                   : undefined
               }

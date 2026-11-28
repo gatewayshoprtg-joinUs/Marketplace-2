@@ -1,15 +1,30 @@
 import React, { useState } from 'react';
-import { CheckCircle2, MapPin, Palette, Truck, Upload } from 'lucide-react';
+import {
+  CheckCircle2,
+  ExternalLink,
+  Loader2,
+  LocateFixed,
+  MapPin,
+  Palette,
+  Truck,
+  Upload,
+} from 'lucide-react';
 import { StoreSettingsAdmin } from '../../types/marketplace';
 import { MapPinPicker } from '../MapPinPicker';
 import { StoreLogo } from '../StoreLogo';
-import { ResolvedIndonesiaAddress } from '../../lib/indonesiaRegions';
+import {
+  ResolvedIndonesiaAddress,
+  describeGeolocationError,
+  getAccurateGpsCoordinates,
+  isGeolocationBlockedByPolicy,
+  reverseGeocodeIndonesia,
+} from '../../lib/indonesiaRegions';
 import { compressImageFile } from '../../lib/imageCompression';
 import { formatRupiah } from '../../lib/format';
 
 interface AdminSettingsViewProps {
   settings: StoreSettingsAdmin;
-  onChangeSettings: (next: StoreSettingsAdmin) => void;
+  onChangeSettings: React.Dispatch<React.SetStateAction<StoreSettingsAdmin>>;
   onSaveSettings: (e: React.FormEvent) => Promise<void>;
   onNotifyError: (msg: string) => void;
   onNotifySuccess: (msg: string) => void;
@@ -24,9 +39,13 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
   onNotifyError,
   onNotifySuccess,
 }) => {
-  const [storePinConfirmed, setStorePinConfirmed] = useState(true);
+  const [storePinConfirmed, setStorePinConfirmed] = useState(
+    settings.latitude !== null && settings.longitude !== null
+  );
   const [simDistanceKm, setSimDistanceKm] = useState(4.2);
   const [saving, setSaving] = useState(false);
+  const [quickGpsBusy, setQuickGpsBusy] = useState(false);
+  const [quickGpsBlockedByFrame, setQuickGpsBlockedByFrame] = useState(false);
 
   const billedSimKm = settings.round_up_km
     ? Math.max(1, Math.ceil(simDistanceKm))
@@ -35,8 +54,61 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
     settings.base_shipping_fee_idr +
     Math.round(billedSimKm * settings.per_km_fee_idr);
 
+  const formatResolvedStoreAddress = (resolved: ResolvedIndonesiaAddress) =>
+    [
+      resolved.streetAddress,
+      resolved.village && `Kel/Desa ${resolved.village}`,
+      resolved.district && `Kec. ${resolved.district}`,
+      resolved.regency,
+      resolved.province,
+    ]
+      .filter(Boolean)
+      .join(', ');
+
+  const handleQuickAdminGps = async () => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      onNotifyError('Perangkat atau browser ini tidak mendukung deteksi lokasi GPS.');
+      return;
+    }
+    setQuickGpsBusy(true);
+    setQuickGpsBlockedByFrame(false);
+    try {
+      const { lat, lng } = await getAccurateGpsCoordinates();
+      onChangeSettings((prev) => ({ ...prev, latitude: lat, longitude: lng }));
+      setStorePinConfirmed(true);
+
+      const resolved = await reverseGeocodeIndonesia(lat, lng);
+      if (resolved) {
+        const fullAddr = formatResolvedStoreAddress(resolved);
+        onChangeSettings((prev) => ({
+          ...prev,
+          latitude: lat,
+          longitude: lng,
+          store_address: fullAddr || prev.store_address,
+          regency_name: resolved.regency || prev.regency_name,
+        }));
+        onNotifySuccess('Titik GPS dan alamat toko berhasil diperbarui otomatis. Klik Simpan untuk menerapkan.');
+      } else {
+        onNotifySuccess('Titik GPS toko berhasil diperbarui. Klik Simpan Pengaturan Toko untuk menerapkan.');
+      }
+    } catch (err) {
+      setQuickGpsBlockedByFrame(isGeolocationBlockedByPolicy(err));
+      onNotifyError(describeGeolocationError(err));
+    } finally {
+      setQuickGpsBusy(false);
+    }
+  };
+
   const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (settings.latitude === null || settings.longitude === null) {
+      onNotifyError('Tentukan titik koordinat GPS pusat toko pada peta terlebih dahulu.');
+      return;
+    }
+    if (!storePinConfirmed) {
+      onNotifyError('Klik "Konfirmasi Titik Lokasi" pada peta sebelum menyimpan pengaturan toko.');
+      return;
+    }
     setSaving(true);
     try {
       await onSaveSettings(e);
@@ -369,17 +441,50 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
 
       {/* Bagian 3: Alamat & Titik GPS Toko */}
       <section className="rounded-xl bg-white border border-slate-200 p-5 sm:p-6 space-y-4">
-        <div className="flex items-center gap-2.5 border-b border-slate-100 pb-3.5">
-          <MapPin className="w-4 h-4 text-slate-700" />
-          <div>
-            <h2 className="font-display text-base font-bold text-slate-900">
-              Lokasi Pusat Toko &amp; Koordinat GPS
-            </h2>
-            <p className="text-xs text-slate-500">
-              Titik awal keberangkatan kurir COD saat menghitung jarak rute jalan.
-            </p>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3.5">
+          <div className="flex items-center gap-2.5">
+            <MapPin className="w-4 h-4 text-slate-700" />
+            <div>
+              <h2 className="font-display text-base font-bold text-slate-900">
+                Lokasi Pusat Toko &amp; Koordinat GPS
+              </h2>
+              <p className="text-xs text-slate-500">
+                Titik awal keberangkatan kurir COD saat menghitung jarak rute jalan.
+              </p>
+            </div>
           </div>
+
+          <button
+            type="button"
+            onClick={handleQuickAdminGps}
+            disabled={quickGpsBusy}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-orange-200 bg-orange-50 hover:bg-orange-100 px-3 py-2 text-xs font-bold text-[#C2410C] min-h-[38px] disabled:opacity-70"
+          >
+            {quickGpsBusy ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <LocateFixed className="w-3.5 h-3.5" />
+            )}
+            <span>{quickGpsBusy ? 'Mendeteksi GPS...' : 'Ambil Lokasi GPS Toko'}</span>
+          </button>
         </div>
+
+        {quickGpsBlockedByFrame && typeof window !== 'undefined' && (
+          <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900 flex flex-wrap items-center justify-between gap-2">
+            <span>
+              Akses GPS diblokir oleh frame preview. Buka langsung di tab baru untuk memakai GPS HP, atau cari nama jalan/desa di peta bawah ini.
+            </span>
+            <a
+              href={window.location.href}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-bold text-amber-900 hover:bg-amber-100/60 min-h-[36px] shrink-0"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              <span>Buka di Tab Baru</span>
+            </a>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div>
@@ -389,7 +494,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
             <input
               value={settings.regency_name}
               onChange={(e) =>
-                onChangeSettings({ ...settings, regency_name: e.target.value })
+                onChangeSettings((prev) => ({ ...prev, regency_name: e.target.value }))
               }
               className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
             />
@@ -401,7 +506,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
             <input
               value={settings.store_address}
               onChange={(e) =>
-                onChangeSettings({ ...settings, store_address: e.target.value })
+                onChangeSettings((prev) => ({ ...prev, store_address: e.target.value }))
               }
               className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
             />
@@ -414,25 +519,17 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
           confirmed={storePinConfirmed}
           autoConfirmOnGps
           onChangeCoords={(lat, lng) => {
-            onChangeSettings({ ...settings, latitude: lat, longitude: lng });
+            onChangeSettings((prev) => ({ ...prev, latitude: lat, longitude: lng }));
             setStorePinConfirmed(false);
           }}
           onConfirmCoords={() => setStorePinConfirmed(true)}
           onAutoFillAddress={(resolved: ResolvedIndonesiaAddress) => {
-            const fullAddr = [
-              resolved.streetAddress,
-              resolved.village && `Kel/Desa ${resolved.village}`,
-              resolved.district && `Kec. ${resolved.district}`,
-              resolved.regency,
-              resolved.province,
-            ]
-              .filter(Boolean)
-              .join(', ');
-            onChangeSettings({
-              ...settings,
-              store_address: fullAddr,
-              regency_name: resolved.regency || settings.regency_name,
-            });
+            const fullAddr = formatResolvedStoreAddress(resolved);
+            onChangeSettings((prev) => ({
+              ...prev,
+              store_address: fullAddr || prev.store_address,
+              regency_name: resolved.regency || prev.regency_name,
+            }));
           }}
         />
       </section>

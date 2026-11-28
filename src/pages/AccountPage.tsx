@@ -431,11 +431,12 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                     if (resolved.district) setAddrDistrict(resolved.district);
                     if (resolved.village) setAddrVillage(resolved.village);
                     if (resolved.streetAddress) setAddrStreet(resolved.streetAddress);
-                    if (
-                      resolved.landmarkHint &&
-                      (!addrLandmark.trim() || addrLandmark.trim().startsWith('Dekat '))
-                    ) {
-                      setAddrLandmark(resolved.landmarkHint);
+                    if (resolved.landmarkHint) {
+                      setAddrLandmark((prev) =>
+                        !prev.trim() || prev.trim().startsWith('Dekat ')
+                          ? resolved.landmarkHint
+                          : prev
+                      );
                     }
                   }}
                 />

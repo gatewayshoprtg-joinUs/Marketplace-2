@@ -37,12 +37,23 @@ export class ApiError extends Error {
 const SESSION_ROLE_KEY = 'pasar_lokal_session_role';
 const SESSION_USER_KEY = 'pasar_lokal_session_user';
 const STORE_BRAND_STORAGE_KEY = 'pasar_lokal_store_brand_v1';
+const STORE_SETTINGS_STORAGE_KEY = 'pasar_lokal_store_settings_v1';
 
 function readStoredBrandOverride(): Partial<
   Pick<StoreSettingsAdmin, 'store_name' | 'logo_text' | 'logo_url' | 'primary_color'>
 > {
   try {
     const raw = window.localStorage.getItem(STORE_BRAND_STORAGE_KEY);
+    if (!raw) return {};
+    return JSON.parse(raw);
+  } catch {
+    return {};
+  }
+}
+
+function readStoredDemoSettings(): Partial<StoreSettingsAdmin> {
+  try {
+    const raw = window.localStorage.getItem(STORE_SETTINGS_STORAGE_KEY);
     if (!raw) return {};
     return JSON.parse(raw);
   } catch {
@@ -60,6 +71,10 @@ function saveStoredBrandOverride(settings: StoreSettingsAdmin): void {
         logo_url: settings.logo_url || '',
         primary_color: settings.primary_color,
       })
+    );
+    window.localStorage.setItem(
+      STORE_SETTINGS_STORAGE_KEY,
+      JSON.stringify(settings)
     );
   } catch {
     // Abaikan jika penyimpanan tidak tersedia
@@ -95,6 +110,7 @@ class DemoState {
     ...DEMO_STORE_SETTINGS,
     logo_url: defaultStoreConfig.logoUrl || DEMO_STORE_SETTINGS.logo_url || '',
     ...readStoredBrandOverride(),
+    ...readStoredDemoSettings(),
   };
   categories: Category[] = DEMO_CATEGORIES.map((c) => ({ ...c }));
   products: Product[] = DEMO_PRODUCTS.map((p) => ({ ...p }));
@@ -1085,11 +1101,12 @@ export const apiClient = {
     settings: StoreSettingsAdmin,
     token?: string | null
   ): Promise<StoreSettingsAdmin> {
-    saveStoredBrandOverride(settings);
     if (IS_DEMO_MODE) {
       demo.store = { ...settings, updated_at: new Date().toISOString() };
+      saveStoredBrandOverride(demo.store);
       return demo.store;
     }
+    saveStoredBrandOverride(settings);
     return request<StoreSettingsAdmin>(
       '/api/admin/store-settings',
       { method: 'PUT', body: JSON.stringify(settings) },

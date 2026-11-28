@@ -4,6 +4,7 @@ import {
   DetectedGpsLocation,
   GpsPermissionState,
   checkGpsPermissionState,
+  describeGeolocationError,
   getAccurateGpsCoordinates,
   reverseGeocodeIndonesia,
 } from '../lib/indonesiaRegions';
@@ -19,6 +20,7 @@ export const LocationPermissionPrompt: React.FC<LocationPermissionPromptProps> =
   hasDetectedLocation,
   onLocationDetected,
 }) => {
+  const accent = primaryColor || '#EA580C';
   const [permState, setPermState] = useState<GpsPermissionState>('prompt');
   const [visible, setVisible] = useState(false);
   const [requesting, setRequesting] = useState(false);
@@ -55,17 +57,28 @@ export const LocationPermissionPrompt: React.FC<LocationPermissionPromptProps> =
           ? (err as GeolocationPositionError).code
           : 0;
       if (code === 1) {
-        setPermState('denied');
-        setVisible(true);
-        setErrorMsg(
-          'Izin lokasi GPS ditolak browser. Aktifkan izin lokasi di pengaturan situs/browser Anda lalu tekan "Coba Izinkan Lagi".'
-        );
+        if (isSilentMount) {
+          // Pada beberapa browser HP (mis. Safari iOS), panggilan tanpa ketukan user ditolak tanpa dialog.
+          // Biarkan status tetap 'prompt' agar tombol "Izinkan Lokasi GPS" dapat memunculkan dialog asli HP.
+          const current = await checkGpsPermissionState();
+          setPermState(current === 'denied' ? 'denied' : 'prompt');
+          setVisible(true);
+          if (current === 'denied') {
+            setErrorMsg(
+              'Izin lokasi HP saat ini diblokir di browser. Buka setelan izin situs di browser Anda lalu izinkan Lokasi.'
+            );
+          }
+        } else {
+          setPermState('denied');
+          setVisible(true);
+          setErrorMsg(
+            'Izin lokasi GPS HP ditolak. Ketuk ikon setelan/gembok di bilah alamat browser, pilih Izin Lokasi → Izinkan, lalu coba lagi.'
+          );
+        }
       } else {
         setVisible(true);
-        if (!isSilentMount) {
-          setErrorMsg(
-            'Sinyal GPS belum terbaca. Pastikan GPS/Lokasi perangkat aktif lalu coba lagi.'
-          );
+        if (!isSilentMount || code === 2 || code === 3) {
+          setErrorMsg(describeGeolocationError(err));
         }
       }
     } finally {
@@ -77,6 +90,11 @@ export const LocationPermissionPrompt: React.FC<LocationPermissionPromptProps> =
     if (hasDetectedLocation || requestedInitialRef.current) return;
     requestedInitialRef.current = true;
 
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setPermState('unsupported');
+      return;
+    }
+
     let active = true;
     checkGpsPermissionState().then((state) => {
       if (!active) return;
@@ -86,12 +104,11 @@ export const LocationPermissionPrompt: React.FC<LocationPermissionPromptProps> =
       if (state === 'denied') {
         setVisible(true);
         setErrorMsg(
-          'Akses lokasi GPS saat ini diblokir. Izinkan lokasi di pengaturan browser agar alamat & ongkir COD otomatis terisi.'
+          'Izin lokasi HP saat ini diblokir di browser. Aktifkan izin Lokasi pada pengaturan situs browser lalu tekan Coba Lagi.'
         );
         return;
       }
 
-      // Langsung minta izin lokasi GPS saat pembeli masuk, sekaligus tampilkan banner jika menunggu izin
       if (state === 'prompt') {
         setVisible(true);
       }
@@ -103,69 +120,105 @@ export const LocationPermissionPrompt: React.FC<LocationPermissionPromptProps> =
     };
   }, [hasDetectedLocation, requestLocation]);
 
+  useEffect(() => {
+    if (!visible || hasDetectedLocation || permState === 'denied' || permState === 'unsupported') {
+      return;
+    }
+    const retryOnReturn = () => {
+      if (document.visibilityState === 'visible' && errorMsg) {
+        requestLocation(true);
+      }
+    };
+    document.addEventListener('visibilitychange', retryOnReturn);
+    window.addEventListener('focus', retryOnReturn);
+    return () => {
+      document.removeEventListener('visibilitychange', retryOnReturn);
+      window.removeEventListener('focus', retryOnReturn);
+    };
+  }, [visible, hasDetectedLocation, permState, errorMsg, requestLocation]);
+
   if (!visible || permState === 'unsupported' || hasDetectedLocation) {
     return null;
   }
 
   return (
     <div
-      role="region"
-      aria-label="Izin Lokasi GPS"
-      className="bg-white border-b border-slate-200 px-3.5 sm:px-6 py-2.5"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="gps-permission-title"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/45 backdrop-blur-xs p-3 sm:p-4 pb-safe"
     >
-      <div className="mx-auto max-w-7xl flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-        <div className="flex items-start sm:items-center gap-2.5 min-w-0">
-          <div
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-orange-50 text-[#EA580C]"
-            style={{ color: primaryColor || '#EA580C' }}
+      <div className="w-full max-w-md rounded-2xl bg-white border border-slate-200 shadow-2xl p-5 sm:p-6 space-y-4">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-start gap-3 min-w-0">
+            <div
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-orange-50"
+              style={{ color: accent }}
+            >
+              {permState === 'denied' ? (
+                <AlertCircle className="w-5 h-5 text-amber-600" />
+              ) : (
+                <MapPin className="w-5 h-5" />
+              )}
+            </div>
+            <div className="min-w-0">
+              <h2
+                id="gps-permission-title"
+                className="font-display text-base font-bold text-slate-900"
+              >
+                {permState === 'denied'
+                  ? 'Aktifkan Izin Lokasi GPS HP'
+                  : 'Izinkan Akses Lokasi GPS HP'}
+              </h2>
+              <p className="mt-1 text-xs text-slate-600 leading-relaxed">
+                Aplikasi membutuhkan izin lokasi GPS ponsel Anda agar alamat pengantaran, titik pin peta, dan ongkir COD terisi otomatis dengan akurat.
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setVisible(false)}
+            aria-label="Tutup dialog izin GPS"
+            className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 shrink-0"
           >
-            {permState === 'denied' ? (
-              <AlertCircle className="w-4 h-4 text-amber-600" />
-            ) : (
-              <MapPin className="w-4 h-4" />
-            )}
-          </div>
-          <div className="min-w-0 text-xs">
-            <p className="font-bold text-slate-900">
-              {permState === 'denied'
-                ? 'Izin Lokasi GPS Belum Aktif'
-                : 'Izinkan Akses Lokasi GPS'}
-            </p>
-            <p className="text-slate-600 leading-snug break-words">
-              {errorMsg ||
-                'Aktifkan lokasi GPS agar alamat pengiriman dan estimasi ongkir COD terisi otomatis.'}
-            </p>
-          </div>
+            <X className="w-4 h-4" />
+          </button>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
+        {errorMsg && (
+          <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900 leading-relaxed">
+            {errorMsg}
+          </div>
+        )}
+
+        <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2.5 pt-1">
+          <button
+            type="button"
+            onClick={() => setVisible(false)}
+            className="w-full sm:w-auto rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 min-h-[44px]"
+          >
+            Nanti Saja
+          </button>
           <button
             type="button"
             disabled={requesting}
             onClick={() => requestLocation(false)}
-            style={{ backgroundColor: primaryColor || '#EA580C' }}
-            className="inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold text-white hover:opacity-90 disabled:opacity-70 min-h-[38px] whitespace-nowrap"
+            style={{ backgroundColor: accent }}
+            className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl px-5 py-2.5 text-sm font-bold text-white shadow-sm hover:opacity-95 active:scale-[0.99] disabled:opacity-75 min-h-[48px]"
           >
             {requesting ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              <Loader2 className="w-4 h-4 animate-spin" />
             ) : (
-              <LocateFixed className="w-3.5 h-3.5" />
+              <LocateFixed className="w-4 h-4" />
             )}
             <span>
               {requesting
-                ? 'Meminta Izin...'
+                ? 'Meminta Izin GPS...'
                 : permState === 'denied'
                 ? 'Coba Izinkan Lagi'
                 : 'Izinkan Lokasi GPS'}
             </span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setVisible(false)}
-            aria-label="Tutup pemberitahuan GPS"
-            className="p-2 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-          >
-            <X className="w-4 h-4" />
           </button>
         </div>
       </div>

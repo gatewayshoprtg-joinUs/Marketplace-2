@@ -3,15 +3,21 @@ import L from 'leaflet';
 import {
   AlertCircle,
   CheckCircle2,
+  ExternalLink,
   Loader2,
   LocateFixed,
   MapPin,
+  Search,
 } from 'lucide-react';
 import { defaultStoreConfig } from '../config/storeConfig';
 import {
+  GeocodeSearchResult,
   ResolvedIndonesiaAddress,
+  describeGeolocationError,
   getAccurateGpsCoordinates,
+  isGeolocationBlockedByPolicy,
   reverseGeocodeIndonesia,
+  searchIndonesiaLocations,
 } from '../lib/indonesiaRegions';
 
 interface MapPinPickerProps {
@@ -66,12 +72,19 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
   const onAutoFillRef = useRef(onAutoFillAddress);
   onAutoFillRef.current = onAutoFillAddress;
   const resolveSeqRef = useRef(0);
+  const gpsSeqRef = useRef(0);
 
   const [locating, setLocating] = useState(false);
+  const [manualLocating, setManualLocating] = useState(false);
   const [fillingAddress, setFillingAddress] = useState(false);
   const [gpsNotice, setGpsNotice] = useState<string | null>(null);
   const [gpsError, setGpsError] = useState<string | null>(null);
+  const [gpsBlockedByFrame, setGpsBlockedByFrame] = useState(false);
   const [gpsAccuracyM, setGpsAccuracyM] = useState<number | null>(null);
+  const [mapQuery, setMapQuery] = useState('');
+  const [searchingMap, setSearchingMap] = useState(false);
+  const [searchResults, setSearchResults] = useState<GeocodeSearchResult[]>([]);
+  const [searchMessage, setSearchMessage] = useState<string | null>(null);
 
   const centerLat = latitude ?? storeLat ?? -7.7652;
   const centerLng = longitude ?? storeLng ?? 110.3775;
@@ -161,20 +174,27 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
         return;
       }
 
+      const seq = ++gpsSeqRef.current;
       setLocating(true);
-      setGpsError(null);
       if (!isAuto) {
+        setManualLocating(true);
         setGpsNotice(null);
       }
+      setGpsError(null);
+      setGpsBlockedByFrame(false);
 
       getAccurateGpsCoordinates()
         .then(async ({ lat, lng, accuracy }) => {
+          if (seq !== gpsSeqRef.current) return;
           setLocating(false);
+          setManualLocating(false);
           setGpsError(null);
+          setGpsBlockedByFrame(false);
           setGpsAccuracyM(accuracy > 0 ? accuracy : null);
 
           upsertUserMarker(lat, lng, accuracy);
           if (mapRef.current) {
+            mapRef.current.invalidateSize();
             mapRef.current.setView([lat, lng], 17, { animate: true });
           }
           onChangeCoordsRef.current(lat, lng);
@@ -183,30 +203,61 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
           }
           await fillAddressFromCoords(lat, lng, 'gps');
         })
-        .catch((err: GeolocationPositionError | Error) => {
+        .catch((err: unknown) => {
+          if (seq !== gpsSeqRef.current) return;
           setLocating(false);
+          setManualLocating(false);
           setFillingAddress(false);
-          const code = 'code' in err ? err.code : 0;
-          if (code === 1) {
-            setGpsError(
-              'Izin lokasi belum diberikan. Izinkan akses lokasi di ponsel/browser Anda lalu ketuk ikon GPS, atau ketuk peta secara manual.'
-            );
-          } else if (code === 2) {
-            setGpsError(
-              'Lokasi GPS belum terbaca. Pastikan GPS/Lokasi ponsel aktif lalu ketuk ikon GPS lagi.'
-            );
-          } else if (code === 3) {
-            setGpsError(
-              'Waktu deteksi GPS habis. Ketuk ikon GPS untuk mencoba ulang atau pilih titik langsung di peta.'
-            );
-          } else if (!isAuto) {
-            setGpsError(
-              'Gagal mendeteksi lokasi otomatis. Anda tetap dapat mengetuk peta secara manual.'
-            );
+          if (!isAuto) {
+            setGpsBlockedByFrame(isGeolocationBlockedByPolicy(err));
+            setGpsError(describeGeolocationError(err));
           }
         });
     },
     [upsertUserMarker, fillAddressFromCoords, autoConfirmOnGps]
+  );
+
+  const handleMapSearch = useCallback(async () => {
+    const q = mapQuery.trim();
+    if (q.length < 3) {
+      setSearchMessage('Ketik minimal 3 huruf (nama jalan, desa, kecamatan, atau kota).');
+      setSearchResults([]);
+      return;
+    }
+    setSearchingMap(true);
+    setSearchMessage(null);
+    try {
+      const results = await searchIndonesiaLocations(q);
+      setSearchResults(results);
+      if (results.length === 0) {
+        setSearchMessage('Lokasi tidak ditemukan. Coba tambah nama kecamatan atau kabupaten.');
+      }
+    } finally {
+      setSearchingMap(false);
+    }
+  }, [mapQuery]);
+
+  const handleSelectSearchResult = useCallback(
+    async (item: GeocodeSearchResult) => {
+      const lat = Number(item.lat.toFixed(6));
+      const lng = Number(item.lng.toFixed(6));
+      setSearchResults([]);
+      setSearchMessage(null);
+      setGpsError(null);
+      setGpsBlockedByFrame(false);
+      setGpsAccuracyM(null);
+      upsertUserMarker(lat, lng, null);
+      if (mapRef.current) {
+        mapRef.current.invalidateSize();
+        mapRef.current.setView([lat, lng], 17, { animate: true });
+      }
+      onChangeCoordsRef.current(lat, lng);
+      if (autoConfirmOnGps) {
+        onConfirmCoordsRef.current();
+      }
+      await fillAddressFromCoords(lat, lng, 'map');
+    },
+    [upsertUserMarker, autoConfirmOnGps, fillAddressFromCoords]
   );
 
   useEffect(() => {
@@ -305,23 +356,93 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
         <p className="leading-relaxed">
-          Ketuk ikon GPS untuk mengisi alamat &amp; titik lokasi secara otomatis, atau ketuk peta untuk memilih pin manual.
+          Ketuk ikon GPS, cari nama jalan/desa di bawah, atau ketuk peta langsung untuk memilih titik.
         </p>
       </div>
 
+      {/* Pencarian Lokasi Cepat di Peta */}
+      <div className="relative space-y-1.5">
+        <div className="flex gap-2">
+          <div className="relative flex-1 min-w-0">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={mapQuery}
+              onChange={(e) => {
+                setMapQuery(e.target.value);
+                if (!e.target.value.trim()) {
+                  setSearchResults([]);
+                  setSearchMessage(null);
+                }
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  handleMapSearch();
+                }
+              }}
+              placeholder="Cari jalan, desa/kelurahan, atau patokan..."
+              className="w-full h-10 rounded-xl border border-slate-300 bg-white pl-8 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#EA580C] focus:outline-none"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={handleMapSearch}
+            disabled={searchingMap}
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-3.5 text-xs font-semibold text-slate-700 min-h-[40px] shrink-0 disabled:opacity-60"
+          >
+            {searchingMap ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-[#EA580C]" />
+            ) : (
+              <Search className="w-3.5 h-3.5 text-slate-500" />
+            )}
+            <span>Cari</span>
+          </button>
+        </div>
+
+        {searchMessage && (
+          <p className="text-[11px] text-slate-500 px-1">{searchMessage}</p>
+        )}
+
+        {searchResults.length > 0 && (
+          <ul className="rounded-xl border border-slate-200 bg-white divide-y divide-slate-100 shadow-sm max-h-48 overflow-y-auto">
+            {searchResults.map((res, idx) => (
+              <li key={`${res.lat}-${res.lng}-${idx}`}>
+                <button
+                  type="button"
+                  onClick={() => handleSelectSearchResult(res)}
+                  className="w-full text-left px-3 py-2.5 text-xs text-slate-700 hover:bg-orange-50 hover:text-slate-900 flex items-start gap-2 min-h-[40px]"
+                >
+                  <MapPin className="w-3.5 h-3.5 text-[#EA580C] shrink-0 mt-0.5" />
+                  <span className="leading-snug break-words">{res.label}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
       <div className="relative h-60 sm:h-64 w-full rounded-xl border border-slate-200 overflow-hidden z-0">
-        <div ref={containerRef} className="h-full w-full" />
+        <div ref={containerRef} className="relative z-0 h-full w-full" />
 
         {/* Tombol Ikon Deteksi GPS & Isi Alamat Otomatis */}
         <button
           type="button"
-          onClick={() => requestGpsLocation(false)}
-          disabled={busy}
+          onPointerDown={(e) => e.stopPropagation()}
+          onMouseDown={(e) => e.stopPropagation()}
+          onTouchStart={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            requestGpsLocation(false);
+          }}
+          disabled={manualLocating}
           aria-label="Deteksi lokasi GPS dan isi alamat otomatis"
           title="Deteksi lokasi saya otomatis (GPS)"
-          className="absolute top-3 right-3 z-[400] flex h-11 w-11 items-center justify-center rounded-xl border border-slate-200 bg-white text-[#EA580C] shadow-md hover:bg-orange-50 active:scale-95 transition-all disabled:opacity-75"
+          className="absolute top-3 right-3 z-[1100] flex h-11 w-11 items-center justify-center rounded-xl border border-slate-200 bg-white text-[#EA580C] shadow-md hover:bg-orange-50 active:scale-95 transition-all disabled:opacity-75 cursor-pointer"
         >
-          {busy ? (
+          {manualLocating || locating ? (
             <Loader2 className="w-5 h-5 animate-spin" />
           ) : (
             <LocateFixed className="w-5 h-5" />
@@ -330,9 +451,22 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
       </div>
 
       {gpsError && (
-        <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-900">
-          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
-          <p className="leading-relaxed break-words">{gpsError}</p>
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-900 space-y-2">
+          <div className="flex items-start gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
+            <p className="leading-relaxed break-words">{gpsError}</p>
+          </div>
+          {gpsBlockedByFrame && typeof window !== 'undefined' && (
+            <a
+              href={window.location.href}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-bold text-amber-900 hover:bg-amber-100/60 min-h-[36px]"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              <span>Buka di Tab Baru (Aktifkan GPS)</span>
+            </a>
+          )}
         </div>
       )}
 
@@ -368,16 +502,16 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
           <button
             type="button"
             onClick={() => requestGpsLocation(false)}
-            disabled={busy}
+            disabled={manualLocating}
             className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-orange-200 bg-white px-3 py-2 text-xs font-bold text-[#C2410C] hover:bg-orange-50 min-h-[42px] whitespace-nowrap disabled:opacity-70"
           >
-            {busy ? (
+            {manualLocating || locating ? (
               <Loader2 className="w-4 h-4 animate-spin" />
             ) : (
               <LocateFixed className="w-4 h-4" />
             )}
             <span>
-              {locating
+              {manualLocating || locating
                 ? 'Mencari GPS...'
                 : fillingAddress
                 ? 'Mengisi Alamat...'

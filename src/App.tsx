@@ -14,7 +14,6 @@ import {
 import { apiClient } from './lib/apiClient';
 import { supabase } from './lib/supabase';
 import { AppRoute, Navbar } from './components/Navbar';
-import { LocationPermissionPrompt } from './components/LocationPermissionPrompt';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { StoreLogo } from './components/StoreLogo';
 import { DetectedGpsLocation } from './lib/indonesiaRegions';
@@ -252,14 +251,6 @@ export default function App() {
           primaryColor={storeConfig.primary_color}
           cartCount={cartCount}
           onNavigate={handleNavigate}
-        />
-      )}
-
-      {!isDedicatedAdminView && profile.role !== 'admin' && (
-        <LocationPermissionPrompt
-          primaryColor={storeConfig.primary_color}
-          hasDetectedLocation={detectedLocation !== null}
-          onLocationDetected={setDetectedLocation}
         />
       )}
 
