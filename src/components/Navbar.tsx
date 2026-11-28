@@ -1,5 +1,4 @@
 import React from 'react';
-import { ShieldCheck } from 'lucide-react';
 import { PWAInstallButton } from './PWAInstallButton';
 
 export type AppRoute =
@@ -18,7 +17,6 @@ interface NavbarProps {
   logoUrl?: string;
   primaryColor: string;
   cartCount: number;
-  isAdmin: boolean;
   onNavigate: (route: AppRoute) => void;
 }
 
@@ -174,7 +172,6 @@ export const Navbar: React.FC<NavbarProps> = ({
   logoUrl,
   primaryColor,
   cartCount,
-  isAdmin,
   onNavigate,
 }) => {
   const accent = primaryColor || '#EA580C';
@@ -248,20 +245,6 @@ export const Navbar: React.FC<NavbarProps> = ({
                 </button>
               );
             })}
-            {isAdmin && (
-              <button
-                type="button"
-                onClick={() => onNavigate('admin')}
-                className={`inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 py-1.5 transition-colors hover:text-white ${
-                  route === 'admin'
-                    ? 'text-amber-200 underline underline-offset-8 decoration-2 font-semibold'
-                    : 'text-amber-100'
-                }`}
-              >
-                <ShieldCheck className="w-4 h-4" />
-                <span>Admin</span>
-              </button>
-            )}
           </nav>
 
           {/* Zone 3: 1 primary action (Keranjang) + optional PWA install */}
@@ -316,26 +299,19 @@ export const Navbar: React.FC<NavbarProps> = ({
               render: (a: boolean) => <NavOrderIcon active={a} />,
             },
             {
-              id: (isAdmin && route === 'admin' ? 'admin' : 'account') as AppRoute,
-              label: isAdmin ? 'Akun/Admin' : 'Akun',
+              id: 'account' as AppRoute,
+              label: 'Akun',
               render: (a: boolean) => <NavAccountIcon active={a} />,
             },
           ].map((tab) => {
             const active =
               route === tab.id ||
-              (tab.id === 'cart' && route === 'checkout') ||
-              (tab.label === 'Akun/Admin' && (route === 'account' || route === 'admin'));
+              (tab.id === 'cart' && route === 'checkout');
             return (
               <button
                 key={tab.id}
                 type="button"
-                onClick={() =>
-                  onNavigate(
-                    tab.label === 'Akun/Admin' && route === 'account' && isAdmin
-                      ? 'account'
-                      : tab.id
-                  )
-                }
+                onClick={() => onNavigate(tab.id)}
                 className="group relative flex min-w-0 flex-col items-center justify-center min-h-[48px] py-1 text-[10px] font-semibold tracking-tight transition-transform duration-150 active:scale-95"
                 style={active ? { color: accent } : { color: '#64748B' }}
               >

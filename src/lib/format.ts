@@ -56,6 +56,24 @@ export const ORDER_STATUS_META: Record<
   },
 };
 
+export const SHIPPING_STATUS_META: Record<
+  string,
+  { label: string; colorClass: string }
+> = {
+  calculated: {
+    label: 'Dihitung Rute Jalan',
+    colorClass: 'text-emerald-700 bg-emerald-50 border-emerald-200',
+  },
+  pending_confirmation: {
+    label: 'Perlu Konfirmasi Ongkir',
+    colorClass: 'text-amber-700 bg-amber-50 border-amber-200',
+  },
+  confirmed_by_admin: {
+    label: 'Ditetapkan Penjual',
+    colorClass: 'text-sky-700 bg-sky-50 border-sky-200',
+  },
+};
+
 export function buildWhatsAppLink(phone: string, text: string): string | null {
   const digits = phone.replace(/[^0-9]/g, '');
   if (!digits) return null;

@@ -57,11 +57,16 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
           .getMyOrder(initialSelectedOrderId, accessToken)
           .catch(() => null);
         if (detail) setSelectedOrder(detail);
-      } else if (list.length > 0 && !selectedOrder) {
+      } else if (list.length > 0) {
+        const targetId = selectedOrder
+          ? list.find((o) => o.id === selectedOrder.id)?.id || list[0].id
+          : list[0].id;
         const detail = await apiClient
-          .getMyOrder(list[0].id, accessToken)
-          .catch(() => list[0]);
+          .getMyOrder(targetId, accessToken)
+          .catch(() => list.find((o) => o.id === targetId) || list[0]);
         setSelectedOrder(detail);
+      } else {
+        setSelectedOrder(null);
       }
     } catch (err) {
       setError(

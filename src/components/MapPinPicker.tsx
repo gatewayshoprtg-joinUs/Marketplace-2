@@ -21,6 +21,7 @@ interface MapPinPickerProps {
   storeLng?: number | null;
   confirmed: boolean;
   autoDetectGps?: boolean;
+  autoConfirmOnGps?: boolean;
   onChangeCoords: (lat: number, lng: number) => void;
   onConfirmCoords: () => void;
   onAutoFillAddress?: (addr: ResolvedIndonesiaAddress) => void;
@@ -47,6 +48,7 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
   storeLng,
   confirmed,
   autoDetectGps = false,
+  autoConfirmOnGps = false,
   onChangeCoords,
   onConfirmCoords,
   onAutoFillAddress,
@@ -59,8 +61,11 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
 
   const onChangeCoordsRef = useRef(onChangeCoords);
   onChangeCoordsRef.current = onChangeCoords;
+  const onConfirmCoordsRef = useRef(onConfirmCoords);
+  onConfirmCoordsRef.current = onConfirmCoords;
   const onAutoFillRef = useRef(onAutoFillAddress);
   onAutoFillRef.current = onAutoFillAddress;
+  const resolveSeqRef = useRef(0);
 
   const [locating, setLocating] = useState(false);
   const [fillingAddress, setFillingAddress] = useState(false);
@@ -70,6 +75,35 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
 
   const centerLat = latitude ?? storeLat ?? -7.7652;
   const centerLng = longitude ?? storeLng ?? 110.3775;
+
+  const fillAddressFromCoords = useCallback(
+    async (lat: number, lng: number, source: 'gps' | 'map') => {
+      if (!onAutoFillRef.current) return;
+      const seq = ++resolveSeqRef.current;
+      setFillingAddress(true);
+      try {
+        const resolved = await reverseGeocodeIndonesia(lat, lng);
+        if (seq !== resolveSeqRef.current) return;
+        if (resolved) {
+          onAutoFillRef.current(resolved);
+          setGpsNotice(
+            source === 'gps'
+              ? 'Alamat dan titik GPS berhasil diisi otomatis. Anda tetap dapat mengeditnya manual.'
+              : 'Alamat diperbarui otomatis sesuai titik pin pada peta.'
+          );
+        } else if (source === 'gps') {
+          setGpsNotice(
+            'Titik GPS ditemukan, silakan lengkapi baris alamat secara manual.'
+          );
+        }
+      } finally {
+        if (seq === resolveSeqRef.current) {
+          setFillingAddress(false);
+        }
+      }
+    },
+    []
+  );
 
   const upsertUserMarker = useCallback(
     (lat: number, lng: number, accuracy?: number | null) => {
@@ -83,16 +117,16 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
         }).addTo(map);
         marker.on('dragend', () => {
           const pos = marker.getLatLng();
+          const nextLat = Number(pos.lat.toFixed(6));
+          const nextLng = Number(pos.lng.toFixed(6));
           setGpsAccuracyM(null);
           setGpsNotice(null);
           if (accuracyCircleRef.current) {
             accuracyCircleRef.current.remove();
             accuracyCircleRef.current = null;
           }
-          onChangeCoordsRef.current(
-            Number(pos.lat.toFixed(6)),
-            Number(pos.lng.toFixed(6))
-          );
+          onChangeCoordsRef.current(nextLat, nextLng);
+          fillAddressFromCoords(nextLat, nextLng, 'map');
         });
         markerRef.current = marker;
       } else {
@@ -113,7 +147,7 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
         }).addTo(map);
       }
     },
-    []
+    [fillAddressFromCoords]
   );
 
   const requestGpsLocation = useCallback(
@@ -133,59 +167,46 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
         setGpsNotice(null);
       }
 
-      navigator.geolocation &&
-        getAccurateGpsCoordinates()
-          .then(async ({ lat, lng, accuracy }) => {
-            setLocating(false);
-            setGpsError(null);
-            setGpsAccuracyM(accuracy > 0 ? accuracy : null);
+      getAccurateGpsCoordinates()
+        .then(async ({ lat, lng, accuracy }) => {
+          setLocating(false);
+          setGpsError(null);
+          setGpsAccuracyM(accuracy > 0 ? accuracy : null);
 
-            upsertUserMarker(lat, lng, accuracy);
-            if (mapRef.current) {
-              mapRef.current.setView([lat, lng], 17, { animate: true });
-            }
-            onChangeCoordsRef.current(lat, lng);
-
-            if (!isAuto && onAutoFillRef.current) {
-              setFillingAddress(true);
-              const resolved = await reverseGeocodeIndonesia(lat, lng);
-              setFillingAddress(false);
-              if (resolved) {
-                onAutoFillRef.current(resolved);
-                setGpsNotice(
-                  'Alamat dan titik GPS berhasil diisi otomatis. Anda tetap dapat mengeditnya manual.'
-                );
-              } else {
-                setGpsNotice(
-                  'Titik GPS ditemukan, silakan lengkapi baris alamat secara manual.'
-                );
-              }
-            }
-          })
-          .catch((err: GeolocationPositionError | Error) => {
-            setLocating(false);
-            setFillingAddress(false);
-            const code = 'code' in err ? err.code : 0;
-            if (code === 1) {
-              setGpsError(
-                'Izin lokasi belum diberikan. Izinkan akses lokasi di ponsel/browser Anda lalu ketuk ikon GPS, atau ketuk peta secara manual.'
-              );
-            } else if (code === 2) {
-              setGpsError(
-                'Lokasi GPS belum terbaca. Pastikan GPS/Lokasi ponsel aktif lalu ketuk ikon GPS lagi.'
-              );
-            } else if (code === 3) {
-              setGpsError(
-                'Waktu deteksi GPS habis. Ketuk ikon GPS untuk mencoba ulang atau pilih titik langsung di peta.'
-              );
-            } else if (!isAuto) {
-              setGpsError(
-                'Gagal mendeteksi lokasi otomatis. Anda tetap dapat mengetuk peta secara manual.'
-              );
-            }
-          });
+          upsertUserMarker(lat, lng, accuracy);
+          if (mapRef.current) {
+            mapRef.current.setView([lat, lng], 17, { animate: true });
+          }
+          onChangeCoordsRef.current(lat, lng);
+          if (autoConfirmOnGps) {
+            onConfirmCoordsRef.current();
+          }
+          await fillAddressFromCoords(lat, lng, 'gps');
+        })
+        .catch((err: GeolocationPositionError | Error) => {
+          setLocating(false);
+          setFillingAddress(false);
+          const code = 'code' in err ? err.code : 0;
+          if (code === 1) {
+            setGpsError(
+              'Izin lokasi belum diberikan. Izinkan akses lokasi di ponsel/browser Anda lalu ketuk ikon GPS, atau ketuk peta secara manual.'
+            );
+          } else if (code === 2) {
+            setGpsError(
+              'Lokasi GPS belum terbaca. Pastikan GPS/Lokasi ponsel aktif lalu ketuk ikon GPS lagi.'
+            );
+          } else if (code === 3) {
+            setGpsError(
+              'Waktu deteksi GPS habis. Ketuk ikon GPS untuk mencoba ulang atau pilih titik langsung di peta.'
+            );
+          } else if (!isAuto) {
+            setGpsError(
+              'Gagal mendeteksi lokasi otomatis. Anda tetap dapat mengetuk peta secara manual.'
+            );
+          }
+        });
     },
-    [upsertUserMarker]
+    [upsertUserMarker, fillAddressFromCoords, autoConfirmOnGps]
   );
 
   useEffect(() => {
@@ -220,6 +241,7 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
       setGpsAccuracyM(null);
       upsertUserMarker(lat, lng, null);
       onChangeCoordsRef.current(lat, lng);
+      fillAddressFromCoords(lat, lng, 'map');
     });
 
     mapRef.current = map;

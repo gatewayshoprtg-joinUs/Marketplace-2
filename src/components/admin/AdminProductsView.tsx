@@ -1,0 +1,783 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Edit3,
+  LayoutGrid,
+  List,
+  Package,
+  Plus,
+  Search,
+  Star,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
+import { Category, Product } from '../../types/marketplace';
+import { formatRupiah } from '../../lib/format';
+import { compressImageFile } from '../../lib/imageCompression';
+
+export interface ProductFormPayload {
+  category_id: string | null;
+  name: string;
+  slug: string;
+  description: string;
+  price_idr: number;
+  stock: number;
+  unit: string;
+  image_url: string;
+  is_featured: boolean;
+  is_active: boolean;
+}
+
+interface AdminProductsViewProps {
+  products: Product[];
+  categories: Category[];
+  accentColor: string;
+  showFormExternal?: boolean;
+  onCloseFormExternal?: () => void;
+  onSaveProduct: (
+    editingId: string | null,
+    payload: ProductFormPayload
+  ) => Promise<void>;
+  onDeleteProduct: (id: string) => Promise<void>;
+  onQuickUpdateProduct: (
+    product: Product,
+    patch: Partial<ProductFormPayload>
+  ) => Promise<void>;
+}
+
+type StockFilter = 'all' | 'low' | 'out' | 'inactive';
+
+export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
+  products,
+  categories,
+  accentColor,
+  showFormExternal,
+  onCloseFormExternal,
+  onSaveProduct,
+  onDeleteProduct,
+  onQuickUpdateProduct,
+}) => {
+  const [searchQuery, setSearchQuery] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('all');
+  const [stockFilter, setStockFilter] = useState<StockFilter>('all');
+  const [viewMode, setViewMode] = useState<'table' | 'grid'>('table');
+
+  const [showForm, setShowForm] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [name, setName] = useState('');
+  const [catId, setCatId] = useState(categories[0]?.id || '');
+  const [desc, setDesc] = useState('');
+  const [price, setPrice] = useState(10000);
+  const [stock, setStock] = useState(10);
+  const [unit, setUnit] = useState('pcs');
+  const [imageUrl, setImageUrl] = useState('');
+  const [featured, setFeatured] = useState(false);
+  const [active, setActive] = useState(true);
+  const [imgError, setImgError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [busyProductId, setBusyProductId] = useState<string | null>(null);
+
+  const isDrawerOpen = showForm || Boolean(showFormExternal);
+
+  const openNewForm = () => {
+    setEditingId(null);
+    setName('');
+    setCatId(categories[0]?.id || '');
+    setDesc('');
+    setPrice(10000);
+    setStock(10);
+    setUnit('pcs');
+    setImageUrl('');
+    setFeatured(false);
+    setActive(true);
+    setImgError(null);
+    setShowForm(true);
+  };
+
+  const openEditForm = (p: Product) => {
+    setEditingId(p.id);
+    setName(p.name);
+    setCatId(p.category_id || categories[0]?.id || '');
+    setDesc(p.description);
+    setPrice(p.price_idr);
+    setStock(p.stock);
+    setUnit(p.unit);
+    setImageUrl(p.image_url);
+    setFeatured(p.is_featured);
+    setActive(p.is_active);
+    setImgError(null);
+    setShowForm(true);
+  };
+
+  const closeForm = () => {
+    setShowForm(false);
+    setEditingId(null);
+    setImgError(null);
+    onCloseFormExternal?.();
+  };
+
+  const filteredProducts = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return products.filter((p) => {
+      if (categoryFilter !== 'all' && p.category_id !== categoryFilter) {
+        return false;
+      }
+      if (stockFilter === 'low' && !(p.is_active && p.stock > 0 && p.stock <= 5)) {
+        return false;
+      }
+      if (stockFilter === 'out' && p.stock > 0) {
+        return false;
+      }
+      if (stockFilter === 'inactive' && p.is_active) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        p.name.toLowerCase().includes(q) ||
+        p.description.toLowerCase().includes(q) ||
+        (p.category_name || '').toLowerCase().includes(q)
+      );
+    });
+  }, [products, searchQuery, categoryFilter, stockFilter]);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      await onSaveProduct(editingId, {
+        category_id: catId || null,
+        name: name.trim(),
+        slug: name
+          .trim()
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-|-$/g, ''),
+        description: desc.trim(),
+        price_idr: Number(price),
+        stock: Number(stock),
+        unit: unit.trim() || 'pcs',
+        image_url: imageUrl.trim(),
+        is_featured: featured,
+        is_active: active,
+      });
+      closeForm();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleQuickPatch = async (
+    product: Product,
+    patch: Partial<ProductFormPayload>
+  ) => {
+    setBusyProductId(product.id);
+    try {
+      await onQuickUpdateProduct(product, patch);
+    } finally {
+      setBusyProductId(null);
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      {/* Toolbar Pencarian, Filter & Tambah Produk */}
+      <div className="rounded-xl bg-white border border-slate-200 p-4 space-y-3">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 flex-1">
+            <div className="relative flex-1 max-w-sm">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Cari nama produk atau deskripsi..."
+                className="w-full h-10 rounded-lg border border-slate-200 bg-slate-50 pl-9 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-slate-400 focus:outline-none"
+              />
+            </div>
+
+            <select
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value)}
+              className="h-10 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700"
+            >
+              <option value="all">Semua Kategori</option>
+              {categories.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="flex items-center justify-between sm:justify-end gap-2.5">
+            <div className="inline-flex items-center rounded-lg bg-slate-100 p-1">
+              <button
+                type="button"
+                onClick={() => setViewMode('table')}
+                aria-label="Tampilan Tabel"
+                className={`p-1.5 rounded-md transition-colors ${
+                  viewMode === 'table'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-500 hover:text-slate-900'
+                }`}
+              >
+                <List className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('grid')}
+                aria-label="Tampilan Kartu"
+                className={`p-1.5 rounded-md transition-colors ${
+                  viewMode === 'grid'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-500 hover:text-slate-900'
+                }`}
+              >
+                <LayoutGrid className="w-4 h-4" />
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={openNewForm}
+              style={{ backgroundColor: accentColor }}
+              className="inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold text-white hover:opacity-90 whitespace-nowrap shrink-0 min-h-[40px]"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Tambah Produk</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Filter Kesehatan Stok */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="inline-flex items-center gap-1 rounded-lg bg-slate-100 p-1 overflow-x-auto no-scrollbar max-w-full">
+            {[
+              { id: 'all' as StockFilter, label: 'Semua Produk' },
+              { id: 'low' as StockFilter, label: 'Stok Menipis (1-5)' },
+              { id: 'out' as StockFilter, label: 'Stok Habis (0)' },
+              { id: 'inactive' as StockFilter, label: 'Nonaktif' },
+            ].map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setStockFilter(f.id)}
+                className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                  stockFilter === f.id
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+
+          <span className="text-xs text-slate-500 tabular-nums">
+            {filteredProducts.length} produk ditampilkan
+          </span>
+        </div>
+      </div>
+
+      {/* Form Tambah / Ubah Produk */}
+      {isDrawerOpen && (
+        <form
+          onSubmit={handleSubmit}
+          className="rounded-xl bg-white border border-slate-200 p-5 space-y-5"
+        >
+          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+            <div>
+              <h3 className="font-display text-base font-bold text-slate-900">
+                {editingId ? 'Ubah Detail Produk' : 'Tambah Produk Baru ke Katalog'}
+              </h3>
+              <p className="text-xs text-slate-500">
+                Produk aktif dengan stok &gt; 0 langsung tampil di etalase pembeli.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={closeForm}
+              aria-label="Tutup form"
+              className="p-2 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-5">
+            {/* Foto Produk Upload & Preview */}
+            <div className="md:col-span-4 space-y-3">
+              <label className="block text-xs font-semibold text-slate-700">
+                Foto Produk
+              </label>
+              <div className="aspect-[4/3] w-full rounded-xl border border-slate-200 bg-slate-50 overflow-hidden flex items-center justify-center">
+                {imageUrl ? (
+                  <img
+                    src={imageUrl}
+                    alt={name || 'Preview produk'}
+                    referrerPolicy="no-referrer"
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <div className="text-center p-4 space-y-1.5">
+                    <Package className="w-8 h-8 text-slate-300 mx-auto" />
+                    <p className="text-xs text-slate-400">Belum ada foto</p>
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-2">
+                <label className="w-full inline-flex items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer min-h-[38px]">
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>Unggah dari Perangkat</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="sr-only"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      if (file.size > 5 * 1024 * 1024) {
+                        setImgError('Ukuran foto maksimal 5MB.');
+                        return;
+                      }
+                      try {
+                        setImgError(null);
+                        const compressed = await compressImageFile(file, 800, 0.82);
+                        setImageUrl(compressed);
+                      } catch {
+                        setImgError('Gagal memproses file gambar.');
+                      } finally {
+                        e.target.value = '';
+                      }
+                    }}
+                  />
+                </label>
+                <input
+                  type="text"
+                  value={imageUrl}
+                  onChange={(e) => setImageUrl(e.target.value)}
+                  placeholder="Atau tempel URL foto (https://...)"
+                  className="w-full h-9 rounded-lg border border-slate-200 px-3 text-xs"
+                />
+                {imgError && <p className="text-xs text-rose-600">{imgError}</p>}
+              </div>
+            </div>
+
+            {/* Field Detail Produk */}
+            <div className="md:col-span-8 space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Nama Produk *
+                  </label>
+                  <input
+                    required
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="Contoh: Beras Pandan Wangi 5 kg"
+                    className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Kategori *
+                  </label>
+                  <select
+                    value={catId}
+                    onChange={(e) => setCatId(e.target.value)}
+                    className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm bg-white"
+                  >
+                    {categories.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Harga Jual (Rp) *
+                  </label>
+                  <input
+                    required
+                    type="number"
+                    min="100"
+                    step="500"
+                    value={price}
+                    onChange={(e) => setPrice(Number(e.target.value))}
+                    className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm font-mono tabular-nums"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Stok Tersedia *
+                  </label>
+                  <input
+                    required
+                    type="number"
+                    min="0"
+                    value={stock}
+                    onChange={(e) => setStock(Number(e.target.value))}
+                    className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm font-mono tabular-nums"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Satuan (pcs / kg / karung / ikat) *
+                  </label>
+                  <input
+                    required
+                    value={unit}
+                    onChange={(e) => setUnit(e.target.value)}
+                    className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Deskripsi Produk
+                </label>
+                <textarea
+                  rows={3}
+                  value={desc}
+                  onChange={(e) => setDesc(e.target.value)}
+                  placeholder="Jelaskan kualitas, asal petani/peternak, dan cara pengemasan..."
+                  className="w-full rounded-lg border border-slate-300 p-3 text-sm"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-5 pt-1">
+                <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={featured}
+                    onChange={(e) => setFeatured(e.target.checked)}
+                    className="h-4 w-4 rounded accent-[#EA580C]"
+                  />
+                  <span>Tandai Produk Unggulan</span>
+                </label>
+                <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={active}
+                    onChange={(e) => setActive(e.target.checked)}
+                    className="h-4 w-4 rounded accent-[#EA580C]"
+                  />
+                  <span>Aktif (Tampil di Etalase Pembeli)</span>
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+            <button
+              type="button"
+              onClick={closeForm}
+              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 min-h-[40px]"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              style={{ backgroundColor: accentColor }}
+              className="rounded-lg px-5 py-2 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50 min-h-[40px]"
+            >
+              {saving
+                ? 'Menyimpan...'
+                : editingId
+                ? 'Simpan Perubahan'
+                : 'Tambahkan Produk'}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* Daftar / Tabel Produk */}
+      {filteredProducts.length === 0 ? (
+        <div className="rounded-xl bg-white border border-slate-200 p-10 text-center space-y-2">
+          <Package className="w-8 h-8 text-slate-300 mx-auto" />
+          <p className="text-sm font-bold text-slate-900">
+            Tidak ada produk ditemukan
+          </p>
+          <p className="text-xs text-slate-500">
+            Ubah kata kunci pencarian atau tambahkan produk baru ke toko.
+          </p>
+        </div>
+      ) : viewMode === 'table' ? (
+        <div className="rounded-xl bg-white border border-slate-200 overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-semibold text-slate-500">
+                  <th className="py-3 px-4">Produk</th>
+                  <th className="py-3 px-4">Kategori</th>
+                  <th className="py-3 px-4 text-right">Harga</th>
+                  <th className="py-3 px-4 text-center">Stok &amp; Penyesuaian</th>
+                  <th className="py-3 px-4 text-right">Terjual</th>
+                  <th className="py-3 px-4">Status</th>
+                  <th className="py-3 px-4 text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 text-xs">
+                {filteredProducts.map((p) => {
+                  const isBusy = busyProductId === p.id;
+                  const lowStock = p.stock <= 5;
+                  return (
+                    <tr key={p.id} className="hover:bg-slate-50/70 transition-colors">
+                      <td className="py-3 px-4">
+                        <div className="flex items-center gap-3 min-w-[200px]">
+                          <div className="h-11 w-11 rounded-lg border border-slate-200 bg-slate-50 overflow-hidden shrink-0 flex items-center justify-center">
+                            {p.image_url ? (
+                              <img
+                                src={p.image_url}
+                                alt={p.name}
+                                referrerPolicy="no-referrer"
+                                className="h-full w-full object-cover"
+                              />
+                            ) : (
+                              <Package className="w-4 h-4 text-slate-400" />
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-semibold text-slate-900 truncate max-w-[220px]">
+                                {p.name}
+                              </span>
+                              {p.is_featured && (
+                                <Star
+                                  className="w-3.5 h-3.5 text-amber-500 fill-amber-500 shrink-0"
+                                  aria-label="Produk Unggulan"
+                                />
+                              )}
+                            </div>
+                            <p className="text-[11px] text-slate-500">
+                              per {p.unit}
+                            </p>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="py-3 px-4 text-slate-600 whitespace-nowrap">
+                        {p.category_name || '-'}
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono font-semibold text-slate-900 tabular-nums whitespace-nowrap">
+                        {formatRupiah(p.price_idr)}
+                      </td>
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        <div className="flex items-center justify-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={isBusy || p.stock <= 0}
+                            onClick={() =>
+                              handleQuickPatch(p, {
+                                stock: Math.max(0, p.stock - 1),
+                              })
+                            }
+                            aria-label="Kurangi stok 1"
+                            className="h-7 w-7 rounded-md border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 disabled:opacity-40 font-mono font-bold"
+                          >
+                            -
+                          </button>
+                          <span
+                            className={`min-w-[44px] text-center font-mono font-bold tabular-nums ${
+                              p.stock === 0
+                                ? 'text-rose-600'
+                                : lowStock
+                                ? 'text-amber-700'
+                                : 'text-slate-900'
+                            }`}
+                          >
+                            {p.stock}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() =>
+                              handleQuickPatch(p, { stock: p.stock + 1 })
+                            }
+                            aria-label="Tambah stok 1"
+                            className="h-7 w-7 rounded-md border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 disabled:opacity-40 font-mono font-bold"
+                          >
+                            +
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() =>
+                              handleQuickPatch(p, { stock: p.stock + 5 })
+                            }
+                            className="h-7 px-2 rounded-md border border-slate-200 bg-slate-50 text-[11px] font-mono font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+                          >
+                            +5
+                          </button>
+                        </div>
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono text-slate-600 tabular-nums whitespace-nowrap">
+                        {p.sold_count || 0}
+                      </td>
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() =>
+                            handleQuickPatch(p, { is_active: !p.is_active })
+                          }
+                          className={`rounded-md border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                            p.is_active
+                              ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                              : 'border-slate-200 bg-slate-100 text-slate-600 hover:bg-slate-200'
+                          }`}
+                        >
+                          {p.is_active ? 'Aktif' : 'Nonaktif'}
+                        </button>
+                      </td>
+                      <td className="py-3 px-4 text-right whitespace-nowrap">
+                        {confirmDeleteId === p.id ? (
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await onDeleteProduct(p.id);
+                                setConfirmDeleteId(null);
+                              }}
+                              className="rounded-md bg-rose-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-rose-700"
+                            >
+                              Ya, Hapus
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(null)}
+                              className="rounded-md border border-slate-300 px-2 py-1 text-[11px] font-medium text-slate-600"
+                            >
+                              Batal
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => openEditForm(p)}
+                              className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                              <span>Ubah</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(p.id)}
+                              aria-label={`Hapus ${p.name}`}
+                              className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-rose-200 text-rose-600 hover:bg-rose-50"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {filteredProducts.map((p) => (
+            <div
+              key={p.id}
+              className="rounded-xl bg-white border border-slate-200 p-4 flex flex-col justify-between gap-3"
+            >
+              <div className="flex items-start gap-3">
+                <div className="h-16 w-16 shrink-0 rounded-lg bg-slate-50 border border-slate-200 overflow-hidden flex items-center justify-center">
+                  {p.image_url ? (
+                    <img
+                      src={p.image_url}
+                      alt={p.name}
+                      referrerPolicy="no-referrer"
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <Package className="w-6 h-6 text-slate-400" />
+                  )}
+                </div>
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <p className="text-sm font-bold text-slate-900 truncate">
+                    {p.name}
+                  </p>
+                  <p
+                    className="text-xs font-mono font-bold tabular-nums"
+                    style={{ color: accentColor }}
+                  >
+                    {formatRupiah(p.price_idr)} / {p.unit}
+                  </p>
+                  <p className="text-xs text-slate-500 font-mono tabular-nums">
+                    Stok: <strong className="text-slate-800">{p.stock}</strong> · Terjual:{' '}
+                    {p.sold_count || 0}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between pt-3 border-t border-slate-100 text-xs">
+                <span
+                  className={`font-semibold ${
+                    p.is_active ? 'text-emerald-700' : 'text-slate-400'
+                  }`}
+                >
+                  {p.is_active ? 'Aktif' : 'Nonaktif'}
+                </span>
+                <div className="flex items-center gap-2">
+                  {confirmDeleteId === p.id ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await onDeleteProduct(p.id);
+                          setConfirmDeleteId(null);
+                        }}
+                        className="rounded-lg bg-rose-600 px-3 py-1.5 font-semibold text-white hover:bg-rose-700 min-h-[34px]"
+                      >
+                        Ya, Hapus
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(null)}
+                        className="rounded-lg border border-slate-300 px-3 py-1.5 font-medium text-slate-600 min-h-[34px]"
+                      >
+                        Batal
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => openEditForm(p)}
+                        className="rounded-lg border border-slate-200 px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-50 min-h-[34px]"
+                      >
+                        Ubah
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(p.id)}
+                        aria-label={`Hapus ${p.name}`}
+                        className="flex h-8 w-8 items-center justify-center rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};

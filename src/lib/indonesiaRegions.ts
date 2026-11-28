@@ -114,7 +114,11 @@ const FALLBACK_PROVINCES: RegionItem[] = [
   { id: '81', name: 'Maluku' },
   { id: '82', name: 'Maluku Utara' },
   { id: '91', name: 'Papua Barat' },
+  { id: '92', name: 'Papua Barat Daya' },
   { id: '94', name: 'Papua' },
+  { id: '95', name: 'Papua Tengah' },
+  { id: '96', name: 'Papua Pegunungan' },
+  { id: '97', name: 'Papua Selatan' },
 ];
 
 const FALLBACK_REGENCIES_BY_PROVINCE: Record<string, RegionItem[]> = {
@@ -432,6 +436,35 @@ export interface AccurateGpsPosition {
   accuracy: number;
 }
 
+export interface DetectedGpsLocation {
+  lat: number;
+  lng: number;
+  accuracy: number;
+  address: ResolvedIndonesiaAddress | null;
+}
+
+export type GpsPermissionState = 'granted' | 'prompt' | 'denied' | 'unsupported';
+
+export async function checkGpsPermissionState(): Promise<GpsPermissionState> {
+  if (typeof navigator === 'undefined' || !navigator.geolocation) {
+    return 'unsupported';
+  }
+  if (!navigator.permissions || typeof navigator.permissions.query !== 'function') {
+    return 'prompt';
+  }
+  try {
+    const status = await navigator.permissions.query({
+      name: 'geolocation' as PermissionName,
+    });
+    if (status.state === 'granted' || status.state === 'denied') {
+      return status.state;
+    }
+    return 'prompt';
+  } catch {
+    return 'prompt';
+  }
+}
+
 export function getAccurateGpsCoordinates(): Promise<AccurateGpsPosition> {
   return new Promise((resolve, reject) => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
@@ -462,50 +495,66 @@ export function getAccurateGpsCoordinates(): Promise<AccurateGpsPosition> {
       accuracy: Math.round(p.coords.accuracy || 0),
     });
 
-    navigator.geolocation.getCurrentPosition(
-      (initialPos) => {
-        const sample = toSample(initialPos);
-        best = sample;
+    const handleInitialSuccess = (initialPos: GeolocationPosition) => {
+      const sample = toSample(initialPos);
+      best = sample;
 
-        // Jika akurasi sudah presisi (<= 60 m), langsung pakai
-        if (sample.accuracy > 0 && sample.accuracy <= 60) {
-          finish(sample);
+      // Jika akurasi sudah presisi (<= 60 m), langsung pakai
+      if (sample.accuracy > 0 && sample.accuracy <= 60) {
+        finish(sample);
+        return;
+      }
+
+      // Jika akurasi awal masih lebar (cell-tower/Wi-Fi), dengarkan GPS hingga 2.5 detik
+      if (typeof navigator.geolocation.watchPosition === 'function') {
+        watchId = navigator.geolocation.watchPosition(
+          (nextPos) => {
+            const nextSample = toSample(nextPos);
+            if (
+              !best ||
+              (nextSample.accuracy > 0 &&
+                (best.accuracy === 0 || nextSample.accuracy < best.accuracy))
+            ) {
+              best = nextSample;
+            }
+            if (nextSample.accuracy > 0 && nextSample.accuracy <= 40) {
+              finish(best);
+            }
+          },
+          () => {
+            if (best) finish(best);
+          },
+          { enableHighAccuracy: true, timeout: 5000, maximumAge: 0 }
+        );
+
+        refineTimer = window.setTimeout(() => {
+          finish(best || sample);
+        }, 2500);
+      } else {
+        finish(sample);
+      }
+    };
+
+    navigator.geolocation.getCurrentPosition(
+      handleInitialSuccess,
+      (err) => {
+        // Jika ditolak user (PERMISSION_DENIED = 1), jangan fallback agar error izin jelas
+        if (err.code === 1) {
+          reject(err);
           return;
         }
-
-        // Jika akurasi awal masih lebar (cell-tower/Wi-Fi), dengarkan GPS hingga 2.5 detik
-        if (typeof navigator.geolocation.watchPosition === 'function') {
-          watchId = navigator.geolocation.watchPosition(
-            (nextPos) => {
-              const nextSample = toSample(nextPos);
-              if (
-                !best ||
-                (nextSample.accuracy > 0 &&
-                  (best.accuracy === 0 || nextSample.accuracy < best.accuracy))
-              ) {
-                best = nextSample;
-              }
-              if (nextSample.accuracy > 0 && nextSample.accuracy <= 40) {
-                finish(best);
-              }
-            },
-            () => {
-              if (best) finish(best);
-            },
-            { enableHighAccuracy: true, timeout: 5000, maximumAge: 0 }
-          );
-
-          refineTimer = window.setTimeout(() => {
-            finish(best || sample);
-          }, 2500);
-        } else {
-          finish(sample);
-        }
+        // Fallback ke jaringan/Wi-Fi jika GPS akurasi tinggi timeout atau tidak tersedia
+        navigator.geolocation.getCurrentPosition(
+          (fallbackPos) => {
+            finish(toSample(fallbackPos));
+          },
+          (fallbackErr) => {
+            reject(fallbackErr);
+          },
+          { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 }
+        );
       },
-      (err) => {
-        reject(err);
-      },
-      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+      { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
     );
   });
 }
@@ -521,14 +570,42 @@ export interface ResolvedIndonesiaAddress {
 
 const PROVINCE_ALIASES: Record<string, string> = {
   'daerah istimewa yogyakarta': 'DI Yogyakarta',
+  'di yogyakarta': 'DI Yogyakarta',
   'yogyakarta': 'DI Yogyakarta',
+  'special region of yogyakarta': 'DI Yogyakarta',
   'daerah khusus ibukota jakarta': 'DKI Jakarta',
+  'dki jakarta': 'DKI Jakarta',
   'jakarta': 'DKI Jakarta',
+  'special capital region of jakarta': 'DKI Jakarta',
   'nanggroe aceh darussalam': 'Aceh',
   'kepulauan bangka belitung': 'Kepulauan Bangka Belitung',
   'kepulauan bangka-belitung': 'Kepulauan Bangka Belitung',
-  'special region of yogyakarta': 'DI Yogyakarta',
-  'special capital region of jakarta': 'DKI Jakarta',
+  'bangka belitung islands': 'Kepulauan Bangka Belitung',
+  'riau islands': 'Kepulauan Riau',
+  'west java': 'Jawa Barat',
+  'central java': 'Jawa Tengah',
+  'east java': 'Jawa Timur',
+  'north sumatra': 'Sumatera Utara',
+  'west sumatra': 'Sumatera Barat',
+  'south sumatra': 'Sumatera Selatan',
+  'west kalimantan': 'Kalimantan Barat',
+  'central kalimantan': 'Kalimantan Tengah',
+  'south kalimantan': 'Kalimantan Selatan',
+  'east kalimantan': 'Kalimantan Timur',
+  'north kalimantan': 'Kalimantan Utara',
+  'north sulawesi': 'Sulawesi Utara',
+  'central sulawesi': 'Sulawesi Tengah',
+  'south sulawesi': 'Sulawesi Selatan',
+  'southeast sulawesi': 'Sulawesi Tenggara',
+  'west sulawesi': 'Sulawesi Barat',
+  'west nusa tenggara': 'Nusa Tenggara Barat',
+  'east nusa tenggara': 'Nusa Tenggara Timur',
+  'north maluku': 'Maluku Utara',
+  'west papua': 'Papua Barat',
+  'southwest papua': 'Papua Barat Daya',
+  'central papua': 'Papua Tengah',
+  'highland papua': 'Papua Pegunungan',
+  'south papua': 'Papua Selatan',
 };
 
 interface NominatimResponse {
@@ -568,6 +645,42 @@ async function fetchNominatimReverse(
     });
     if (!res.ok) return null;
     return (await res.json()) as NominatimResponse;
+  } catch {
+    return null;
+  } finally {
+    window.clearTimeout(timeout);
+  }
+}
+
+interface BigDataCloudResponse {
+  principalSubdivision?: string;
+  city?: string;
+  locality?: string;
+  localityInfo?: {
+    administrative?: Array<{
+      name?: string;
+      adminLevel?: number;
+      order?: number;
+    }>;
+  };
+}
+
+async function fetchBigDataCloudReverse(
+  lat: number,
+  lng: number
+): Promise<BigDataCloudResponse | null> {
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 5000);
+  try {
+    const url = `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${encodeURIComponent(
+      lat
+    )}&longitude=${encodeURIComponent(lng)}&localityLanguage=id`;
+    const res = await fetch(url, {
+      signal: controller.signal,
+      headers: { Accept: 'application/json' },
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as BigDataCloudResponse;
   } catch {
     return null;
   } finally {
@@ -698,17 +811,42 @@ export async function reverseGeocodeIndonesia(
   lat: number,
   lng: number
 ): Promise<ResolvedIndonesiaAddress | null> {
-  const primary = await fetchNominatimReverse(lat, lng, 18);
-  if (!primary) return null;
+  // Panggil Nominatim & fallback Photon/BigDataCloud secara paralel agar tidak gagal jika salah satu limit/diblokir
+  const [primaryNom, bdc, photonFallback] = await Promise.all([
+    fetchNominatimReverse(lat, lng, 18),
+    fetchBigDataCloudReverse(lat, lng),
+    fetchPhotonReverse(lat, lng),
+  ]);
 
+  if (!primaryNom && !bdc && !photonFallback) return null;
+
+  const primary = primaryNom || {};
   const addr = primary.address || {};
+  const bdcAdmins = (bdc?.localityInfo?.administrative || [])
+    .slice()
+    .sort((a, b) => (a.adminLevel ?? 99) - (b.adminLevel ?? 99));
+  const bdcByLevel = (level: number) =>
+    bdcAdmins.find((a) => a.adminLevel === level)?.name || '';
   const displayParts = extractDisplayParts(primary.display_name);
 
   // 1. Cocokkan Provinsi
   const provinces = await getProvinces();
-  const rawState = addr.state || addr.province || addr.region || '';
+  const rawState =
+    addr.state ||
+    addr.province ||
+    addr.region ||
+    bdc?.principalSubdivision ||
+    bdcByLevel(4) ||
+    photonFallback?.state ||
+    '';
   const aliasState = PROVINCE_ALIASES[normalizeRegionText(rawState)] || rawState;
-  const provCandidates = dedupeStrings([aliasState, rawState, ...displayParts]);
+  const provCandidates = dedupeStrings([
+    aliasState,
+    rawState,
+    bdc?.principalSubdivision,
+    photonFallback?.state,
+    ...displayParts,
+  ]);
 
   let matchedProv: RegionItem | undefined;
   for (const cand of provCandidates) {
@@ -727,6 +865,10 @@ export async function reverseGeocodeIndonesia(
     addr.city_district,
     addr.regency,
     addr.city,
+    bdcByLevel(5),
+    bdc?.city,
+    photonFallback?.county,
+    photonFallback?.city,
     ...displayParts,
   ]);
 
@@ -806,6 +948,8 @@ export async function reverseGeocodeIndonesia(
       addr.town,
       addr.city_district,
       addr.district,
+      bdcByLevel(6),
+      photonFallback?.district,
     ],
     localPartsBeforeReg,
     skipUpperNorms
@@ -818,6 +962,10 @@ export async function reverseGeocodeIndonesia(
       addr.quarter,
       addr.neighbourhood,
       addr.hamlet,
+      bdcByLevel(7),
+      bdcByLevel(8),
+      bdc?.locality,
+      photonFallback?.locality,
     ],
     localPartsBeforeReg,
     skipUpperNorms
@@ -830,12 +978,10 @@ export async function reverseGeocodeIndonesia(
   );
 
   // 3. Jika Kecamatan atau Kelurahan belum terverifikasi 100%, ambil data tambahan
-  //    dari level poligon administratif Nominatim (zoom=14) & Photon secara paralel
+  //    dari level poligon administratif Nominatim (zoom=14)
   if (distPool.length > 0 && (!matchedDist || !matchedVil)) {
-    const [adminNom, photonProps] = await Promise.all([
-      fetchNominatimReverse(lat, lng, 14),
-      fetchPhotonReverse(lat, lng),
-    ]);
+    const adminNom = await fetchNominatimReverse(lat, lng, 14);
+    const photonProps = photonFallback;
 
     const extraAddr = adminNom?.address || {};
     const extraDisplayParts = extractDisplayParts(adminNom?.display_name);
@@ -899,20 +1045,37 @@ export async function reverseGeocodeIndonesia(
   const regency =
     matchedReg?.name ||
     addr.county ||
+    bdcByLevel(5) ||
+    photonFallback?.county ||
     (addr.city && normalizeRegionText(addr.city) !== normalizeRegionText(rawState)
       ? addr.city
       : '') ||
     addr.city_district ||
+    bdc?.city ||
     '';
   const district =
     matchedDist?.name ||
     stripAdminPrefix(
-      addr.municipality || addr.subdistrict || addr.town || addr.district || ''
+      addr.municipality ||
+        addr.subdistrict ||
+        addr.town ||
+        addr.district ||
+        bdcByLevel(6) ||
+        photonFallback?.district ||
+        ''
     ) ||
     '';
   const village =
     matchedVil?.name ||
-    stripAdminPrefix(addr.village || addr.suburb || addr.quarter || '') ||
+    stripAdminPrefix(
+      addr.village ||
+        addr.suburb ||
+        addr.quarter ||
+        bdcByLevel(7) ||
+        bdc?.locality ||
+        photonFallback?.locality ||
+        ''
+    ) ||
     '';
 
   // 4. Susun Nama Jalan / Dusun / Perumahan tanpa duplikasi wilayah & tanpa RT/RW
@@ -931,6 +1094,8 @@ export async function reverseGeocodeIndonesia(
     addr.footway,
     addr.hamlet,
     addr.neighbourhood,
+    photonFallback?.street,
+    photonFallback?.name,
   ]) {
     if (!candidate) continue;
     const trimmed = candidate.trim();
@@ -953,10 +1118,12 @@ export async function reverseGeocodeIndonesia(
       streetAddress = primary.name.trim();
     } else if (village) {
       streetAddress = `Wilayah ${village}`;
+    } else if (district) {
+      streetAddress = `Wilayah ${district}`;
     }
   }
 
-  const poiName = (primary.name || '').trim();
+  const poiName = (primary.name || photonFallback?.name || '').trim();
   const landmarkHint =
     poiName &&
     !adminNorms.has(normalizeRegionText(poiName)) &&

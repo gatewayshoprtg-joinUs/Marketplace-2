@@ -1,11 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   LogIn,
   LogOut,
   MapPin,
   Plus,
   ShieldAlert,
-  ShieldCheck,
   Trash2,
   User,
 } from 'lucide-react';
@@ -17,6 +16,7 @@ import {
 } from '../types/marketplace';
 import { ApiError, apiClient, setDemoRole } from '../lib/apiClient';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import { DetectedGpsLocation } from '../lib/indonesiaRegions';
 import { MapPinPicker } from '../components/MapPinPicker';
 import { IndonesiaAddressFields } from '../components/IndonesiaAddressFields';
 
@@ -25,8 +25,8 @@ interface AccountPageProps {
   accessToken: string | null;
   storeConfig: PublicStoreConfig;
   addresses: Address[];
+  detectedLocation?: DetectedGpsLocation | null;
   onRefreshAuthAndData: () => Promise<void>;
-  onOpenAdmin: () => void;
   onLoggedOut: () => void;
 }
 
@@ -35,8 +35,8 @@ export const AccountPage: React.FC<AccountPageProps> = ({
   accessToken,
   storeConfig,
   addresses,
+  detectedLocation,
   onRefreshAuthAndData,
-  onOpenAdmin,
   onLoggedOut,
 }) => {
   const [fullName, setFullName] = useState(profile?.full_name || '');
@@ -61,6 +61,11 @@ export const AccountPage: React.FC<AccountPageProps> = ({
   const [addrPinConfirmed, setAddrPinConfirmed] = useState(false);
 
   const [confirmDeleteAccount, setConfirmDeleteAccount] = useState(false);
+
+  useEffect(() => {
+    setFullName(profile?.full_name || '');
+    setPhone(profile?.phone || '');
+  }, [profile?.id, profile?.full_name, profile?.phone]);
 
   const handleGoogleLogin = async () => {
     setErrMsg(null);
@@ -124,15 +129,15 @@ export const AccountPage: React.FC<AccountPageProps> = ({
     setAddrLabel('Rumah');
     setAddrRecipient(profile?.full_name || '');
     setAddrPhone(profile?.phone || '');
-    setAddrProvince('');
-    setAddrRegency('');
-    setAddrDistrict('');
-    setAddrVillage('');
-    setAddrStreet('');
-    setAddrLandmark('');
-    setAddrLat(null);
-    setAddrLng(null);
-    setAddrPinConfirmed(false);
+    setAddrProvince(detectedLocation?.address?.province || '');
+    setAddrRegency(detectedLocation?.address?.regency || '');
+    setAddrDistrict(detectedLocation?.address?.district || '');
+    setAddrVillage(detectedLocation?.address?.village || '');
+    setAddrStreet(detectedLocation?.address?.streetAddress || '');
+    setAddrLandmark(detectedLocation?.address?.landmarkHint || '');
+    setAddrLat(detectedLocation ? detectedLocation.lat : null);
+    setAddrLng(detectedLocation ? detectedLocation.lng : null);
+    setAddrPinConfirmed(Boolean(detectedLocation));
     setShowAddAddr(true);
   };
 
@@ -262,10 +267,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
               <div className="min-w-0">
                 <p className="text-xs font-medium text-slate-500 break-words">
-                  {profile.email} · Peran:{' '}
-                  <strong className="text-slate-900">
-                    {profile.role === 'admin' ? 'Admin Tunggal Toko' : 'Pembeli'}
-                  </strong>
+                  {profile.email}
                 </p>
                 <h2 className="text-lg font-extrabold text-slate-900 mt-0.5 break-words">
                   {profile.full_name || 'Profil Pembeli'}
@@ -273,16 +275,6 @@ export const AccountPage: React.FC<AccountPageProps> = ({
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                {profile.role === 'admin' && (
-                  <button
-                    type="button"
-                    onClick={onOpenAdmin}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white min-h-[42px]"
-                  >
-                    <ShieldCheck className="w-4 h-4 text-yellow-300" />
-                    <span>Buka Dashboard Admin</span>
-                  </button>
-                )}
                 <button
                   type="button"
                   onClick={handleLogout}
@@ -426,6 +418,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                   storeLng={storeConfig.longitude}
                   confirmed={addrPinConfirmed}
                   autoDetectGps={!editingAddrId}
+                  autoConfirmOnGps
                   onChangeCoords={(lat, lng) => {
                     setAddrLat(lat);
                     setAddrLng(lng);
@@ -433,12 +426,15 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                   }}
                   onConfirmCoords={() => setAddrPinConfirmed(true)}
                   onAutoFillAddress={(resolved) => {
-                    setAddrProvince(resolved.province);
-                    setAddrRegency(resolved.regency);
-                    setAddrDistrict(resolved.district);
-                    setAddrVillage(resolved.village);
-                    setAddrStreet(resolved.streetAddress);
-                    if (!addrLandmark.trim() && resolved.landmarkHint) {
+                    if (resolved.province) setAddrProvince(resolved.province);
+                    if (resolved.regency) setAddrRegency(resolved.regency);
+                    if (resolved.district) setAddrDistrict(resolved.district);
+                    if (resolved.village) setAddrVillage(resolved.village);
+                    if (resolved.streetAddress) setAddrStreet(resolved.streetAddress);
+                    if (
+                      resolved.landmarkHint &&
+                      (!addrLandmark.trim() || addrLandmark.trim().startsWith('Dekat '))
+                    ) {
                       setAddrLandmark(resolved.landmarkHint);
                     }
                   }}

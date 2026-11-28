@@ -132,45 +132,68 @@ export function setDemoRole(
   }
 }
 
-export function loginDemoWithCredentials(
-  identifier: string,
-  remember = false
-): 'buyer' | 'admin' {
-  const clean = identifier.trim();
-  const lower = clean.toLowerCase();
-  const isAdmin =
-    lower === 'admin' ||
-    lower === 'admin@pasarlokal.id' ||
-    lower.startsWith('admin@');
+export const DEMO_ADMIN_ACCESS_CODE = 'PASAR-ADMIN-2026';
 
-  if (!isAdmin && clean) {
-    const looksPhone = /^[+0-9][0-9\s-]{6,}$/.test(clean);
-    const updatedProfile: Profile = {
-      ...DEMO_BUYER_PROFILE,
-      email: clean.includes('@') ? clean : DEMO_BUYER_PROFILE.email,
-      phone: looksPhone ? clean : DEMO_BUYER_PROFILE.phone,
-      full_name: clean.includes('@')
-        ? clean.split('@')[0]
-        : looksPhone
-        ? 'Pembeli Pasar Lokal'
-        : clean,
-    };
-    demo.buyerProfile = updatedProfile;
-    try {
-      if (remember) {
-        window.localStorage.setItem(
-          SESSION_USER_KEY,
-          JSON.stringify(updatedProfile)
-        );
-      }
-    } catch {
-      // Abaikan
+export function loginDemoBuyerWithGoogle(remember = true): void {
+  const updatedProfile: Profile = {
+    ...DEMO_BUYER_PROFILE,
+  };
+  demo.buyerProfile = updatedProfile;
+  try {
+    if (remember) {
+      window.localStorage.setItem(
+        SESSION_USER_KEY,
+        JSON.stringify(updatedProfile)
+      );
     }
+  } catch {
+    // Abaikan
+  }
+  setDemoRole('buyer', remember);
+}
+
+export async function loginAdminWithUniqueCode(
+  code: string,
+  remember = true
+): Promise<{ ok: boolean; error?: string }> {
+  const clean = code.trim();
+  if (!clean) {
+    return { ok: false, error: 'Masukkan kode unik penjual terlebih dahulu.' };
   }
 
-  const nextRole: 'buyer' | 'admin' = isAdmin ? 'admin' : 'buyer';
-  setDemoRole(nextRole, remember);
-  return nextRole;
+  if (IS_DEMO_MODE) {
+    const configured = (import.meta.env.VITE_ADMIN_ACCESS_CODE || '').trim();
+    const expected = configured || DEMO_ADMIN_ACCESS_CODE;
+    const isValid =
+      clean === expected ||
+      (!configured && clean.toUpperCase() === DEMO_ADMIN_ACCESS_CODE);
+
+    if (!isValid) {
+      return {
+        ok: false,
+        error: 'Kode unik penjual tidak valid. Periksa kembali kode akses Anda.',
+      };
+    }
+
+    setDemoRole('admin', remember);
+    return { ok: true };
+  }
+
+  try {
+    await request<{ ok?: boolean }>('/api/admin/login-code', {
+      method: 'POST',
+      body: JSON.stringify({ code: clean }),
+    });
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      error:
+        err instanceof ApiError
+          ? err.message
+          : 'Gagal memverifikasi kode unik penjual.',
+    };
+  }
 }
 
 export function getDemoRoutingSimulated(): boolean {
@@ -484,6 +507,14 @@ export const apiClient = {
         phone: payload.phone,
         updated_at: new Date().toISOString(),
       };
+      try {
+        window.localStorage.setItem(
+          SESSION_USER_KEY,
+          JSON.stringify(demo.buyerProfile)
+        );
+      } catch {
+        // Abaikan
+      }
       return demo.buyerProfile;
     }
     return request<Profile>(

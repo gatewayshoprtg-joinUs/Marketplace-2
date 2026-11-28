@@ -14,8 +14,10 @@ import {
 import { apiClient } from './lib/apiClient';
 import { supabase } from './lib/supabase';
 import { AppRoute, Navbar } from './components/Navbar';
+import { LocationPermissionPrompt } from './components/LocationPermissionPrompt';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { StoreLogo } from './components/StoreLogo';
+import { DetectedGpsLocation } from './lib/indonesiaRegions';
 import { LoginPage } from './pages/LoginPage';
 import { HomePage } from './pages/HomePage';
 import { CategoriesPage } from './pages/CategoriesPage';
@@ -61,6 +63,8 @@ export default function App() {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [addresses, setAddresses] = useState<Address[]>([]);
   const [authChecked, setAuthChecked] = useState(false);
+  const [detectedLocation, setDetectedLocation] =
+    useState<DetectedGpsLocation | null>(null);
 
   const loadCatalogAndConfig = useCallback(async () => {
     setLoadingCatalog(true);
@@ -83,7 +87,7 @@ export default function App() {
     }
   }, [selectedCategory, searchQuery]);
 
-  const loadAuthAndProfile = useCallback(async () => {
+  const loadAuthAndProfile = useCallback(async (): Promise<Profile | null> => {
     let token: string | null = null;
     if (!IS_DEMO_MODE && supabase) {
       const { data } = await supabase.auth.getSession();
@@ -99,9 +103,11 @@ export default function App() {
       } else {
         setAddresses([]);
       }
+      return me;
     } catch {
       setProfile(null);
       setAddresses([]);
+      return null;
     } finally {
       setAuthChecked(true);
     }
@@ -112,15 +118,24 @@ export default function App() {
   }, [loadCatalogAndConfig]);
 
   useEffect(() => {
-    loadAuthAndProfile();
+    loadAuthAndProfile().then((me) => {
+      if (me?.role === 'admin') {
+        setRoute('admin');
+      }
+    });
     if (!IS_DEMO_MODE && supabase) {
       const { data } = supabase.auth.onAuthStateChange((event) => {
-        loadAuthAndProfile();
+        loadAuthAndProfile().then((me) => {
+          if (event === 'SIGNED_IN' && me?.role === 'admin') {
+            setRoute('admin');
+          }
+        });
         if (event === 'SIGNED_OUT') {
           setSelectedCategory('');
           setSearchQuery('');
           setSelectedProduct(null);
           setSelectedOrderId(null);
+          setDetectedLocation(null);
           setRoute('home');
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }
@@ -199,9 +214,9 @@ export default function App() {
         <LoginPage
           storeConfig={storeConfig}
           onLoginSuccess={async () => {
-            await loadAuthAndProfile();
+            const me = await loadAuthAndProfile();
             await loadCatalogAndConfig();
-            setRoute('home');
+            setRoute(me?.role === 'admin' ? 'admin' : 'home');
             window.scrollTo({ top: 0 });
           }}
         />
@@ -210,17 +225,43 @@ export default function App() {
     );
   }
 
+  const isDedicatedAdminView = route === 'admin' && profile.role === 'admin';
+
   return (
     <div className="min-h-dvh flex flex-col bg-[#F8F7F4] text-slate-900 overflow-x-clip">
-      <Navbar
-        route={route}
-        logoText={storeConfig.logo_text}
-        logoUrl={storeConfig.logo_url}
-        primaryColor={storeConfig.primary_color}
-        cartCount={cartCount}
-        isAdmin={profile?.role === 'admin'}
-        onNavigate={handleNavigate}
-      />
+      {!isDedicatedAdminView && profile.role === 'admin' && (
+        <div className="bg-slate-900 text-white px-4 py-2 text-xs flex items-center justify-between gap-3">
+          <span className="font-medium text-slate-300">
+            Pratinjau Etalase Pembeli
+          </span>
+          <button
+            type="button"
+            onClick={() => handleNavigate('admin')}
+            className="rounded-lg bg-white/10 hover:bg-white/20 px-3 py-1.5 font-semibold text-white transition-colors"
+          >
+            Kembali ke Pusat Penjual
+          </button>
+        </div>
+      )}
+
+      {!isDedicatedAdminView && (
+        <Navbar
+          route={route}
+          logoText={storeConfig.logo_text}
+          logoUrl={storeConfig.logo_url}
+          primaryColor={storeConfig.primary_color}
+          cartCount={cartCount}
+          onNavigate={handleNavigate}
+        />
+      )}
+
+      {!isDedicatedAdminView && profile.role !== 'admin' && (
+        <LocationPermissionPrompt
+          primaryColor={storeConfig.primary_color}
+          hasDetectedLocation={detectedLocation !== null}
+          onLocationDetected={setDetectedLocation}
+        />
+      )}
 
       <main className="flex-1">
         {route === 'home' && (
@@ -289,6 +330,7 @@ export default function App() {
             accessToken={accessToken}
             storeConfig={storeConfig}
             addresses={addresses}
+            detectedLocation={detectedLocation}
             onChangeQty={handleChangeCartQty}
             onRemoveItem={handleRemoveCartItem}
             onProceedToCheckout={() => handleNavigate('checkout')}
@@ -330,16 +372,17 @@ export default function App() {
             accessToken={accessToken}
             storeConfig={storeConfig}
             addresses={addresses}
+            detectedLocation={detectedLocation}
             onRefreshAuthAndData={async () => {
               await loadAuthAndProfile();
               await loadCatalogAndConfig();
             }}
-            onOpenAdmin={() => handleNavigate('admin')}
             onLoggedOut={() => {
               setSelectedCategory('');
               setSearchQuery('');
               setSelectedProduct(null);
               setSelectedOrderId(null);
+              setDetectedLocation(null);
               handleNavigate('home');
             }}
           />
@@ -367,27 +410,32 @@ export default function App() {
               provisional_shipping_fee_idr: storeConfig.provisional_shipping_fee_idr,
             }}
             onDataUpdated={loadCatalogAndConfig}
-            onLoggedOut={() => {
+            onPreviewStorefront={() => handleNavigate('home')}
+            onLoggedOut={async () => {
               setSelectedCategory('');
               setSearchQuery('');
               setSelectedProduct(null);
               setSelectedOrderId(null);
+              setDetectedLocation(null);
+              await loadAuthAndProfile();
               handleNavigate('home');
             }}
           />
         )}
       </main>
 
-      <footer className="hidden md:block border-t border-slate-200 bg-white py-5 px-6 text-xs text-slate-500">
-        <div className="mx-auto max-w-7xl flex flex-wrap items-center justify-between gap-3">
-          <span>
-            &copy; {new Date().getFullYear()} {storeConfig.store_name} · Marketplace Lokal COD Satu Kabupaten
-          </span>
-          <span>
-            Pembayaran tunai di tempat (COD) · Koordinat lokasi hanya untuk pengantaran pesanan.
-          </span>
-        </div>
-      </footer>
+      {!isDedicatedAdminView && (
+        <footer className="hidden md:block border-t border-slate-200 bg-white py-5 px-6 text-xs text-slate-500">
+          <div className="mx-auto max-w-7xl flex flex-wrap items-center justify-between gap-3">
+            <span>
+              &copy; {new Date().getFullYear()} {storeConfig.store_name} · Marketplace Lokal COD Satu Kabupaten
+            </span>
+            <span>
+              Pembayaran tunai di tempat (COD) · Koordinat lokasi hanya untuk pengantaran pesanan.
+            </span>
+          </div>
+        </footer>
+      )}
 
       <OfflineIndicator />
     </div>

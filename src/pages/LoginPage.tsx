@@ -1,8 +1,12 @@
 import React, { useState } from 'react';
-import { Eye, EyeOff, HelpCircle, Loader2, Lock, Phone, User, X } from 'lucide-react';
+import { Eye, EyeOff, KeyRound, Loader2, X } from 'lucide-react';
 import { IS_DEMO_MODE } from '../config/storeConfig';
 import { PublicStoreConfig } from '../types/marketplace';
-import { loginDemoWithCredentials, setDemoRole } from '../lib/apiClient';
+import {
+  DEMO_ADMIN_ACCESS_CODE,
+  loginAdminWithUniqueCode,
+  loginDemoBuyerWithGoogle,
+} from '../lib/apiClient';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { StoreLogo } from '../components/StoreLogo';
 
@@ -38,76 +42,22 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 }) => {
   const accent = storeConfig.primary_color || '#EA580C';
 
-  const [identifier, setIdentifier] = useState('');
-  const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
+  const [adminCodeMode, setAdminCodeMode] = useState(false);
+  const [adminCode, setAdminCode] = useState('');
+  const [showCode, setShowCode] = useState(false);
   const [stayLoggedIn, setStayLoggedIn] = useState(true);
-  const [phoneLoginMode, setPhoneLoginMode] = useState(false);
-  const [showStayHint, setShowStayHint] = useState(false);
-  const [showForgotNote, setShowForgotNote] = useState(false);
 
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [infoMsg, setInfoMsg] = useState<string | null>(null);
   const [legalModal, setLegalModal] = useState<'terms' | 'privacy' | null>(null);
-
-  const canSubmit = phoneLoginMode
-    ? identifier.trim().length >= 8
-    : identifier.trim().length > 0 && password.length > 0;
-
-  const handleCredentialLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!canSubmit || loading) return;
-
-    setErrorMsg(null);
-    setInfoMsg(null);
-    setLoading(true);
-
-    try {
-      if (IS_DEMO_MODE) {
-        loginDemoWithCredentials(identifier, stayLoggedIn);
-        await onLoginSuccess();
-        return;
-      }
-
-      if (!supabase || !isSupabaseConfigured) {
-        setErrorMsg('Layanan autentikasi belum dikonfigurasi.');
-        return;
-      }
-
-      if (phoneLoginMode) {
-        const cleanPhone = identifier.trim().replace(/^0/, '+62');
-        const { error } = await supabase.auth.signInWithOtp({ phone: cleanPhone });
-        if (error) {
-          setErrorMsg(error.message);
-        } else {
-          setInfoMsg('Kode verifikasi telah dikirim ke nomor handphone Anda.');
-        }
-        return;
-      }
-
-      const { error } = await supabase.auth.signInWithPassword({
-        email: identifier.trim(),
-        password,
-      });
-      if (error) {
-        setErrorMsg(error.message);
-        return;
-      }
-      await onLoginSuccess();
-    } finally {
-      setLoading(false);
-    }
-  };
 
   const handleGoogleLogin = async () => {
     setErrorMsg(null);
-    setInfoMsg(null);
     setGoogleLoading(true);
     try {
       if (IS_DEMO_MODE) {
-        setDemoRole('buyer', stayLoggedIn);
+        loginDemoBuyerWithGoogle(stayLoggedIn);
         await onLoginSuccess();
         return;
       }
@@ -129,198 +79,200 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     }
   };
 
-  const handleForgotPassword = async () => {
+  const handleAdminCodeLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!adminCode.trim() || loading) return;
+
     setErrorMsg(null);
-    setInfoMsg(null);
-    if (!IS_DEMO_MODE && supabase && isSupabaseConfigured && identifier.includes('@')) {
-      const { error } = await supabase.auth.resetPasswordForEmail(identifier.trim(), {
-        redirectTo: window.location.origin,
-      });
-      if (error) {
-        setErrorMsg(error.message);
-      } else {
-        setInfoMsg(`Tautan atur ulang password telah dikirim ke ${identifier.trim()}.`);
+    setLoading(true);
+    try {
+      const res = await loginAdminWithUniqueCode(adminCode, stayLoggedIn);
+      if (!res.ok) {
+        setErrorMsg(res.error || 'Kode unik penjual tidak valid.');
+        return;
       }
-      return;
+      await onLoginSuccess();
+    } finally {
+      setLoading(false);
     }
-    setShowForgotNote((prev) => !prev);
   };
 
   return (
-    <div className="min-h-dvh bg-white text-slate-900 flex flex-col justify-between px-6 sm:px-8 pt-[max(2.5rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))]">
-      <div className="w-full max-w-sm mx-auto flex-1 flex flex-col justify-center py-4">
-        {/* Logo Toko di Bagian Tengah Atas */}
-        <div className="flex flex-col items-center mb-8">
-          <StoreLogo
-            size="lg"
-            logoUrl={storeConfig.logo_url}
-            logoText={storeConfig.logo_text}
-            primaryColor={accent}
-          />
-        </div>
+    <div className="min-h-dvh bg-[#F8F7F4] text-slate-900 flex flex-col justify-between px-5 sm:px-8 pt-[max(2.5rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))]">
+      <div className="w-full max-w-sm mx-auto flex-1 flex flex-col justify-center py-6">
+        <div className="rounded-3xl bg-white border border-slate-200/80 shadow-sm p-6 sm:p-7 space-y-6">
+          {/* Logo & Judul */}
+          <div className="flex flex-col items-center text-center space-y-2.5">
+            <StoreLogo
+              size="lg"
+              logoUrl={storeConfig.logo_url}
+              logoText={storeConfig.logo_text}
+              primaryColor={accent}
+            />
+            {adminCodeMode ? (
+              <div className="space-y-1 pt-1">
+                <h1 className="font-display text-lg font-bold text-slate-900">
+                  Akses Pusat Penjual
+                </h1>
+                <p className="text-xs text-slate-500 leading-relaxed">
+                  Masukkan kode unik penjual untuk mengelola pesanan, produk, dan pengaturan toko.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-1 pt-1">
+                <h1 className="font-display text-lg font-bold text-slate-900">
+                  Masuk ke {storeConfig.store_name}
+                </h1>
+                <p className="text-xs text-slate-500 leading-relaxed">
+                  Belanja kebutuhan harian satu kabupaten, bayar tunai di tempat (COD) saat pesanan tiba.
+                </p>
+              </div>
+            )}
+          </div>
 
-        {/* Form Login / Daftar */}
-        <form onSubmit={handleCredentialLogin} className="space-y-4">
           {errorMsg && (
-            <div className="rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700">
+            <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700">
               {errorMsg}
             </div>
           )}
-          {infoMsg && (
-            <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-medium text-emerald-700">
-              {infoMsg}
-            </div>
-          )}
 
-          {/* Field No. Handphone / Email / Username */}
-          <div className="flex items-center gap-3 border-b border-slate-200 focus-within:border-[#EA580C] transition-colors py-2.5">
-            {phoneLoginMode ? (
-              <Phone className="w-5 h-5 text-slate-400 shrink-0 stroke-[1.6]" />
-            ) : (
-              <User className="w-5 h-5 text-slate-400 shrink-0 stroke-[1.6]" />
-            )}
-            <input
-              type={phoneLoginMode ? 'tel' : 'text'}
-              autoComplete={phoneLoginMode ? 'tel' : 'username'}
-              value={identifier}
-              onChange={(e) => setIdentifier(e.target.value)}
-              placeholder={
-                phoneLoginMode
-                  ? 'No. Handphone (contoh: 0812...)'
-                  : 'No. Handphone/Email/Username'
-              }
-              className="w-full bg-transparent text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none"
-            />
-          </div>
-
-          {/* Field Password */}
-          {!phoneLoginMode && (
-            <div className="flex items-center gap-3 border-b border-slate-200 focus-within:border-[#EA580C] transition-colors py-2.5">
-              <Lock className="w-5 h-5 text-slate-400 shrink-0 stroke-[1.6]" />
-              <input
-                type={showPassword ? 'text' : 'password'}
-                autoComplete="current-password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Password"
-                className="w-full min-w-0 bg-transparent text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none"
-              />
+          {!adminCodeMode ? (
+            /* Masuk Pembeli — Eksklusif Google */
+            <div className="space-y-4">
               <button
                 type="button"
-                onClick={() => setShowPassword((v) => !v)}
-                aria-label={showPassword ? 'Sembunyikan password' : 'Lihat password'}
-                className="p-1 text-slate-400 hover:text-slate-600 shrink-0"
+                onClick={handleGoogleLogin}
+                disabled={googleLoading}
+                className="relative w-full h-12 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 active:scale-[0.99] transition-all flex items-center justify-center px-4 text-sm font-semibold text-slate-800 shadow-xs"
               >
-                {showPassword ? (
-                  <Eye className="w-4 h-4" />
-                ) : (
-                  <EyeOff className="w-4 h-4" />
-                )}
+                <span className="absolute left-4 flex items-center justify-center">
+                  {googleLoading ? (
+                    <Loader2 className="w-5 h-5 animate-spin text-slate-500" />
+                  ) : (
+                    <GoogleIcon />
+                  )}
+                </span>
+                <span>Masuk dengan Google</span>
               </button>
-              <span className="h-4 w-px bg-slate-200 shrink-0" />
-              <button
-                type="button"
-                onClick={handleForgotPassword}
-                className="text-xs font-medium text-[#2563EB] hover:underline shrink-0 py-1"
-              >
-                Lupa?
-              </button>
-            </div>
-          )}
 
-          {showForgotNote && !phoneLoginMode && (
-            <p className="text-[11px] text-slate-500 leading-relaxed bg-slate-50 rounded-lg px-3 py-2">
-              Masukkan email lalu ketuk &ldquo;Lupa?&rdquo;, atau langsung masuk menggunakan tombol <strong>Log In dengan Google</strong> di bawah.
-            </p>
-          )}
-
-          {/* Tombol Log in */}
-          <button
-            type="submit"
-            disabled={!canSubmit || loading}
-            style={canSubmit ? { backgroundColor: accent } : undefined}
-            className={`w-full h-12 rounded-md text-sm font-semibold transition-all mt-2 flex items-center justify-center gap-2 ${
-              canSubmit
-                ? 'text-white shadow-sm hover:opacity-95 active:scale-[0.99]'
-                : 'bg-[#EBEBEB] text-slate-400 cursor-not-allowed'
-            }`}
-          >
-            {loading && <Loader2 className="w-4 h-4 animate-spin" />}
-            <span>{phoneLoginMode ? 'Masuk dengan No. Handphone' : 'Log in'}</span>
-          </button>
-
-          {/* Baris Tetap Login + Log in dengan no. handphone */}
-          <div className="flex items-center justify-between gap-2 pt-1 text-xs">
-            <div className="flex items-center gap-1.5 min-w-0">
-              <label className="inline-flex items-center gap-2 cursor-pointer select-none text-slate-600">
+              <label className="flex items-center justify-center gap-2 cursor-pointer select-none text-xs text-slate-500 pt-1">
                 <input
                   type="checkbox"
                   checked={stayLoggedIn}
                   onChange={(e) => setStayLoggedIn(e.target.checked)}
                   className="h-4 w-4 rounded border-slate-300 accent-[#EA580C]"
                 />
-                <span>Tetap Login</span>
+                <span>Tetap login di perangkat ini</span>
               </label>
-              <button
-                type="button"
-                onClick={() => setShowStayHint((v) => !v)}
-                aria-label="Informasi Tetap Login"
-                className="text-slate-400 hover:text-slate-600 p-0.5"
-              >
-                <HelpCircle className="w-4 h-4" />
-              </button>
+
+              <div className="pt-3 border-t border-slate-100 text-center">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAdminCodeMode(true);
+                    setErrorMsg(null);
+                  }}
+                  className="text-xs font-semibold text-slate-500 hover:text-slate-800 underline underline-offset-4 py-1"
+                >
+                  Masuk sebagai Penjual (Kode Unik)
+                </button>
+              </div>
             </div>
+          ) : (
+            /* Masuk Penjual / Admin — Eksklusif Kode Unik */
+            <form onSubmit={handleAdminCodeLogin} className="space-y-4">
+              <div>
+                <label
+                  htmlFor="admin-unique-code"
+                  className="block text-xs font-semibold text-slate-700 mb-1.5"
+                >
+                  Kode Unik Penjual
+                </label>
+                <div className="flex items-center gap-2.5 rounded-xl border border-slate-300 focus-within:border-[#EA580C] bg-white px-3.5 h-12 transition-colors">
+                  <KeyRound className="w-4 h-4 text-slate-400 shrink-0" />
+                  <input
+                    id="admin-unique-code"
+                    type={showCode ? 'text' : 'password'}
+                    autoComplete="one-time-code"
+                    autoFocus
+                    value={adminCode}
+                    onChange={(e) => setAdminCode(e.target.value)}
+                    placeholder="Masukkan kode unik penjual"
+                    className="w-full min-w-0 bg-transparent text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none font-mono"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowCode((v) => !v)}
+                    aria-label={showCode ? 'Sembunyikan kode' : 'Lihat kode'}
+                    className="p-1 text-slate-400 hover:text-slate-600 shrink-0"
+                  >
+                    {showCode ? (
+                      <Eye className="w-4 h-4" />
+                    ) : (
+                      <EyeOff className="w-4 h-4" />
+                    )}
+                  </button>
+                </div>
+              </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                setPhoneLoginMode((v) => !v);
-                setErrorMsg(null);
-                setInfoMsg(null);
-              }}
-              className="text-[#2563EB] hover:underline font-medium text-right shrink-0 py-1"
-            >
-              {phoneLoginMode ? 'Log in dengan Password' : 'Log in dengan no. handphone'}
-            </button>
-          </div>
+              {IS_DEMO_MODE && !import.meta.env.VITE_ADMIN_ACCESS_CODE && (
+                <div className="rounded-xl bg-slate-50 border border-slate-200/80 px-3.5 py-2.5 text-[11px] text-slate-600 flex items-center justify-between gap-2">
+                  <span>Kode unik demo:</span>
+                  <button
+                    type="button"
+                    onClick={() => setAdminCode(DEMO_ADMIN_ACCESS_CODE)}
+                    className="font-mono font-bold text-slate-900 hover:underline"
+                    title="Klik untuk isi otomatis"
+                  >
+                    {DEMO_ADMIN_ACCESS_CODE}
+                  </button>
+                </div>
+              )}
 
-          {showStayHint && (
-            <p className="text-[11px] text-slate-500 bg-slate-50 rounded-lg px-3 py-2 leading-relaxed">
-              Sesi login tetap tersimpan di perangkat ini hingga Anda menekan Keluar pada halaman Akun.
-            </p>
+              <label className="flex items-center gap-2 cursor-pointer select-none text-xs text-slate-600">
+                <input
+                  type="checkbox"
+                  checked={stayLoggedIn}
+                  onChange={(e) => setStayLoggedIn(e.target.checked)}
+                  className="h-4 w-4 rounded border-slate-300 accent-[#EA580C]"
+                />
+                <span>Tetap login di perangkat ini</span>
+              </label>
+
+              <button
+                type="submit"
+                disabled={!adminCode.trim() || loading}
+                style={adminCode.trim() ? { backgroundColor: accent } : undefined}
+                className={`w-full h-12 rounded-xl text-sm font-bold transition-all flex items-center justify-center gap-2 ${
+                  adminCode.trim()
+                    ? 'text-white shadow-sm hover:opacity-95 active:scale-[0.99]'
+                    : 'bg-slate-200 text-slate-400 cursor-not-allowed'
+                }`}
+              >
+                {loading && <Loader2 className="w-4 h-4 animate-spin" />}
+                <span>Masuk dengan Kode Unik</span>
+              </button>
+
+              <div className="pt-2 border-t border-slate-100 text-center">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAdminCodeMode(false);
+                    setErrorMsg(null);
+                  }}
+                  className="text-xs font-semibold text-[#2563EB] hover:underline py-1"
+                >
+                  Kembali ke Masuk Pembeli (Google)
+                </button>
+              </div>
+            </form>
           )}
-        </form>
-
-        {/* Pemisah ATAU */}
-        <div className="my-6 flex items-center gap-3">
-          <div className="h-px flex-1 bg-slate-200" />
-          <span className="text-xs font-medium tracking-wider text-slate-400">
-            ATAU
-          </span>
-          <div className="h-px flex-1 bg-slate-200" />
         </div>
-
-        {/* Tombol Log In dengan Google */}
-        <button
-          type="button"
-          onClick={handleGoogleLogin}
-          disabled={googleLoading}
-          className="relative w-full h-12 rounded-md border border-slate-300 bg-white hover:bg-slate-50 active:scale-[0.99] transition-all flex items-center justify-center px-4 text-sm font-medium text-slate-800"
-        >
-          <span className="absolute left-4 flex items-center justify-center">
-            {googleLoading ? (
-              <Loader2 className="w-5 h-5 animate-spin text-slate-500" />
-            ) : (
-              <GoogleIcon />
-            )}
-          </span>
-          <span>Log In dengan Google</span>
-        </button>
       </div>
 
       {/* Footer Syarat Layanan & Kebijakan Privasi */}
-      <footer className="w-full max-w-sm mx-auto text-center text-xs text-slate-500 leading-relaxed pt-5">
-        <p>Dengan login, kamu menyetujui</p>
+      <footer className="w-full max-w-sm mx-auto text-center text-xs text-slate-500 leading-relaxed pt-4">
+        <p>Dengan masuk, kamu menyetujui</p>
         <p className="mt-0.5">
           <button
             type="button"

@@ -25,6 +25,7 @@ import { formatRupiah } from '../lib/format';
 import { MapPinPicker } from '../components/MapPinPicker';
 import { IndonesiaAddressFields } from '../components/IndonesiaAddressFields';
 import {
+  DetectedGpsLocation,
   ResolvedIndonesiaAddress,
   getAccurateGpsCoordinates,
   reverseGeocodeIndonesia,
@@ -37,6 +38,7 @@ interface CartAndCheckoutPageProps {
   accessToken: string | null;
   storeConfig: PublicStoreConfig;
   addresses: Address[];
+  detectedLocation?: DetectedGpsLocation | null;
   onChangeQty: (productId: string, qty: number) => void;
   onRemoveItem: (productId: string) => void;
   onProceedToCheckout: () => void;
@@ -53,6 +55,7 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
   accessToken,
   storeConfig,
   addresses,
+  detectedLocation,
   onChangeQty,
   onRemoveItem,
   onProceedToCheckout,
@@ -119,16 +122,44 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
   const [gpsFilling, setGpsFilling] = useState(false);
   const [gpsFillMsg, setGpsFillMsg] = useState<string | null>(null);
 
+  const hasAppliedDetectedRef = useRef(false);
+
   const applyResolvedGpsAddress = (resolved: ResolvedIndonesiaAddress) => {
-    setProvince(resolved.province);
-    setRegency(resolved.regency);
-    setDistrict(resolved.district);
-    setVillage(resolved.village);
-    setStreetAddress(resolved.streetAddress);
-    if (!landmark.trim() && resolved.landmarkHint) {
+    if (resolved.province) setProvince(resolved.province);
+    if (resolved.regency) setRegency(resolved.regency);
+    if (resolved.district) setDistrict(resolved.district);
+    if (resolved.village) setVillage(resolved.village);
+    if (resolved.streetAddress) setStreetAddress(resolved.streetAddress);
+    if (
+      resolved.landmarkHint &&
+      (!landmark.trim() || landmark.trim().startsWith('Dekat '))
+    ) {
       setLandmark(resolved.landmarkHint);
     }
   };
+
+  useEffect(() => {
+    if (
+      mode !== 'checkout' ||
+      hasAppliedDetectedRef.current ||
+      !detectedLocation ||
+      latitude !== null ||
+      longitude !== null
+    ) {
+      return;
+    }
+    hasAppliedDetectedRef.current = true;
+    setLatitude(detectedLocation.lat);
+    setLongitude(detectedLocation.lng);
+    setPinConfirmed(true);
+    if (detectedLocation.address) {
+      applyResolvedGpsAddress(detectedLocation.address);
+      setGpsFillMsg(
+        'Alamat dan titik peta terisi otomatis dari izin lokasi GPS Anda.'
+      );
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, detectedLocation]);
 
   const handleQuickGpsFill = async () => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
@@ -598,6 +629,7 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
                 storeLng={storeConfig.longitude}
                 confirmed={pinConfirmed}
                 autoDetectGps
+                autoConfirmOnGps
                 onChangeCoords={(lat, lng) => {
                   setLatitude(lat);
                   setLongitude(lng);

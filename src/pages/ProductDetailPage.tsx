@@ -116,6 +116,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     if (maxAddable <= 0) return;
     const addCount = Math.min(qty, maxAddable);
     onAddQty(product, addCount);
+    setQty(1);
     setAddedFeedback(true);
     setTimeout(() => setAddedFeedback(false), 1800);
   };

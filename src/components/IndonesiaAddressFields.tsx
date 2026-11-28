@@ -362,14 +362,14 @@ export const IndonesiaAddressFields: React.FC<IndonesiaAddressFieldsProps> = ({
         setProvinceId(globalMatch.provinceId);
         onChange({ province: globalMatch.provinceName });
       }
-    } else if (regencyId) {
+    } else if (regencyId && !loadingReg && regencies.length > 0) {
       setRegencyId('');
       setDistricts([]);
       setDistrictId('');
       setVillages([]);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [regency, regencies, allRegencies]);
+  }, [regency, regencies, allRegencies, loadingReg]);
 
   // Muat daftar kecamatan otomatis saat regencyId berubah
   useEffect(() => {
