@@ -9,6 +9,7 @@ import {
   ShieldCheck,
   ShoppingCart,
   Star,
+  Truck,
 } from 'lucide-react';
 import {
   Product,
@@ -260,6 +261,17 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
               <p className="mt-2 text-sm text-slate-600 leading-relaxed break-words">
                 {product.description || 'Produk pilihan segar langsung dari toko lokal.'}
               </p>
+            </div>
+
+            <div className="rounded-xl bg-orange-50/70 border border-orange-200/80 p-3.5 flex items-start gap-2.5 text-xs text-slate-700">
+              <Truck className="w-4 h-4 text-[#EA580C] shrink-0 mt-0.5" />
+              <div className="space-y-0.5">
+                <p className="font-bold text-slate-900">Estimasi Tiba Barang</p>
+                <p className="text-slate-700 leading-relaxed">
+                  {product.estimated_delivery_text?.trim() ||
+                    'Pengantaran di hari yang sama sesuai jadwal operasional toko.'}
+                </p>
+              </div>
             </div>
 
             <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3.5 flex items-start gap-2.5 text-xs text-slate-600">

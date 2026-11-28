@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ChevronRight,
+  Clock,
   Drumstick,
   Egg,
   Flame,
@@ -13,9 +14,11 @@ import {
   Truck,
   Wheat,
 } from 'lucide-react';
-import { Category, Product, PublicStoreConfig } from '../types/marketplace';
+import { Category, Order, Product, PublicStoreConfig } from '../types/marketplace';
 import { ProductCard } from '../components/ProductCard';
 import { PWAInstallButton } from '../components/PWAInstallButton';
+import { BuyerOrderNotifications } from '../components/BuyerOrderNotifications';
+import { getStoreOperatingStatus } from '../lib/format';
 
 interface HomePageProps {
   storeConfig: PublicStoreConfig;
@@ -27,6 +30,12 @@ interface HomePageProps {
   searchQuery: string;
   cartQuantities: Record<string, number>;
   cartCount: number;
+  orders?: Order[];
+  seenOrderSignatures?: Record<string, string>;
+  onMarkOrderNotifRead?: (order: Order) => void;
+  onMarkAllOrderNotifsRead?: () => void;
+  onSelectOrderNotif?: (order: Order) => void;
+  onOpenOrders?: () => void;
   onSearchChange: (q: string) => void;
   onCategoryChange: (slug: string) => void;
   onSelectProduct: (p: Product) => void;
@@ -105,6 +114,12 @@ export const HomePage: React.FC<HomePageProps> = ({
   searchQuery,
   cartQuantities,
   cartCount,
+  orders = [],
+  seenOrderSignatures = {},
+  onMarkOrderNotifRead = () => {},
+  onMarkAllOrderNotifsRead = () => {},
+  onSelectOrderNotif = () => {},
+  onOpenOrders = () => {},
   onSearchChange,
   onCategoryChange,
   onSelectProduct,
@@ -142,6 +157,7 @@ export const HomePage: React.FC<HomePageProps> = ({
 
   const featuredProducts = sortedProducts.filter((p) => p.is_featured);
   const displayFeatured = featuredProducts.length > 0 ? featuredProducts : sortedProducts.slice(0, 4);
+  const operatingStatus = getStoreOperatingStatus(storeConfig);
 
   return (
     <div className="pb-28 md:pb-12">
@@ -171,6 +187,15 @@ export const HomePage: React.FC<HomePageProps> = ({
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
               <PWAInstallButton variant="header" />
+              <BuyerOrderNotifications
+                orders={orders}
+                seenSignatures={seenOrderSignatures}
+                accentColor={storeConfig.primary_color || '#EA580C'}
+                onMarkRead={onMarkOrderNotifRead}
+                onMarkAllRead={onMarkAllOrderNotifsRead}
+                onSelectOrder={onSelectOrderNotif}
+                onViewAllOrders={onOpenOrders}
+              />
               <button
                 type="button"
                 onClick={onOpenCart}
@@ -187,8 +212,8 @@ export const HomePage: React.FC<HomePageProps> = ({
             </div>
           </div>
 
-          {/* Store Service Regency & COD Info */}
-          <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-1 sm:gap-2 text-xs sm:text-sm text-white/90">
+          {/* Store Service Regency, Operating Schedule & COD Info */}
+          <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-1.5 sm:gap-2 text-xs sm:text-sm text-white/90">
             <div className="flex items-start sm:items-center gap-1.5 min-w-0">
               <MapPin className="w-4 h-4 shrink-0 text-yellow-300 mt-0.5 sm:mt-0" />
               <span className="font-medium leading-snug break-words">
@@ -196,9 +221,23 @@ export const HomePage: React.FC<HomePageProps> = ({
                 {storeConfig.store_address ? ` · ${storeConfig.store_address}` : ''}
               </span>
             </div>
-            <span className="text-xs font-medium text-white/85 leading-snug">
-              Bayar Tunai di Tempat (COD) · Radius maks. {storeConfig.service_radius_km} km
-            </span>
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-medium text-white/90 leading-snug">
+              <span className="inline-flex items-center gap-1.5">
+                <Clock className="w-3.5 h-3.5 text-yellow-300 shrink-0" />
+                <span
+                  className={`inline-block h-1.5 w-1.5 rounded-full ${
+                    operatingStatus.isOpen ? 'bg-emerald-300' : 'bg-rose-300'
+                  }`}
+                />
+                <span>
+                  {operatingStatus.statusLabel} · {operatingStatus.scheduleLabel}
+                </span>
+              </span>
+              <span className="hidden sm:inline text-white/50">·</span>
+              <span className="text-white/85">
+                COD · Radius maks. {storeConfig.service_radius_km} km
+              </span>
+            </div>
           </div>
         </div>
       </section>

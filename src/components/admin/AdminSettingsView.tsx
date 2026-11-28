@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
+  AlertCircle,
   CheckCircle2,
+  Clock,
   ExternalLink,
   Loader2,
   LocateFixed,
@@ -20,7 +22,14 @@ import {
   reverseGeocodeIndonesia,
 } from '../../lib/indonesiaRegions';
 import { compressImageFile } from '../../lib/imageCompression';
-import { formatRupiah } from '../../lib/format';
+import {
+  DEFAULT_CLOSE_TIME,
+  DEFAULT_OPEN_TIME,
+  DEFAULT_OPERATING_DAYS,
+  STORE_DAYS_ORDER,
+  formatRupiah,
+  getStoreOperatingStatus,
+} from '../../lib/format';
 
 interface AdminSettingsViewProps {
   settings: StoreSettingsAdmin;
@@ -39,13 +48,25 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
   onNotifyError,
   onNotifySuccess,
 }) => {
-  const [storePinConfirmed, setStorePinConfirmed] = useState(
-    settings.latitude !== null && settings.longitude !== null
-  );
+  const hasValidCoords =
+    settings.latitude !== null &&
+    settings.longitude !== null &&
+    Number.isFinite(settings.latitude) &&
+    Number.isFinite(settings.longitude);
+  const [storePinConfirmed, setStorePinConfirmed] = useState(hasValidCoords);
+  const prevHasCoordsRef = useRef(hasValidCoords);
   const [simDistanceKm, setSimDistanceKm] = useState(4.2);
   const [saving, setSaving] = useState(false);
   const [quickGpsBusy, setQuickGpsBusy] = useState(false);
   const [quickGpsBlockedByFrame, setQuickGpsBlockedByFrame] = useState(false);
+  const [localError, setLocalError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!prevHasCoordsRef.current && hasValidCoords) {
+      setStorePinConfirmed(true);
+    }
+    prevHasCoordsRef.current = hasValidCoords;
+  }, [hasValidCoords]);
 
   const billedSimKm = settings.round_up_km
     ? Math.max(1, Math.ceil(simDistanceKm))
@@ -101,14 +122,54 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
 
   const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (settings.latitude === null || settings.longitude === null) {
-      onNotifyError('Tentukan titik koordinat GPS pusat toko pada peta terlebih dahulu.');
+    setLocalError(null);
+
+    const failValidation = (msg: string) => {
+      setLocalError(msg);
+      onNotifyError(msg);
+    };
+
+    if (!settings.store_name.trim()) {
+      failValidation('Nama toko wajib diisi.');
       return;
     }
+    if (!settings.logo_text.trim()) {
+      failValidation('Teks logo / header wajib diisi.');
+      return;
+    }
+    if (!settings.primary_color.trim()) {
+      failValidation('Warna utama toko wajib diisi.');
+      return;
+    }
+    if (!Number.isFinite(settings.service_radius_km) || settings.service_radius_km < 1) {
+      failValidation('Radius layanan maksimal minimal 1 km.');
+      return;
+    }
+    if (
+      !Number.isFinite(settings.base_shipping_fee_idr) ||
+      settings.base_shipping_fee_idr < 0 ||
+      !Number.isFinite(settings.per_km_fee_idr) ||
+      settings.per_km_fee_idr < 0 ||
+      !Number.isFinite(settings.provisional_shipping_fee_idr) ||
+      settings.provisional_shipping_fee_idr < 0
+    ) {
+      failValidation('Nominal tarif ongkir tidak valid.');
+      return;
+    }
+    if (
+      settings.latitude === null ||
+      settings.longitude === null ||
+      !Number.isFinite(settings.latitude) ||
+      !Number.isFinite(settings.longitude)
+    ) {
+      failValidation('Tentukan titik koordinat GPS pusat toko pada peta terlebih dahulu.');
+      return;
+    }
+
     if (!storePinConfirmed) {
-      onNotifyError('Klik "Konfirmasi Titik Lokasi" pada peta sebelum menyimpan pengaturan toko.');
-      return;
+      setStorePinConfirmed(true);
     }
+
     setSaving(true);
     try {
       await onSaveSettings(e);
@@ -118,7 +179,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
   };
 
   return (
-    <form onSubmit={handleFormSubmit} className="space-y-6">
+    <form onSubmit={handleFormSubmit} noValidate className="space-y-6">
       {/* Bagian 1: Identitas & Branding Toko */}
       <section className="rounded-xl bg-white border border-slate-200 p-5 sm:p-6 space-y-5">
         <div className="flex items-center gap-2.5 border-b border-slate-100 pb-3.5">
@@ -166,7 +227,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
                       }
                       try {
                         const compressed = await compressImageFile(file, 400, 0.85);
-                        onChangeSettings({ ...settings, logo_url: compressed });
+                        onChangeSettings((prev) => ({ ...prev, logo_url: compressed }));
                         onNotifySuccess('Logo berhasil dimuat. Klik Simpan untuk menerapkan.');
                       } catch {
                         onNotifyError('Gagal memproses gambar logo.');
@@ -179,7 +240,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
                 {settings.logo_url && (
                   <button
                     type="button"
-                    onClick={() => onChangeSettings({ ...settings, logo_url: '' })}
+                    onClick={() => onChangeSettings((prev) => ({ ...prev, logo_url: '' }))}
                     className="block text-xs font-medium text-rose-600 hover:underline"
                   >
                     Reset ke Logo Bawaan
@@ -191,7 +252,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
               type="text"
               value={settings.logo_url || ''}
               onChange={(e) =>
-                onChangeSettings({ ...settings, logo_url: e.target.value })
+                onChangeSettings((prev) => ({ ...prev, logo_url: e.target.value }))
               }
               placeholder="Atau tempel URL logo (https://...)"
               className="w-full h-9 rounded-lg border border-slate-200 px-3 text-xs"
@@ -208,7 +269,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
                 required
                 value={settings.store_name}
                 onChange={(e) =>
-                  onChangeSettings({ ...settings, store_name: e.target.value })
+                  onChangeSettings((prev) => ({ ...prev, store_name: e.target.value }))
                 }
                 className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
               />
@@ -222,7 +283,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
                 required
                 value={settings.logo_text}
                 onChange={(e) =>
-                  onChangeSettings({ ...settings, logo_text: e.target.value })
+                  onChangeSettings((prev) => ({ ...prev, logo_text: e.target.value }))
                 }
                 className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
               />
@@ -235,7 +296,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
               <input
                 value={settings.whatsapp_number}
                 onChange={(e) =>
-                  onChangeSettings({ ...settings, whatsapp_number: e.target.value })
+                  onChangeSettings((prev) => ({ ...prev, whatsapp_number: e.target.value }))
                 }
                 placeholder="0812..."
                 className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm font-mono"
@@ -251,7 +312,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
                   type="color"
                   value={settings.primary_color || '#EA580C'}
                   onChange={(e) =>
-                    onChangeSettings({ ...settings, primary_color: e.target.value })
+                    onChangeSettings((prev) => ({ ...prev, primary_color: e.target.value }))
                   }
                   className="h-10 w-12 rounded-lg border border-slate-300 bg-white p-1 cursor-pointer shrink-0"
                 />
@@ -259,7 +320,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
                   required
                   value={settings.primary_color}
                   onChange={(e) =>
-                    onChangeSettings({ ...settings, primary_color: e.target.value })
+                    onChangeSettings((prev) => ({ ...prev, primary_color: e.target.value }))
                   }
                   className="flex-1 min-w-0 h-10 rounded-lg border border-slate-300 px-3 text-sm font-mono uppercase"
                 />
@@ -269,7 +330,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
                       key={hex}
                       type="button"
                       onClick={() =>
-                        onChangeSettings({ ...settings, primary_color: hex })
+                        onChangeSettings((prev) => ({ ...prev, primary_color: hex }))
                       }
                       aria-label={`Pilih warna ${hex}`}
                       className="w-6 h-6 rounded-md border border-slate-200"
@@ -283,7 +344,179 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
         </div>
       </section>
 
-      {/* Bagian 2: Formula Tarif Ongkir COD & Simulator */}
+      {/* Bagian 2: Hari & Jam Operasional Toko */}
+      <section className="rounded-xl bg-white border border-slate-200 p-5 sm:p-6 space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3.5">
+          <div className="flex items-center gap-2.5">
+            <Clock className="w-4 h-4 text-slate-700" />
+            <div>
+              <h2 className="font-display text-base font-bold text-slate-900">
+                Hari &amp; Jam Operasional Toko
+              </h2>
+              <p className="text-xs text-slate-500">
+                Jadwal buka toko tampil di halaman depan pembeli secara otomatis.
+              </p>
+            </div>
+          </div>
+
+          {(() => {
+            const opStatus = getStoreOperatingStatus(settings);
+            return (
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold ${
+                  opStatus.isOpen
+                    ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                    : 'border-slate-200 bg-slate-100 text-slate-700'
+                }`}
+              >
+                <span
+                  className={`h-2 w-2 rounded-full ${
+                    opStatus.isOpen ? 'bg-emerald-500' : 'bg-slate-400'
+                  }`}
+                />
+                <span>
+                  {opStatus.statusLabel} · {opStatus.scheduleLabel}
+                </span>
+              </span>
+            );
+          })()}
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          <div className="lg:col-span-7 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="text-xs font-semibold text-slate-700">
+                Hari Buka Toko
+              </label>
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() =>
+                    onChangeSettings((prev) => ({
+                      ...prev,
+                      operating_days: [...STORE_DAYS_ORDER],
+                    }))
+                  }
+                  className="rounded-md border border-slate-200 bg-slate-50 px-2 py-1 font-medium text-slate-700 hover:bg-slate-100"
+                >
+                  Setiap Hari
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onChangeSettings((prev) => ({
+                      ...prev,
+                      operating_days: STORE_DAYS_ORDER.slice(0, 6),
+                    }))
+                  }
+                  className="rounded-md border border-slate-200 bg-slate-50 px-2 py-1 font-medium text-slate-700 hover:bg-slate-100"
+                >
+                  Senin – Sabtu
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onChangeSettings((prev) => ({
+                      ...prev,
+                      operating_days: STORE_DAYS_ORDER.slice(0, 5),
+                    }))
+                  }
+                  className="rounded-md border border-slate-200 bg-slate-50 px-2 py-1 font-medium text-slate-700 hover:bg-slate-100"
+                >
+                  Senin – Jumat
+                </button>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              {STORE_DAYS_ORDER.map((day) => {
+                const activeDays =
+                  settings.operating_days !== undefined
+                    ? settings.operating_days
+                    : DEFAULT_OPERATING_DAYS;
+                const selected = activeDays.includes(day);
+                return (
+                  <button
+                    key={day}
+                    type="button"
+                    onClick={() => {
+                      onChangeSettings((prev) => {
+                        const current =
+                          prev.operating_days !== undefined
+                            ? prev.operating_days
+                            : DEFAULT_OPERATING_DAYS;
+                        const next = current.includes(day)
+                          ? current.filter((d) => d !== day)
+                          : STORE_DAYS_ORDER.filter(
+                              (d) => d === day || current.includes(d)
+                            );
+                        return { ...prev, operating_days: next };
+                      });
+                    }}
+                    style={
+                      selected
+                        ? {
+                            backgroundColor: settings.primary_color || '#EA580C',
+                            borderColor: settings.primary_color || '#EA580C',
+                          }
+                        : undefined
+                    }
+                    className={`rounded-lg border px-3 py-2 text-xs font-semibold transition-colors min-h-[38px] ${
+                      selected
+                        ? 'text-white'
+                        : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    {day}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="lg:col-span-5 grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Jam Buka
+              </label>
+              <input
+                type="time"
+                value={settings.operating_open_time || DEFAULT_OPEN_TIME}
+                onChange={(e) =>
+                  onChangeSettings((prev) => ({
+                    ...prev,
+                    operating_open_time: e.target.value,
+                  }))
+                }
+                className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm font-mono tabular-nums"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Jam Tutup
+              </label>
+              <input
+                type="time"
+                value={settings.operating_close_time || DEFAULT_CLOSE_TIME}
+                onChange={(e) =>
+                  onChangeSettings((prev) => ({
+                    ...prev,
+                    operating_close_time: e.target.value,
+                  }))
+                }
+                className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm font-mono tabular-nums"
+              />
+            </div>
+
+            <p className="col-span-2 text-[11px] text-slate-500">
+              Kosongkan semua hari jika toko sedang libur sementara.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {/* Bagian 3: Formula Tarif Ongkir COD & Simulator */}
       <section className="rounded-xl bg-white border border-slate-200 p-5 sm:p-6 space-y-5">
         <div className="flex items-center gap-2.5 border-b border-slate-100 pb-3.5">
           <Truck className="w-4 h-4 text-slate-700" />
@@ -305,14 +538,14 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
               </label>
               <input
                 type="number"
-                step="0.5"
+                step="any"
                 min="1"
                 value={settings.service_radius_km}
                 onChange={(e) =>
-                  onChangeSettings({
-                    ...settings,
+                  onChangeSettings((prev) => ({
+                    ...prev,
                     service_radius_km: Number(e.target.value),
-                  })
+                  }))
                 }
                 className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm font-mono tabular-nums"
               />
@@ -325,13 +558,13 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
               <input
                 type="number"
                 min="0"
-                step="500"
+                step="1"
                 value={settings.base_shipping_fee_idr}
                 onChange={(e) =>
-                  onChangeSettings({
-                    ...settings,
+                  onChangeSettings((prev) => ({
+                    ...prev,
                     base_shipping_fee_idr: Number(e.target.value),
-                  })
+                  }))
                 }
                 className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm font-mono tabular-nums"
               />
@@ -344,13 +577,13 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
               <input
                 type="number"
                 min="0"
-                step="500"
+                step="1"
                 value={settings.per_km_fee_idr}
                 onChange={(e) =>
-                  onChangeSettings({
-                    ...settings,
+                  onChangeSettings((prev) => ({
+                    ...prev,
                     per_km_fee_idr: Number(e.target.value),
-                  })
+                  }))
                 }
                 className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm font-mono tabular-nums"
               />
@@ -363,13 +596,13 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
               <input
                 type="number"
                 min="0"
-                step="500"
+                step="1"
                 value={settings.provisional_shipping_fee_idr}
                 onChange={(e) =>
-                  onChangeSettings({
-                    ...settings,
+                  onChangeSettings((prev) => ({
+                    ...prev,
                     provisional_shipping_fee_idr: Number(e.target.value),
-                  })
+                  }))
                 }
                 className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm font-mono tabular-nums"
               />
@@ -381,10 +614,10 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
                   type="checkbox"
                   checked={settings.round_up_km}
                   onChange={(e) =>
-                    onChangeSettings({
-                      ...settings,
+                    onChangeSettings((prev) => ({
+                      ...prev,
                       round_up_km: e.target.checked,
-                    })
+                    }))
                   }
                   className="h-4 w-4 rounded accent-[#EA580C]"
                 />
@@ -519,10 +752,14 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
           confirmed={storePinConfirmed}
           autoConfirmOnGps
           onChangeCoords={(lat, lng) => {
+            setLocalError(null);
             onChangeSettings((prev) => ({ ...prev, latitude: lat, longitude: lng }));
             setStorePinConfirmed(false);
           }}
-          onConfirmCoords={() => setStorePinConfirmed(true)}
+          onConfirmCoords={() => {
+            setLocalError(null);
+            setStorePinConfirmed(true);
+          }}
           onAutoFillAddress={(resolved: ResolvedIndonesiaAddress) => {
             const fullAddr = formatResolvedStoreAddress(resolved);
             onChangeSettings((prev) => ({
@@ -533,6 +770,13 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
           }}
         />
       </section>
+
+      {localError && (
+        <div className="rounded-lg bg-rose-50 border border-rose-200 px-4 py-3 flex items-center gap-2.5 text-xs font-medium text-rose-900">
+          <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+          <span>{localError}</span>
+        </div>
+      )}
 
       <div className="flex items-center justify-end">
         <button

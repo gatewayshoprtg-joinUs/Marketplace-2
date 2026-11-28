@@ -1,5 +1,10 @@
 import React from 'react';
+import { Order } from '../types/marketplace';
 import { PWAInstallButton } from './PWAInstallButton';
+import {
+  BuyerOrderNotifications,
+  getOrderNotificationSignature,
+} from './BuyerOrderNotifications';
 
 export type AppRoute =
   | 'home'
@@ -17,6 +22,11 @@ interface NavbarProps {
   logoUrl?: string;
   primaryColor: string;
   cartCount: number;
+  orders?: Order[];
+  seenOrderSignatures?: Record<string, string>;
+  onMarkOrderNotifRead?: (order: Order) => void;
+  onMarkAllOrderNotifsRead?: () => void;
+  onSelectOrderNotif?: (order: Order) => void;
   onNavigate: (route: AppRoute) => void;
 }
 
@@ -172,9 +182,17 @@ export const Navbar: React.FC<NavbarProps> = ({
   logoUrl,
   primaryColor,
   cartCount,
+  orders = [],
+  seenOrderSignatures = {},
+  onMarkOrderNotifRead = () => {},
+  onMarkAllOrderNotifsRead = () => {},
+  onSelectOrderNotif = () => {},
   onNavigate,
 }) => {
   const accent = primaryColor || '#EA580C';
+  const unreadOrderCount = orders.filter(
+    (ord) => seenOrderSignatures[ord.id] !== getOrderNotificationSignature(ord)
+  ).length;
 
   const navItems: {
     id: AppRoute;
@@ -231,6 +249,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           <nav className="flex items-center gap-6 text-sm font-medium text-white/90">
             {navItems.map((item) => {
               const active = route === item.id;
+              const badge = item.id === 'orders' ? unreadOrderCount : 0;
               return (
                 <button
                   key={item.id}
@@ -242,14 +261,28 @@ export const Navbar: React.FC<NavbarProps> = ({
                 >
                   {item.renderIcon(active)}
                   <span>{item.label}</span>
+                  {badge > 0 && (
+                    <span className="min-w-[18px] h-[18px] rounded-full bg-slate-900 px-1 text-[10px] font-bold text-white flex items-center justify-center tabular-nums">
+                      {badge > 99 ? '99+' : badge}
+                    </span>
+                  )}
                 </button>
               );
             })}
           </nav>
 
-          {/* Zone 3: 1 primary action (Keranjang) + optional PWA install */}
-          <div className="flex items-center gap-3 shrink-0">
+          {/* Zone 3: 1 primary action (Keranjang) + order notification bell + optional PWA install */}
+          <div className="flex items-center gap-2.5 shrink-0">
             <PWAInstallButton variant="header" />
+            <BuyerOrderNotifications
+              orders={orders}
+              seenSignatures={seenOrderSignatures}
+              accentColor={accent}
+              onMarkRead={onMarkOrderNotifRead}
+              onMarkAllRead={onMarkAllOrderNotifsRead}
+              onSelectOrder={onSelectOrderNotif}
+              onViewAllOrders={() => onNavigate('orders')}
+            />
             <button
               type="button"
               onClick={() => onNavigate('cart')}
@@ -296,6 +329,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             {
               id: 'orders' as AppRoute,
               label: 'Pesanan',
+              badge: unreadOrderCount,
               render: (a: boolean) => <NavOrderIcon active={a} />,
             },
             {

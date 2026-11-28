@@ -255,9 +255,12 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
       slug: patch.slug ?? product.slug,
       description: patch.description ?? product.description,
       price_idr: patch.price_idr ?? product.price_idr,
+      cost_price_idr: patch.cost_price_idr ?? product.cost_price_idr ?? 0,
       stock: patch.stock ?? product.stock,
       unit: patch.unit ?? product.unit,
       image_url: patch.image_url ?? product.image_url,
+      estimated_delivery_text:
+        patch.estimated_delivery_text ?? product.estimated_delivery_text ?? '',
       is_featured: patch.is_featured ?? product.is_featured,
       is_active: patch.is_active ?? product.is_active,
     };
@@ -345,6 +348,10 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
       setSettings(updated);
       await onDataUpdated();
       setFeedback('Pengaturan identitas, GPS & tarif ongkir toko berhasil disimpan.');
+      setTab('overview');
+      if (typeof window !== 'undefined') {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
     } catch (err) {
       setErrorMsg(
         err instanceof ApiError

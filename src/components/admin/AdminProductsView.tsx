@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Edit3,
   LayoutGrid,
@@ -21,9 +21,11 @@ export interface ProductFormPayload {
   slug: string;
   description: string;
   price_idr: number;
+  cost_price_idr: number;
   stock: number;
   unit: string;
   image_url: string;
+  estimated_delivery_text: string;
   is_featured: boolean;
   is_active: boolean;
 }
@@ -68,9 +70,11 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
   const [catId, setCatId] = useState(categories[0]?.id || '');
   const [desc, setDesc] = useState('');
   const [price, setPrice] = useState(10000);
+  const [costPrice, setCostPrice] = useState(0);
   const [stock, setStock] = useState(10);
   const [unit, setUnit] = useState('pcs');
   const [imageUrl, setImageUrl] = useState('');
+  const [estimatedDelivery, setEstimatedDelivery] = useState('');
   const [featured, setFeatured] = useState(false);
   const [active, setActive] = useState(true);
   const [imgError, setImgError] = useState<string | null>(null);
@@ -80,15 +84,42 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
 
   const isDrawerOpen = showForm || Boolean(showFormExternal);
 
+  useEffect(() => {
+    if (showFormExternal) {
+      setEditingId(null);
+      setName('');
+      setCatId(categories[0]?.id || '');
+      setDesc('');
+      setPrice(10000);
+      setCostPrice(0);
+      setStock(10);
+      setUnit('pcs');
+      setImageUrl('');
+      setEstimatedDelivery('');
+      setFeatured(false);
+      setActive(true);
+      setImgError(null);
+      setShowForm(true);
+    }
+  }, [showFormExternal, categories]);
+
+  useEffect(() => {
+    if (!catId && categories.length > 0) {
+      setCatId(categories[0].id);
+    }
+  }, [catId, categories]);
+
   const openNewForm = () => {
     setEditingId(null);
     setName('');
     setCatId(categories[0]?.id || '');
     setDesc('');
     setPrice(10000);
+    setCostPrice(0);
     setStock(10);
     setUnit('pcs');
     setImageUrl('');
+    setEstimatedDelivery('');
     setFeatured(false);
     setActive(true);
     setImgError(null);
@@ -101,9 +132,11 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
     setCatId(p.category_id || categories[0]?.id || '');
     setDesc(p.description);
     setPrice(p.price_idr);
+    setCostPrice(p.cost_price_idr ?? 0);
     setStock(p.stock);
     setUnit(p.unit);
     setImageUrl(p.image_url);
+    setEstimatedDelivery(p.estimated_delivery_text || '');
     setFeatured(p.is_featured);
     setActive(p.is_active);
     setImgError(null);
@@ -155,9 +188,11 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
           .replace(/^-|-$/g, ''),
         description: desc.trim(),
         price_idr: Number(price),
+        cost_price_idr: Math.max(0, Number(costPrice) || 0),
         stock: Number(stock),
         unit: unit.trim() || 'pcs',
         image_url: imageUrl.trim(),
+        estimated_delivery_text: estimatedDelivery.trim(),
         is_featured: featured,
         is_active: active,
       });
@@ -406,11 +441,46 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
                     required
                     type="number"
                     min="100"
-                    step="500"
+                    step="1"
                     value={price}
                     onChange={(e) => setPrice(Number(e.target.value))}
                     className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm font-mono tabular-nums"
                   />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Harga Modal / HPP (Rp)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="1"
+                    value={costPrice}
+                    onChange={(e) => setCostPrice(Number(e.target.value))}
+                    className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm font-mono tabular-nums"
+                  />
+                  {Number(price) > 0 && (
+                    <p
+                      className={`mt-1 text-[11px] font-mono tabular-nums ${
+                        Number(price) - Number(costPrice || 0) >= 0
+                          ? 'text-emerald-700'
+                          : 'text-rose-600'
+                      }`}
+                    >
+                      Profit per {unit || 'satuan'}:{' '}
+                      <strong>
+                        {Number(price) - Number(costPrice || 0) >= 0 ? '+' : ''}
+                        {formatRupiah(Number(price) - Number(costPrice || 0))}
+                      </strong>{' '}
+                      (
+                      {(
+                        ((Number(price) - Number(costPrice || 0)) / Number(price)) *
+                        100
+                      ).toFixed(1)}
+                      %)
+                    </p>
+                  )}
                 </div>
 
                 <div>
@@ -437,6 +507,36 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
                     onChange={(e) => setUnit(e.target.value)}
                     className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
                   />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Estimasi Tiba Barang (Tampil Saat Pembeli Klik Produk)
+                  </label>
+                  <input
+                    type="text"
+                    value={estimatedDelivery}
+                    onChange={(e) => setEstimatedDelivery(e.target.value)}
+                    placeholder="Contoh: Tiba hari ini (1–2 jam), Besok pagi, atau Pre-order 2 hari"
+                    className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
+                  />
+                  <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                    {[
+                      'Tiba hari ini (1–2 jam)',
+                      'Tiba hari ini (2–4 jam)',
+                      'Besok pagi (H+1)',
+                      'Pre-order 2–3 hari',
+                    ].map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => setEstimatedDelivery(preset)}
+                        className="rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                      >
+                        {preset}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
 
@@ -519,7 +619,8 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
                 <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-semibold text-slate-500">
                   <th className="py-3 px-4">Produk</th>
                   <th className="py-3 px-4">Kategori</th>
-                  <th className="py-3 px-4 text-right">Harga</th>
+                  <th className="py-3 px-4 text-right">Harga Jual</th>
+                  <th className="py-3 px-4 text-right">Modal &amp; Profit</th>
                   <th className="py-3 px-4 text-center">Stok &amp; Penyesuaian</th>
                   <th className="py-3 px-4 text-right">Terjual</th>
                   <th className="py-3 px-4">Status</th>
@@ -530,6 +631,10 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
                 {filteredProducts.map((p) => {
                   const isBusy = busyProductId === p.id;
                   const lowStock = p.stock <= 5;
+                  const unitCost = p.cost_price_idr ?? 0;
+                  const unitProfit = p.price_idr - unitCost;
+                  const marginPct =
+                    p.price_idr > 0 ? Math.round((unitProfit / p.price_idr) * 100) : 0;
                   return (
                     <tr key={p.id} className="hover:bg-slate-50/70 transition-colors">
                       <td className="py-3 px-4">
@@ -560,6 +665,7 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
                             </div>
                             <p className="text-[11px] text-slate-500">
                               per {p.unit}
+                              {p.estimated_delivery_text ? ` · ${p.estimated_delivery_text}` : ''}
                             </p>
                           </div>
                         </div>
@@ -569,6 +675,19 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
                       </td>
                       <td className="py-3 px-4 text-right font-mono font-semibold text-slate-900 tabular-nums whitespace-nowrap">
                         {formatRupiah(p.price_idr)}
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono tabular-nums whitespace-nowrap">
+                        <div className="text-slate-600 text-[11px]">
+                          Modal {formatRupiah(unitCost)}
+                        </div>
+                        <div
+                          className={`text-[11px] font-semibold ${
+                            unitProfit >= 0 ? 'text-emerald-700' : 'text-rose-600'
+                          }`}
+                        >
+                          {unitProfit >= 0 ? '+' : ''}
+                          {formatRupiah(unitProfit)} ({marginPct}%)
+                        </div>
                       </td>
                       <td className="py-3 px-4 whitespace-nowrap">
                         <div className="flex items-center justify-center gap-1.5">
@@ -717,10 +836,28 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
                   >
                     {formatRupiah(p.price_idr)} / {p.unit}
                   </p>
+                  <p className="text-[11px] font-mono tabular-nums text-slate-500">
+                    Modal {formatRupiah(p.cost_price_idr ?? 0)} ·{' '}
+                    <span
+                      className={
+                        p.price_idr - (p.cost_price_idr ?? 0) >= 0
+                          ? 'text-emerald-700 font-semibold'
+                          : 'text-rose-600 font-semibold'
+                      }
+                    >
+                      Profit {p.price_idr - (p.cost_price_idr ?? 0) >= 0 ? '+' : ''}
+                      {formatRupiah(p.price_idr - (p.cost_price_idr ?? 0))}
+                    </span>
+                  </p>
                   <p className="text-xs text-slate-500 font-mono tabular-nums">
                     Stok: <strong className="text-slate-800">{p.stock}</strong> · Terjual:{' '}
                     {p.sold_count || 0}
                   </p>
+                  {p.estimated_delivery_text && (
+                    <p className="text-[11px] text-slate-600 truncate">
+                      Estimasi: {p.estimated_delivery_text}
+                    </p>
+                  )}
                 </div>
               </div>
 

@@ -38,6 +38,9 @@ const SESSION_ROLE_KEY = 'pasar_lokal_session_role';
 const SESSION_USER_KEY = 'pasar_lokal_session_user';
 const STORE_BRAND_STORAGE_KEY = 'pasar_lokal_store_brand_v1';
 const STORE_SETTINGS_STORAGE_KEY = 'pasar_lokal_store_settings_v1';
+const PRODUCTS_STORAGE_KEY = 'pasar_lokal_products_v1';
+const CATEGORIES_STORAGE_KEY = 'pasar_lokal_categories_v1';
+const ORDERS_STORAGE_KEY = 'pasar_lokal_orders_v1';
 
 function readStoredBrandOverride(): Partial<
   Pick<StoreSettingsAdmin, 'store_name' | 'logo_text' | 'logo_url' | 'primary_color'>
@@ -81,6 +84,25 @@ function saveStoredBrandOverride(settings: StoreSettingsAdmin): void {
   }
 }
 
+function readStoredArray<T>(key: string): T[] | null {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as T[]) : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveStoredArray<T>(key: string, items: T[]): void {
+  try {
+    window.localStorage.setItem(key, JSON.stringify(items));
+  } catch {
+    // Abaikan jika penyimpanan tidak tersedia / kuota penuh
+  }
+}
+
 function readInitialDemoRole(): 'guest' | 'buyer' | 'admin' {
   try {
     const saved = window.localStorage.getItem(SESSION_ROLE_KEY);
@@ -112,10 +134,16 @@ class DemoState {
     ...readStoredBrandOverride(),
     ...readStoredDemoSettings(),
   };
-  categories: Category[] = DEMO_CATEGORIES.map((c) => ({ ...c }));
-  products: Product[] = DEMO_PRODUCTS.map((p) => ({ ...p }));
+  categories: Category[] =
+    readStoredArray<Category>(CATEGORIES_STORAGE_KEY) ||
+    DEMO_CATEGORIES.map((c) => ({ ...c }));
+  products: Product[] =
+    readStoredArray<Product>(PRODUCTS_STORAGE_KEY) ||
+    DEMO_PRODUCTS.map((p) => ({ ...p }));
   addresses: Address[] = DEMO_ADDRESSES.map((a) => ({ ...a }));
-  orders: Order[] = DEMO_ORDERS.map((o) => ({ ...o }));
+  orders: Order[] =
+    readStoredArray<Order>(ORDERS_STORAGE_KEY) ||
+    DEMO_ORDERS.map((o) => ({ ...o }));
   reviews: (ProductReview & { user_id: string })[] = DEMO_REVIEWS.map((r) => ({ ...r }));
   buyerProfile: Profile = readInitialBuyerProfile();
   demoRole: 'guest' | 'buyer' | 'admin' = readInitialDemoRole();
@@ -123,6 +151,24 @@ class DemoState {
 }
 
 const demo = new DemoState();
+
+function syncDemoStateFromStorage(): void {
+  const storedCats = readStoredArray<Category>(CATEGORIES_STORAGE_KEY);
+  if (storedCats) demo.categories = storedCats;
+  const storedProds = readStoredArray<Product>(PRODUCTS_STORAGE_KEY);
+  if (storedProds) demo.products = storedProds;
+  const storedOrders = readStoredArray<Order>(ORDERS_STORAGE_KEY);
+  if (storedOrders) demo.orders = storedOrders;
+  const storedSettings = readStoredDemoSettings();
+  const storedBrand = readStoredBrandOverride();
+  if (Object.keys(storedSettings).length > 0 || Object.keys(storedBrand).length > 0) {
+    demo.store = {
+      ...demo.store,
+      ...storedBrand,
+      ...storedSettings,
+    };
+  }
+}
 
 export function getDemoRole(): 'guest' | 'buyer' | 'admin' {
   return demo.demoRole;
@@ -269,6 +315,7 @@ export const apiClient = {
   async getPublicStoreConfig(): Promise<PublicStoreConfig> {
     const brandOverride = readStoredBrandOverride();
     if (IS_DEMO_MODE) {
+      syncDemoStateFromStorage();
       return {
         store_name: demo.store.store_name,
         logo_text: demo.store.logo_text,
@@ -286,6 +333,9 @@ export const apiClient = {
         round_up_km: demo.store.round_up_km,
         provisional_shipping_fee_idr: demo.store.provisional_shipping_fee_idr,
         routing_configured: demo.demoRoutingSimulated,
+        operating_days: demo.store.operating_days ?? DEMO_STORE_SETTINGS.operating_days,
+        operating_open_time: demo.store.operating_open_time ?? DEMO_STORE_SETTINGS.operating_open_time,
+        operating_close_time: demo.store.operating_close_time ?? DEMO_STORE_SETTINGS.operating_close_time,
       };
     }
     const cfg = await request<PublicStoreConfig>('/api/store/config');
@@ -293,11 +343,15 @@ export const apiClient = {
       ...cfg,
       logo_url: cfg.logo_url || brandOverride.logo_url || defaultStoreConfig.logoUrl || '',
       logo_text: brandOverride.logo_text || cfg.logo_text,
+      operating_days: cfg.operating_days ?? DEMO_STORE_SETTINGS.operating_days,
+      operating_open_time: cfg.operating_open_time ?? DEMO_STORE_SETTINGS.operating_open_time,
+      operating_close_time: cfg.operating_close_time ?? DEMO_STORE_SETTINGS.operating_close_time,
     };
   },
 
   async listCategories(): Promise<Category[]> {
     if (IS_DEMO_MODE) {
+      syncDemoStateFromStorage();
       return demo.categories.filter((c) => c.is_active);
     }
     const res = await request<{ items: Category[] }>('/api/categories');
@@ -306,6 +360,7 @@ export const apiClient = {
 
   async listProducts(categorySlug = '', search = ''): Promise<Product[]> {
     if (IS_DEMO_MODE) {
+      syncDemoStateFromStorage();
       return demo.products
         .filter((p) => {
           if (!p.is_active || p.stock <= 0) return false;
@@ -733,6 +788,7 @@ export const apiClient = {
           product_name_snapshot: p.name,
           unit_snapshot: p.unit,
           price_idr_snapshot: p.price_idr,
+          cost_price_idr_snapshot: p.cost_price_idr ?? 0,
           quantity: it.quantity,
           subtotal_idr: p.price_idr * it.quantity,
         };
@@ -781,6 +837,8 @@ export const apiClient = {
         ],
       };
       demo.orders.unshift(newOrder);
+      saveStoredArray(PRODUCTS_STORAGE_KEY, demo.products);
+      saveStoredArray(ORDERS_STORAGE_KEY, demo.orders);
       return newOrder;
     }
 
@@ -794,6 +852,7 @@ export const apiClient = {
   async listMyOrders(token?: string | null): Promise<Order[]> {
     if (IS_DEMO_MODE) {
       if (demo.demoRole === 'guest') return [];
+      syncDemoStateFromStorage();
       return [...demo.orders];
     }
     const res = await request<{ items: Order[] }>('/api/orders', {}, token);
@@ -802,6 +861,7 @@ export const apiClient = {
 
   async getMyOrder(id: string, token?: string | null): Promise<Order> {
     if (IS_DEMO_MODE) {
+      syncDemoStateFromStorage();
       const o = demo.orders.find((ord) => ord.id === id);
       if (!o) throw new ApiError(404, 'NOT_FOUND', 'Pesanan tidak ditemukan.');
       return o;
@@ -811,6 +871,7 @@ export const apiClient = {
 
   async cancelMyOrder(id: string, reason: string, token?: string | null): Promise<Order> {
     if (IS_DEMO_MODE) {
+      syncDemoStateFromStorage();
       const idx = demo.orders.findIndex((o) => o.id === id);
       if (idx === -1) throw new ApiError(404, 'NOT_FOUND', 'Pesanan tidak ditemukan.');
       const ord = demo.orders[idx];
@@ -846,6 +907,8 @@ export const apiClient = {
         ],
       };
       demo.orders[idx] = updated;
+      saveStoredArray(PRODUCTS_STORAGE_KEY, demo.products);
+      saveStoredArray(ORDERS_STORAGE_KEY, demo.orders);
       return updated;
     }
     return request<Order>(
@@ -861,14 +924,27 @@ export const apiClient = {
       if (demo.demoRole !== 'admin') {
         throw new ApiError(403, 'FORBIDDEN', 'Akses ditolak. Khusus admin toko.');
       }
+      syncDemoStateFromStorage();
+      const productCostMap: Record<string, number> = {};
+      demo.products.forEach((p) => {
+        productCostMap[p.id] = p.cost_price_idr ?? 0;
+      });
+      const completedOrders = demo.orders.filter((o) => o.status === 'selesai');
+      const completedProfitIdr = completedOrders.reduce((acc, ord) => {
+        const orderProfit = (ord.items || []).reduce((itemAcc, it) => {
+          const unitCost =
+            it.cost_price_idr_snapshot ?? productCostMap[it.product_id] ?? 0;
+          return itemAcc + (it.price_idr_snapshot - unitCost) * it.quantity;
+        }, 0);
+        return acc + orderProfit;
+      }, 0);
       return {
         pending_orders_count: demo.orders.filter((o) => o.status === 'menunggu_konfirmasi').length,
         active_orders_count: demo.orders.filter((o) =>
           ['dikonfirmasi', 'disiapkan', 'dalam_pengantaran'].includes(o.status)
         ).length,
-        completed_sales_idr: demo.orders
-          .filter((o) => o.status === 'selesai')
-          .reduce((acc, o) => acc + o.total_cod_idr, 0),
+        completed_sales_idr: completedOrders.reduce((acc, o) => acc + o.total_cod_idr, 0),
+        completed_profit_idr: completedProfitIdr,
         low_stock_count: demo.products.filter((p) => p.is_active && p.stock <= 5).length,
       };
     }
@@ -876,7 +952,10 @@ export const apiClient = {
   },
 
   async adminListProducts(token?: string | null): Promise<Product[]> {
-    if (IS_DEMO_MODE) return [...demo.products];
+    if (IS_DEMO_MODE) {
+      syncDemoStateFromStorage();
+      return [...demo.products];
+    }
     const res = await request<{ items: Product[] }>('/api/admin/products', {}, token);
     return res.items || [];
   },
@@ -886,6 +965,7 @@ export const apiClient = {
     token?: string | null
   ): Promise<Product> {
     if (IS_DEMO_MODE) {
+      syncDemoStateFromStorage();
       const now = new Date().toISOString();
       const cat = demo.categories.find((c) => c.id === p.category_id);
       const created: Product = {
@@ -896,6 +976,7 @@ export const apiClient = {
         updated_at: now,
       };
       demo.products.unshift(created);
+      saveStoredArray(PRODUCTS_STORAGE_KEY, demo.products);
       return created;
     }
     return request<Product>(
@@ -911,6 +992,7 @@ export const apiClient = {
     token?: string | null
   ): Promise<Product> {
     if (IS_DEMO_MODE) {
+      syncDemoStateFromStorage();
       const idx = demo.products.findIndex((x) => x.id === id);
       if (idx === -1) throw new ApiError(404, 'NOT_FOUND', 'Produk tidak ditemukan.');
       const cat = demo.categories.find((c) => c.id === p.category_id);
@@ -921,6 +1003,7 @@ export const apiClient = {
         updated_at: new Date().toISOString(),
       };
       demo.products[idx] = updated;
+      saveStoredArray(PRODUCTS_STORAGE_KEY, demo.products);
       return updated;
     }
     return request<Product>(
@@ -932,14 +1015,19 @@ export const apiClient = {
 
   async adminDeleteProduct(id: string, token?: string | null): Promise<void> {
     if (IS_DEMO_MODE) {
+      syncDemoStateFromStorage();
       demo.products = demo.products.filter((p) => p.id !== id);
+      saveStoredArray(PRODUCTS_STORAGE_KEY, demo.products);
       return;
     }
     await request(`/api/admin/products/${id}`, { method: 'DELETE' }, token);
   },
 
   async adminListCategories(token?: string | null): Promise<Category[]> {
-    if (IS_DEMO_MODE) return [...demo.categories];
+    if (IS_DEMO_MODE) {
+      syncDemoStateFromStorage();
+      return [...demo.categories];
+    }
     const res = await request<{ items: Category[] }>('/api/admin/categories', {}, token);
     return res.items || [];
   },
@@ -949,8 +1037,10 @@ export const apiClient = {
     token?: string | null
   ): Promise<Category> {
     if (IS_DEMO_MODE) {
+      syncDemoStateFromStorage();
       const created: Category = { ...c, id: `cat-${Date.now()}` };
       demo.categories.push(created);
+      saveStoredArray(CATEGORIES_STORAGE_KEY, demo.categories);
       return created;
     }
     return request<Category>(
@@ -966,10 +1056,12 @@ export const apiClient = {
     token?: string | null
   ): Promise<Category> {
     if (IS_DEMO_MODE) {
+      syncDemoStateFromStorage();
       const idx = demo.categories.findIndex((x) => x.id === id);
       if (idx === -1) throw new ApiError(404, 'NOT_FOUND', 'Kategori tidak ditemukan.');
       const updated: Category = { ...c, id };
       demo.categories[idx] = updated;
+      saveStoredArray(CATEGORIES_STORAGE_KEY, demo.categories);
       return updated;
     }
     return request<Category>(
@@ -981,14 +1073,19 @@ export const apiClient = {
 
   async adminDeleteCategory(id: string, token?: string | null): Promise<void> {
     if (IS_DEMO_MODE) {
+      syncDemoStateFromStorage();
       demo.categories = demo.categories.filter((c) => c.id !== id);
+      saveStoredArray(CATEGORIES_STORAGE_KEY, demo.categories);
       return;
     }
     await request(`/api/admin/categories/${id}`, { method: 'DELETE' }, token);
   },
 
   async adminListOrders(token?: string | null): Promise<Order[]> {
-    if (IS_DEMO_MODE) return [...demo.orders];
+    if (IS_DEMO_MODE) {
+      syncDemoStateFromStorage();
+      return [...demo.orders];
+    }
     const res = await request<{ items: Order[] }>('/api/admin/orders', {}, token);
     return res.items || [];
   },
@@ -1025,6 +1122,7 @@ export const apiClient = {
         ],
       };
       demo.orders[idx] = updated;
+      saveStoredArray(ORDERS_STORAGE_KEY, demo.orders);
       return updated;
     }
     return request<Order>(
@@ -1044,6 +1142,7 @@ export const apiClient = {
     token?: string | null
   ): Promise<Order> {
     if (IS_DEMO_MODE) {
+      syncDemoStateFromStorage();
       const idx = demo.orders.findIndex((o) => o.id === id);
       if (idx === -1) throw new ApiError(404, 'NOT_FOUND', 'Pesanan tidak ditemukan.');
       const ord = demo.orders[idx];
@@ -1083,6 +1182,8 @@ export const apiClient = {
         ],
       };
       demo.orders[idx] = updated;
+      saveStoredArray(PRODUCTS_STORAGE_KEY, demo.products);
+      saveStoredArray(ORDERS_STORAGE_KEY, demo.orders);
       return updated;
     }
     return request<Order>(

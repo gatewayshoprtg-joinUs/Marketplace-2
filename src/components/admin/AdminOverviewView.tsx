@@ -53,6 +53,11 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
   const [busyProductId, setBusyProductId] = useState<string | null>(null);
 
   const metrics = useMemo(() => {
+    const productCostMap: Record<string, number> = {};
+    products.forEach((p) => {
+      productCostMap[p.id] = p.cost_price_idr ?? 0;
+    });
+
     const completedOrders = orders.filter((o) => o.status === 'selesai');
     const totalSales =
       summary?.completed_sales_idr ??
@@ -61,6 +66,23 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
       (acc, o) => acc + o.subtotal_idr,
       0
     );
+    const completedProductCost = completedOrders.reduce((acc, ord) => {
+      const ordCost = (ord.items || []).reduce((itemAcc, it) => {
+        const unitCost =
+          it.cost_price_idr_snapshot ?? productCostMap[it.product_id] ?? 0;
+        return itemAcc + unitCost * it.quantity;
+      }, 0);
+      return acc + ordCost;
+    }, 0);
+    const computedProfit = completedProductRev - completedProductCost;
+    const completedProfit =
+      summary?.completed_profit_idr !== undefined
+        ? summary.completed_profit_idr
+        : computedProfit;
+    const profitMarginPct =
+      completedProductRev > 0
+        ? Math.round((completedProfit / completedProductRev) * 1000) / 10
+        : 0;
     const completedShippingRev = completedOrders.reduce(
       (acc, o) => acc + o.shipping_fee_idr,
       0
@@ -116,6 +138,9 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
       totalSales,
       completedCount: completedOrders.length,
       completedProductRev,
+      completedProductCost,
+      completedProfit,
+      profitMarginPct,
       completedShippingRev,
       avgTicket,
       pendingOrders,
@@ -157,7 +182,7 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
         <div className="rounded-xl bg-white border border-slate-200 p-4 flex flex-col justify-between gap-3">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-slate-500">
-              Omset COD Selesai
+              Omset &amp; Profit COD Selesai
             </span>
             <TrendingUp className="w-4 h-4 text-emerald-600 shrink-0" />
           </div>
@@ -165,7 +190,11 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
             <p className="font-display text-2xl font-bold text-slate-900 tabular-nums tracking-tight">
               {formatRupiah(metrics.totalSales)}
             </p>
-            <p className="text-xs text-slate-500 mt-1 tabular-nums">
+            <p className="text-xs font-semibold text-emerald-700 mt-1 font-mono tabular-nums">
+              Profit: {metrics.completedProfit >= 0 ? '+' : ''}
+              {formatRupiah(metrics.completedProfit)} ({metrics.profitMarginPct}%)
+            </p>
+            <p className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
               {metrics.completedCount} transaksi · Rata-rata{' '}
               {formatRupiah(metrics.avgTicket)}
             </p>
@@ -315,30 +344,44 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
             </div>
           ) : (
             <div className="space-y-5 flex-1 flex flex-col justify-center">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="rounded-lg bg-slate-50 border border-slate-200/80 p-4 space-y-1">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div className="rounded-lg bg-slate-50 border border-slate-200/80 p-3.5 space-y-1">
                   <p className="text-xs font-medium text-slate-500">
                     Nilai Barang Terjual (Selesai)
                   </p>
-                  <p className="font-display text-xl font-bold text-slate-900 font-mono tabular-nums">
+                  <p className="font-display text-lg font-bold text-slate-900 font-mono tabular-nums">
                     {formatRupiah(metrics.completedProductRev)}
                   </p>
                   <p className="text-xs text-slate-500 tabular-nums">
-                    {metrics.totalSales > 0
-                      ? `${Math.round(
-                          (metrics.completedProductRev / metrics.totalSales) * 100
-                        )}% dari total COD`
-                      : 'Belum ada transaksi selesai'}
+                    Modal (HPP): {formatRupiah(metrics.completedProductCost)}
                   </p>
                 </div>
-                <div className="rounded-lg bg-slate-50 border border-slate-200/80 p-4 space-y-1">
+                <div className="rounded-lg bg-emerald-50/70 border border-emerald-200/80 p-3.5 space-y-1">
+                  <p className="text-xs font-medium text-emerald-800">
+                    Profit Bersih Produk (Laba)
+                  </p>
+                  <p
+                    className={`font-display text-lg font-bold font-mono tabular-nums ${
+                      metrics.completedProfit >= 0
+                        ? 'text-emerald-700'
+                        : 'text-rose-700'
+                    }`}
+                  >
+                    {metrics.completedProfit >= 0 ? '+' : ''}
+                    {formatRupiah(metrics.completedProfit)}
+                  </p>
+                  <p className="text-xs text-emerald-700 tabular-nums">
+                    Margin laba {metrics.profitMarginPct}% dari penjualan produk
+                  </p>
+                </div>
+              </div>
+
+              <div className="rounded-lg bg-slate-50 border border-slate-200/80 p-3.5 flex items-center justify-between gap-3">
+                <div>
                   <p className="text-xs font-medium text-slate-500">
                     Pendapatan Ongkir Kurir (Selesai)
                   </p>
-                  <p className="font-display text-xl font-bold text-slate-900 font-mono tabular-nums">
-                    {formatRupiah(metrics.completedShippingRev)}
-                  </p>
-                  <p className="text-xs text-slate-500 tabular-nums">
+                  <p className="text-[11px] text-slate-500 tabular-nums">
                     {metrics.totalSales > 0
                       ? `${Math.round(
                           (metrics.completedShippingRev / metrics.totalSales) * 100
@@ -346,6 +389,9 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
                       : 'Belum ada transaksi selesai'}
                   </p>
                 </div>
+                <p className="font-display text-lg font-bold text-slate-900 font-mono tabular-nums">
+                  {formatRupiah(metrics.completedShippingRev)}
+                </p>
               </div>
 
               {/* SVG Komposisi Horizontal */}

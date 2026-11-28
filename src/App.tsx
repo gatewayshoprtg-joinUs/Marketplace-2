@@ -7,6 +7,7 @@ import {
   Address,
   CartItem,
   Category,
+  Order,
   Product,
   Profile,
   PublicStoreConfig,
@@ -14,6 +15,7 @@ import {
 import { apiClient } from './lib/apiClient';
 import { supabase } from './lib/supabase';
 import { AppRoute, Navbar } from './components/Navbar';
+import { getOrderNotificationSignature } from './components/BuyerOrderNotifications';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { StoreLogo } from './components/StoreLogo';
 import { DetectedGpsLocation } from './lib/indonesiaRegions';
@@ -41,6 +43,9 @@ const initialStoreConfig: PublicStoreConfig = {
   round_up_km: true,
   provisional_shipping_fee_idr: 0,
   routing_configured: false,
+  operating_days: ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'],
+  operating_open_time: '07:00',
+  operating_close_time: '20:00',
 };
 
 export default function App() {
@@ -61,6 +66,15 @@ export default function App() {
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [addresses, setAddresses] = useState<Address[]>([]);
+  const [buyerOrders, setBuyerOrders] = useState<Order[]>([]);
+  const [seenOrderSignatures, setSeenOrderSignatures] = useState<Record<string, string>>(() => {
+    try {
+      const raw = window.localStorage.getItem('pasar_lokal_seen_order_notifs_v1');
+      return raw ? (JSON.parse(raw) as Record<string, string>) : {};
+    } catch {
+      return {};
+    }
+  });
   const [authChecked, setAuthChecked] = useState(false);
   const [detectedLocation, setDetectedLocation] =
     useState<DetectedGpsLocation | null>(null);
@@ -97,24 +111,91 @@ export default function App() {
       const me = await apiClient.getMe(token);
       setProfile(me);
       if (me) {
-        const addrs = await apiClient.listAddresses(token);
+        const [addrs, ords] = await Promise.all([
+          apiClient.listAddresses(token),
+          apiClient.listMyOrders(token).catch(() => []),
+        ]);
         setAddresses(addrs);
+        setBuyerOrders(ords);
       } else {
         setAddresses([]);
+        setBuyerOrders([]);
       }
       return me;
     } catch {
       setProfile(null);
       setAddresses([]);
+      setBuyerOrders([]);
       return null;
     } finally {
       setAuthChecked(true);
     }
   }, []);
 
+  const refreshBuyerOrders = useCallback(async () => {
+    if (!profile) {
+      setBuyerOrders([]);
+      return;
+    }
+    try {
+      const ords = await apiClient.listMyOrders(accessToken);
+      setBuyerOrders(ords);
+    } catch {
+      // Abaikan gangguan sementara
+    }
+  }, [profile, accessToken]);
+
+  const persistSeenOrderSignatures = (next: Record<string, string>) => {
+    setSeenOrderSignatures(next);
+    try {
+      window.localStorage.setItem(
+        'pasar_lokal_seen_order_notifs_v1',
+        JSON.stringify(next)
+      );
+    } catch {
+      // Abaikan
+    }
+  };
+
+  const handleMarkOrderNotifRead = (ord: Order) => {
+    persistSeenOrderSignatures({
+      ...seenOrderSignatures,
+      [ord.id]: getOrderNotificationSignature(ord),
+    });
+  };
+
+  const handleMarkAllOrderNotifsRead = () => {
+    const next = { ...seenOrderSignatures };
+    buyerOrders.forEach((ord) => {
+      next[ord.id] = getOrderNotificationSignature(ord);
+    });
+    persistSeenOrderSignatures(next);
+  };
+
   useEffect(() => {
     loadCatalogAndConfig();
-  }, [loadCatalogAndConfig]);
+    if (typeof window !== 'undefined') {
+      const handleStorage = (e: StorageEvent) => {
+        if (
+          e.key === 'pasar_lokal_products_v1' ||
+          e.key === 'pasar_lokal_categories_v1' ||
+          e.key === 'pasar_lokal_store_settings_v1' ||
+          e.key === 'pasar_lokal_store_brand_v1'
+        ) {
+          loadCatalogAndConfig();
+        }
+        if (e.key === 'pasar_lokal_orders_v1') {
+          refreshBuyerOrders();
+        }
+      };
+      window.addEventListener('storage', handleStorage);
+      return () => window.removeEventListener('storage', handleStorage);
+    }
+  }, [loadCatalogAndConfig, refreshBuyerOrders]);
+
+  useEffect(() => {
+    refreshBuyerOrders();
+  }, [route, refreshBuyerOrders]);
 
   useEffect(() => {
     loadAuthAndProfile().then((me) => {
@@ -250,6 +331,14 @@ export default function App() {
           logoUrl={storeConfig.logo_url}
           primaryColor={storeConfig.primary_color}
           cartCount={cartCount}
+          orders={buyerOrders}
+          seenOrderSignatures={seenOrderSignatures}
+          onMarkOrderNotifRead={handleMarkOrderNotifRead}
+          onMarkAllOrderNotifsRead={handleMarkAllOrderNotifsRead}
+          onSelectOrderNotif={(ord) => {
+            setSelectedOrderId(ord.id);
+            handleNavigate('orders');
+          }}
           onNavigate={handleNavigate}
         />
       )}
@@ -266,6 +355,15 @@ export default function App() {
             searchQuery={searchQuery}
             cartQuantities={cartQuantities}
             cartCount={cartCount}
+            orders={buyerOrders}
+            seenOrderSignatures={seenOrderSignatures}
+            onMarkOrderNotifRead={handleMarkOrderNotifRead}
+            onMarkAllOrderNotifsRead={handleMarkAllOrderNotifsRead}
+            onSelectOrderNotif={(ord) => {
+              setSelectedOrderId(ord.id);
+              handleNavigate('orders');
+            }}
+            onOpenOrders={() => handleNavigate('orders')}
             onSearchChange={setSearchQuery}
             onCategoryChange={setSelectedCategory}
             onSelectProduct={(p) => {
@@ -331,6 +429,7 @@ export default function App() {
             onOrderCreated={(ord) => {
               setCart([]);
               setSelectedOrderId(ord.id);
+              setBuyerOrders((prev) => [ord, ...prev.filter((o) => o.id !== ord.id)]);
               loadCatalogAndConfig();
               handleNavigate('orders');
             }}
@@ -345,6 +444,7 @@ export default function App() {
             initialSelectedOrderId={selectedOrderId}
             onRequireLogin={() => handleNavigate('account')}
             onProductsChanged={loadCatalogAndConfig}
+            onOrdersUpdated={setBuyerOrders}
             onReviewProduct={(productId) => {
               const found = products.find((p) => p.id === productId);
               if (found) {
@@ -399,6 +499,9 @@ export default function App() {
               per_km_fee_idr: storeConfig.per_km_fee_idr,
               round_up_km: storeConfig.round_up_km,
               provisional_shipping_fee_idr: storeConfig.provisional_shipping_fee_idr,
+              operating_days: storeConfig.operating_days,
+              operating_open_time: storeConfig.operating_open_time,
+              operating_close_time: storeConfig.operating_close_time,
             }}
             onDataUpdated={loadCatalogAndConfig}
             onPreviewStorefront={() => handleNavigate('home')}

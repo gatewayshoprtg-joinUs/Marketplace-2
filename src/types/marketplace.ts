@@ -28,6 +28,9 @@ export interface PublicStoreConfig {
   round_up_km: boolean;
   provisional_shipping_fee_idr: number;
   routing_configured: boolean;
+  operating_days?: string[];
+  operating_open_time?: string;
+  operating_close_time?: string;
 }
 
 export interface StoreSettingsAdmin {
@@ -45,6 +48,9 @@ export interface StoreSettingsAdmin {
   per_km_fee_idr: number;
   round_up_km: boolean;
   provisional_shipping_fee_idr: number;
+  operating_days?: string[];
+  operating_open_time?: string;
+  operating_close_time?: string;
   updated_at?: string;
 }
 
@@ -65,9 +71,11 @@ export interface Product {
   slug: string;
   description: string;
   price_idr: number;
+  cost_price_idr?: number;
   stock: number;
   unit: string;
   image_url: string;
+  estimated_delivery_text?: string;
   is_featured: boolean;
   is_active: boolean;
   avg_rating?: number;
@@ -130,6 +138,7 @@ export interface OrderItem {
   product_name_snapshot: string;
   unit_snapshot: string;
   price_idr_snapshot: number;
+  cost_price_idr_snapshot?: number;
   quantity: number;
   subtotal_idr: number;
 }
@@ -180,6 +189,7 @@ export interface AdminDashboardSummary {
   pending_orders_count: number;
   active_orders_count: number;
   completed_sales_idr: number;
+  completed_profit_idr?: number;
   low_stock_count: number;
 }
 

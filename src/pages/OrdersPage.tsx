@@ -24,6 +24,7 @@ interface OrdersPageProps {
   initialSelectedOrderId?: string | null;
   onRequireLogin: () => void;
   onProductsChanged?: () => void;
+  onOrdersUpdated?: (orders: Order[]) => void;
   onReviewProduct?: (productId: string) => void;
 }
 
@@ -34,6 +35,7 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
   initialSelectedOrderId,
   onRequireLogin,
   onProductsChanged,
+  onOrdersUpdated,
   onReviewProduct,
 }) => {
   const [orders, setOrders] = useState<Order[]>([]);
@@ -52,6 +54,7 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
     try {
       const list = await apiClient.listMyOrders(accessToken);
       setOrders(list);
+      onOrdersUpdated?.(list);
       if (initialSelectedOrderId) {
         const detail = await apiClient
           .getMyOrder(initialSelectedOrderId, accessToken)
@@ -105,7 +108,11 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
         accessToken
       );
       setSelectedOrder(updated);
-      setOrders((prev) => prev.map((o) => (o.id === updated.id ? updated : o)));
+      setOrders((prev) => {
+        const next = prev.map((o) => (o.id === updated.id ? updated : o));
+        onOrdersUpdated?.(next);
+        return next;
+      });
       setCancelTargetId(null);
       setCancelReason('');
       setActionMsg('Pesanan berhasil dibatalkan dan stok dikembalikan.');
