@@ -343,7 +343,7 @@ export default function App() {
         />
       )}
 
-      <main className="flex-1">
+      <main className="flex-1 md:pt-16">
         {route === 'home' && (
           <HomePage
             storeConfig={storeConfig}
@@ -445,6 +445,7 @@ export default function App() {
             onRequireLogin={() => handleNavigate('account')}
             onProductsChanged={loadCatalogAndConfig}
             onOrdersUpdated={setBuyerOrders}
+            getProductImage={(productId) => products.find((p) => p.id === productId)?.image_url}
             onReviewProduct={(productId) => {
               const found = products.find((p) => p.id === productId);
               if (found) {

@@ -224,7 +224,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   return (
     <>
       {/* Desktop Top Bar — Marketplace-New translucent white 3-zone contract */}
-      <header className="hidden md:block sticky top-0 z-40 h-16 bg-white/95 backdrop-blur-md border-b border-zinc-200/90 no-print">
+      <header className="hidden md:block fixed top-0 left-0 right-0 z-50 h-16 bg-white/95 backdrop-blur-md border-b border-zinc-200/90 no-print">
         <div className="mx-auto flex h-full max-w-7xl items-center justify-between gap-6 px-6">
           {/* Zone 1: Brand logo & wordmark */}
           <button

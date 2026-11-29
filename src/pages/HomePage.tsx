@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ChevronRight,
   Clock,
@@ -98,6 +98,24 @@ export const HomePage: React.FC<HomePageProps> = ({
 
   const accent = storeConfig.primary_color || '#0F4C46';
 
+  // Sticky bar hanya muncul setelah kotak pencarian besar di hero ter-scroll keluar layar
+  const heroSearchRef = useRef<HTMLDivElement>(null);
+  const [showStickyBar, setShowStickyBar] = useState(false);
+
+  useEffect(() => {
+    const el = heroSearchRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        // true hanya jika kotak pencarian sudah lewat di sisi ATAS layar
+        setShowStickyBar(!entry.isIntersecting && entry.boundingClientRect.top < 0);
+      },
+      { threshold: 0 }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
   const sortedProducts = [...products].sort((a, b) => {
     if (sortBy === 'price_asc') return a.price_idr - b.price_idr;
     if (sortBy === 'price_desc') return b.price_idr - a.price_idr;
@@ -120,6 +138,67 @@ export const HomePage: React.FC<HomePageProps> = ({
 
   return (
     <div className="pb-28 md:pb-14">
+      {/* Mobile Sticky Header on Scroll (Boundary at Search Box) */}
+      <div
+        aria-hidden={!showStickyBar}
+        className={`fixed inset-x-0 top-0 z-40 bg-white/95 backdrop-blur-md border-b border-zinc-200 px-4 pb-2.5 pt-[max(0.625rem,env(safe-area-inset-top))] shadow-sm md:hidden flex items-center justify-between gap-2.5 no-print transition-transform duration-200 ${
+          showStickyBar ? 'translate-y-0' : '-translate-y-full pointer-events-none'
+        }`}
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          {storeConfig.logo_url && storeConfig.logo_url.trim() ? (
+            <img
+              src={storeConfig.logo_url.trim()}
+              alt={storeConfig.logo_text}
+              className="w-7 h-7 rounded-lg object-contain border border-zinc-200 bg-white p-0.5 shrink-0"
+            />
+          ) : null}
+          <span className="font-display text-sm font-bold text-zinc-950 truncate">
+            {storeConfig.store_name}
+          </span>
+        </div>
+
+        <div className="flex-1 min-w-0">
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => onSearchChange(e.target.value)}
+              placeholder="Cari..."
+              className="w-full bg-stone-100 rounded-lg pl-8 pr-2.5 py-1 text-xs text-zinc-900 placeholder:text-zinc-400 focus:outline-none focus:ring-1 focus:ring-teal-800"
+            />
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          <BuyerOrderNotifications
+            orders={orders}
+            seenSignatures={seenOrderSignatures}
+            accentColor={accent}
+            variant="light"
+            onMarkRead={onMarkOrderNotifRead}
+            onMarkAllRead={onMarkAllOrderNotifsRead}
+            onSelectOrder={onSelectOrderNotif}
+            onViewAllOrders={onOpenOrders}
+          />
+          <button
+            type="button"
+            onClick={onOpenCart}
+            aria-label="Buka Keranjang"
+            style={{ backgroundColor: accent }}
+            className="relative flex h-8 w-8 items-center justify-center rounded-lg text-white shrink-0"
+          >
+            <ShoppingCart className="w-4 h-4 text-white" />
+            {cartCount > 0 && (
+              <span className="absolute -top-1 -right-1 min-w-[15px] h-[15px] rounded-full bg-rose-700 px-0.5 text-[9px] font-mono font-semibold text-white ring-2 ring-white flex items-center justify-center tabular-nums">
+                {cartCount > 99 ? '99+' : cartCount}
+              </span>
+            )}
+          </button>
+        </div>
+      </div>
+
       {/* Marketplace-New Editorial Deep Teal Hero Band */}
       <section style={{ backgroundColor: accent }} className="text-white">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-[max(0.85rem,env(safe-area-inset-top))] md:pt-5 pb-10 space-y-6">
@@ -232,7 +311,7 @@ export const HomePage: React.FC<HomePageProps> = ({
 
               {/* Large White Search Bar */}
               <div className="space-y-2.5 max-w-2xl">
-                <div className="bg-white rounded-xl p-1.5 flex items-center gap-1.5 shadow-sm">
+                <div ref={heroSearchRef} className="bg-white rounded-xl p-1.5 flex items-center gap-1.5 shadow-sm">
                   <Search className="w-5 h-5 text-zinc-400 ml-2.5 shrink-0" />
                   <input
                     type="search"

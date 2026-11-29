@@ -7,6 +7,7 @@ import {
   Package,
   Plus,
   ShieldCheck,
+  Share2,
   ShoppingCart,
   Star,
   Truck,
@@ -59,6 +60,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   const [qty, setQty] = useState(1);
   const [imgError, setImgError] = useState(false);
   const [addedFeedback, setAddedFeedback] = useState(false);
+  const [shareFeedback, setShareFeedback] = useState(false);
 
   const [reviewsData, setReviewsData] = useState<ProductReviewListResponse | null>(null);
   const [reviewsLoading, setReviewsLoading] = useState(true);
@@ -179,14 +181,47 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   return (
     <div className="mx-auto max-w-6xl px-4 sm:px-6 pt-[max(0.75rem,env(safe-area-inset-top))] md:pt-6 pb-28 md:pb-12 space-y-6">
       <div>
-        <button
-          type="button"
-          onClick={onBack}
-          className="inline-flex items-center gap-1.5 min-h-[40px] px-3 py-1.5 text-xs font-semibold text-zinc-700 bg-white border border-zinc-200 hover:border-zinc-300 rounded-lg transition-colors"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          <span>Kembali ke Katalog</span>
-        </button>
+        <div className="flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={onBack}
+            className="inline-flex items-center gap-1.5 min-h-[40px] px-3 py-1.5 text-xs font-semibold text-zinc-700 bg-white border border-zinc-200 hover:border-zinc-300 rounded-lg transition-colors"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>Kembali ke Katalog</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={async () => {
+              const shareUrl = window.location.href;
+              const shareText = `Belanja ${product.name} (${formatRupiah(product.price_idr)}) di ${storeConfig.store_name}. Cek selengkapnya: ${shareUrl}`;
+              if (navigator.share) {
+                try {
+                  await navigator.share({
+                    title: product.name,
+                    text: shareText,
+                    url: shareUrl,
+                  });
+                  return;
+                } catch {
+                  // User cancelled or share failed, fallback to clipboard
+                }
+              }
+              try {
+                await navigator.clipboard.writeText(shareUrl);
+                setShareFeedback(true);
+                setTimeout(() => setShareFeedback(false), 2000);
+              } catch {
+                // Ignore clipboard error
+              }
+            }}
+            className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-1.5 text-xs font-semibold text-teal-900 bg-teal-50 border border-teal-200 hover:bg-teal-100 rounded-lg transition-colors"
+          >
+            <Share2 className="w-4 h-4" />
+            <span>{shareFeedback ? 'Link Tersalin!' : 'Bagikan Produk'}</span>
+          </button>
+        </div>
 
         <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-6 lg:gap-8 items-start">
           {/* Foto Produk */}
