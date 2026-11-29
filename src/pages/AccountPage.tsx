@@ -417,7 +417,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                   storeLat={storeConfig.latitude}
                   storeLng={storeConfig.longitude}
                   confirmed={addrPinConfirmed}
-                  autoDetectGps={!editingAddrId}
+                  autoDetectGps={false}
                   autoConfirmOnGps
                   onChangeCoords={(lat, lng) => {
                     setAddrLat(lat);

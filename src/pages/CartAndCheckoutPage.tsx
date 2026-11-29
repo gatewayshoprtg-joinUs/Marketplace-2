@@ -594,19 +594,8 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
               </div>
 
               {gpsFillMsg && (
-                <div className="rounded-xl border border-zinc-200 bg-stone-50 px-3.5 py-2.5 text-xs text-zinc-700 space-y-2">
+                <div className="rounded-xl border border-zinc-200 bg-stone-50 px-3.5 py-2.5 text-xs text-zinc-700">
                   <p>{gpsFillMsg}</p>
-                  {gpsBlockedByFrame && typeof window !== 'undefined' && (
-                    <a
-                      href={window.location.href}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-xs font-semibold text-zinc-800 hover:bg-stone-100 min-h-[36px]"
-                    >
-                      <ExternalLink className="w-3.5 h-3.5" />
-                      <span>Buka di Tab Baru (Aktifkan GPS)</span>
-                    </a>
-                  )}
                 </div>
               )}
 
@@ -702,7 +691,7 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
                 storeLat={storeConfig.latitude}
                 storeLng={storeConfig.longitude}
                 confirmed={pinConfirmed}
-                autoDetectGps
+                autoDetectGps={false}
                 autoConfirmOnGps
                 onChangeCoords={(lat, lng) => {
                   setLatitude(lat);

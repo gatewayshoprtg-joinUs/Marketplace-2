@@ -33,6 +33,23 @@ interface MapPinPickerProps {
   onAutoFillAddress?: (addr: ResolvedIndonesiaAddress) => void;
 }
 
+const gpsErrorMessage = (err: unknown): string => {
+  if (isGeolocationBlockedByPolicy(err)) {
+    return describeGeolocationError(err);
+  }
+  const code = (err as GeolocationPositionError | undefined)?.code;
+  if (code === 1) {
+    return 'Izin lokasi ditolak. Buka pengaturan browser > Izin situs > Lokasi, izinkan, lalu ketuk "Gunakan GPS Saya" lagi.';
+  }
+  if (code === 2) {
+    return 'GPS ponsel belum aktif. Nyalakan Lokasi/GPS di pengaturan HP, lalu ketuk "Gunakan GPS Saya" lagi.';
+  }
+  if (code === 3) {
+    return 'Pencarian GPS terlalu lama. Pindah ke area terbuka lalu coba lagi.';
+  }
+  return describeGeolocationError(err);
+};
+
 const pinIcon = L.divIcon({
   className: 'pasar-lokal-pin',
   html: `<div style="width:28px;height:28px;border-radius:9999px;background:#0F4C46;border:3px solid #ffffff;box-shadow:0 3px 10px rgba(0,0,0,0.35);"></div>`,
@@ -165,12 +182,16 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
 
   const requestGpsLocation = useCallback(
     (isAuto = false) => {
+      if (typeof window !== 'undefined' && window.isSecureContext === false) {
+        setGpsError(
+          'GPS hanya bisa dipakai lewat koneksi https. Buka halaman ini dengan alamat https.'
+        );
+        return;
+      }
       if (typeof navigator === 'undefined' || !navigator.geolocation) {
-        if (!isAuto) {
-          setGpsError(
-            'Browser atau perangkat ini tidak mendukung deteksi lokasi GPS.'
-          );
-        }
+        setGpsError(
+          'Browser atau perangkat ini tidak mendukung deteksi lokasi GPS.'
+        );
         return;
       }
 
@@ -208,10 +229,8 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
           setLocating(false);
           setManualLocating(false);
           setFillingAddress(false);
-          if (!isAuto) {
-            setGpsBlockedByFrame(isGeolocationBlockedByPolicy(err));
-            setGpsError(describeGeolocationError(err));
-          }
+          setGpsBlockedByFrame(isGeolocationBlockedByPolicy(err));
+          setGpsError(gpsErrorMessage(err));
         });
     },
     [upsertUserMarker, fillAddressFromCoords, autoConfirmOnGps]
@@ -232,6 +251,9 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
       if (results.length === 0) {
         setSearchMessage('Lokasi tidak ditemukan. Coba tambah nama kecamatan atau kabupaten.');
       }
+    } catch {
+      setSearchResults([]);
+      setSearchMessage('Pencarian gagal. Cek koneksi internet lalu coba lagi.');
     } finally {
       setSearchingMap(false);
     }
@@ -451,23 +473,18 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
       </div>
 
       {gpsError && (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-900 space-y-2">
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-900">
           <div className="flex items-start gap-2">
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
             <p className="leading-relaxed break-words">{gpsError}</p>
           </div>
-          {gpsBlockedByFrame && typeof window !== 'undefined' && (
-            <a
-              href={window.location.href}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-bold text-amber-900 hover:bg-amber-100/60 min-h-[36px]"
-            >
-              <ExternalLink className="w-3.5 h-3.5" />
-              <span>Buka di Tab Baru (Aktifkan GPS)</span>
-            </a>
-          )}
         </div>
+      )}
+
+      {gpsBlockedByFrame && (
+        <p className="text-[11px] text-zinc-500 px-1 leading-relaxed">
+          Lokasi diblokir oleh halaman ini. Buka halaman langsung di browser, bukan di dalam aplikasi atau frame lain.
+        </p>
       )}
 
       {gpsNotice && !gpsError && (

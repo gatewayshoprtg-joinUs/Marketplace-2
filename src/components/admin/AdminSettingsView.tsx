@@ -702,22 +702,6 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
           </button>
         </div>
 
-        {quickGpsBlockedByFrame && typeof window !== 'undefined' && (
-          <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900 flex flex-wrap items-center justify-between gap-2">
-            <span>
-              Akses GPS diblokir oleh frame preview. Buka langsung di tab baru untuk memakai GPS HP, atau cari nama jalan/desa di peta bawah ini.
-            </span>
-            <a
-              href={window.location.href}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-bold text-amber-900 hover:bg-amber-100/60 min-h-[36px] shrink-0"
-            >
-              <ExternalLink className="w-3.5 h-3.5" />
-              <span>Buka di Tab Baru</span>
-            </a>
-          </div>
-        )}
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div>
