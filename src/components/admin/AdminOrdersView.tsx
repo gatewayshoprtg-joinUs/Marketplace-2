@@ -125,25 +125,25 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
   return (
     <div className="space-y-5">
       {/* Toolbar Pencarian & Filter Segmented */}
-      <div className="rounded-xl bg-white border border-slate-200 p-4 space-y-3">
+      <div className="rounded-xl bg-white border border-zinc-200 p-4 space-y-3">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div className="relative flex-1 max-w-md">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Cari no. pesanan, nama pembeli, HP, atau kecamatan..."
-              className="w-full h-10 rounded-lg border border-slate-200 bg-slate-50 pl-9 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-slate-400 focus:outline-none"
+              className="w-full h-10 rounded-lg border border-zinc-200 bg-stone-50 pl-9 pr-3 text-xs text-zinc-900 placeholder:text-zinc-400 focus:bg-white focus:border-teal-800 focus:outline-none"
             />
           </div>
-          <p className="text-xs text-slate-500 tabular-nums">
-            Menampilkan <strong className="text-slate-900">{filteredOrders.length}</strong> dari{' '}
+          <p className="text-xs text-zinc-500 tabular-nums">
+            Menampilkan <strong className="text-zinc-900">{filteredOrders.length}</strong> dari{' '}
             {orders.length} pesanan
           </p>
         </div>
 
-        <div className="flex items-center gap-1 overflow-x-auto no-scrollbar p-1 rounded-lg bg-slate-100">
+        <div className="flex items-center gap-1 overflow-x-auto no-scrollbar p-1 rounded-lg bg-stone-200/70">
           {STATUS_FILTERS.map((f) => {
             const active = statusFilter === f.id;
             const count = statusCounts[f.id] || 0;
@@ -154,12 +154,12 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                 onClick={() => setStatusFilter(f.id)}
                 className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 min-h-[34px] ${
                   active
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-white text-zinc-900 shadow-xs'
+                    : 'text-zinc-600 hover:text-zinc-900'
                 }`}
               >
                 <span>{f.label}</span>
-                <span className="font-mono text-[11px] text-slate-500 tabular-nums">
+                <span className="font-mono text-[11px] text-zinc-500 tabular-nums">
                   ({count})
                 </span>
               </button>
@@ -170,12 +170,12 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
 
       {/* Daftar Pesanan */}
       {filteredOrders.length === 0 ? (
-        <div className="rounded-xl bg-white border border-slate-200 p-10 text-center space-y-2">
-          <Truck className="w-8 h-8 text-slate-300 mx-auto" />
-          <p className="text-sm font-bold text-slate-900">
+        <div className="rounded-xl bg-white border border-zinc-200 p-10 text-center space-y-2">
+          <Truck className="w-8 h-8 text-zinc-300 mx-auto" />
+          <p className="text-sm font-bold text-zinc-900">
             Tidak ada pesanan yang cocok
           </p>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-zinc-500">
             Ubah filter status atau kata kunci pencarian untuk melihat pesanan lain.
           </p>
           {(statusFilter !== 'all' || searchQuery) && (
@@ -185,7 +185,7 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                 setStatusFilter('all');
                 setSearchQuery('');
               }}
-              className="mt-2 rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              className="mt-2 rounded-lg border border-zinc-300 bg-white px-4 py-2 text-xs font-semibold text-zinc-700 hover:bg-stone-50"
             >
               Reset Filter
             </button>
@@ -196,11 +196,11 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
           {filteredOrders.map((ord) => {
             const meta = ORDER_STATUS_META[ord.status] || {
               label: ord.status,
-              colorClass: 'text-slate-800 bg-slate-100 border-slate-200',
+              colorClass: 'text-zinc-800 bg-stone-100 border-zinc-200',
             };
             const shipMeta = SHIPPING_STATUS_META[ord.shipping_status] || {
               label: ord.shipping_status,
-              colorClass: 'text-slate-700 bg-slate-100 border-slate-200',
+              colorClass: 'text-zinc-700 bg-stone-100 border-zinc-200',
             };
             const nextCta = NEXT_STAGE_CTA[ord.status];
             const waUrl = buildWhatsAppLink(
@@ -220,13 +220,13 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
             return (
               <article
                 key={ord.id}
-                className="rounded-xl bg-white border border-slate-200 overflow-hidden"
+                className="rounded-xl bg-white border border-zinc-200 overflow-hidden"
               >
                 {/* Header Pesanan */}
-                <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b border-slate-100 bg-slate-50/50">
+                <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b border-zinc-100 bg-stone-50/70">
                   <div className="space-y-1 min-w-0">
                     <div className="flex flex-wrap items-center gap-2.5">
-                      <span className="font-mono text-sm font-bold text-slate-900">
+                      <span className="font-mono text-sm font-bold text-zinc-900">
                         {ord.order_number}
                       </span>
                       <span
@@ -240,9 +240,9 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                         {shipMeta.label}
                       </span>
                     </div>
-                    <p className="text-xs text-slate-500">
+                    <p className="text-xs text-zinc-500">
                       {formatTanggalID(ord.created_at)} · Pembeli:{' '}
-                      <strong className="text-slate-800">{ord.recipient_name}</strong>{' '}
+                      <strong className="text-zinc-800">{ord.recipient_name}</strong>{' '}
                       <span className="font-mono">({ord.recipient_phone})</span>
                     </p>
                   </div>
@@ -260,10 +260,10 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                       </a>
                     )}
                     <div className="text-right">
-                      <p className="text-[11px] text-slate-500">Total Tagihan COD</p>
+                      <p className="text-[11px] text-zinc-500">Total Tagihan COD</p>
                       <p
                         className="font-display text-lg font-bold font-mono tabular-nums"
-                        style={{ color: accentColor }}
+                        style={{ color: accentColor || '#0F4C46' }}
                       >
                         {formatRupiah(ord.total_cod_idr)}
                       </p>
@@ -278,7 +278,7 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                     <div className="lg:col-span-7 space-y-4">
                       <div className="space-y-1.5 text-xs">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="font-semibold text-slate-900">
+                          <span className="font-semibold text-zinc-900">
                             Tujuan Pengantaran Kurir
                           </span>
                           {mapsUrl && (
@@ -286,7 +286,7 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                               href={mapsUrl}
                               target="_blank"
                               rel="noreferrer"
-                              className="inline-flex items-center gap-1 text-xs font-semibold text-sky-700 hover:underline whitespace-nowrap shrink-0"
+                              className="inline-flex items-center gap-1 text-xs font-semibold text-teal-800 hover:underline whitespace-nowrap shrink-0"
                             >
                               <MapPin className="w-3.5 h-3.5" />
                               <span>Buka Google Maps</span>
@@ -294,13 +294,13 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                             </a>
                           )}
                         </div>
-                        <p className="text-slate-700 leading-relaxed">
+                        <p className="text-zinc-700 leading-relaxed">
                           {ord.street_address}
                           {ord.house_number ? ` No. ${ord.house_number}` : ''}, Kel/Desa{' '}
                           {ord.village}, Kec. {ord.district}, {ord.regency},{' '}
                           {ord.province}
                         </p>
-                        <div className="flex flex-wrap gap-x-4 gap-y-1 text-slate-500">
+                        <div className="flex flex-wrap gap-x-4 gap-y-1 text-zinc-500">
                           {ord.landmark && <span>Patokan: {ord.landmark}</span>}
                           <span className="font-mono">
                             {hasValidCoords
@@ -309,36 +309,36 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                           </span>
                         </div>
                         {ord.courier_note && (
-                          <p className="text-slate-600 bg-slate-50 border border-slate-200/80 rounded-lg px-3 py-2">
+                          <p className="text-zinc-600 bg-stone-50 border border-zinc-200/80 rounded-lg px-3 py-2">
                             Catatan Pembeli: &ldquo;{ord.courier_note}&rdquo;
                           </p>
                         )}
                       </div>
 
                       {/* Tabel Item */}
-                      <div className="rounded-lg border border-slate-200 overflow-hidden">
+                      <div className="rounded-lg border border-zinc-200 overflow-hidden">
                         <table className="w-full text-left border-collapse text-xs">
                           <thead>
-                            <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-500">
+                            <tr className="bg-stone-50 border-b border-zinc-200 text-[11px] font-semibold text-zinc-500">
                               <th className="py-2 px-3">Produk</th>
                               <th className="py-2 px-3 text-right">Qty</th>
                               <th className="py-2 px-3 text-right">Harga</th>
                               <th className="py-2 px-3 text-right">Subtotal</th>
                             </tr>
                           </thead>
-                          <tbody className="divide-y divide-slate-100">
+                          <tbody className="divide-y divide-zinc-100">
                             {(ord.items || []).map((it) => (
                               <tr key={it.id}>
-                                <td className="py-2.5 px-3 font-medium text-slate-900">
+                                <td className="py-2.5 px-3 font-medium text-zinc-900">
                                   {it.product_name_snapshot}
                                 </td>
-                                <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-600 whitespace-nowrap">
+                                <td className="py-2.5 px-3 text-right font-mono tabular-nums text-zinc-600 whitespace-nowrap">
                                   {it.quantity} {it.unit_snapshot}
                                 </td>
-                                <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-600 whitespace-nowrap">
+                                <td className="py-2.5 px-3 text-right font-mono tabular-nums text-zinc-600 whitespace-nowrap">
                                   {formatRupiah(it.price_idr_snapshot)}
                                 </td>
-                                <td className="py-2.5 px-3 text-right font-mono font-semibold text-slate-900 tabular-nums whitespace-nowrap">
+                                <td className="py-2.5 px-3 text-right font-mono font-semibold text-zinc-900 tabular-nums whitespace-nowrap">
                                   {formatRupiah(it.subtotal_idr)}
                                 </td>
                               </tr>
@@ -349,33 +349,33 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                     </div>
 
                     {/* Kolom Kanan: Rincian COD & Penetapan Ongkir */}
-                    <div className="lg:col-span-5 rounded-lg bg-slate-50 border border-slate-200/80 p-4 flex flex-col justify-between gap-4 text-xs">
+                    <div className="lg:col-span-5 rounded-lg bg-stone-50 border border-zinc-200/80 p-4 flex flex-col justify-between gap-4 text-xs">
                       <div className="space-y-2">
-                        <p className="font-semibold text-slate-900">
+                        <p className="font-semibold text-zinc-900">
                           Rincian Jarak &amp; Penagihan COD
                         </p>
                         <div className="space-y-1.5 pt-1">
-                          <div className="flex items-center justify-between text-slate-600">
+                          <div className="flex items-center justify-between text-zinc-600">
                             <span>Jarak Rute Jalan</span>
-                            <span className="font-mono font-semibold text-slate-900 tabular-nums">
+                            <span className="font-mono font-semibold text-zinc-900 tabular-nums">
                               {ord.route_distance_km !== null
                                 ? `${ord.route_distance_km} km`
                                 : 'Menunggu hitung'}
                             </span>
                           </div>
-                          <div className="flex items-center justify-between text-slate-600">
+                          <div className="flex items-center justify-between text-zinc-600">
                             <span>Subtotal Produk</span>
-                            <span className="font-mono font-semibold text-slate-900 tabular-nums">
+                            <span className="font-mono font-semibold text-zinc-900 tabular-nums">
                               {formatRupiah(ord.subtotal_idr)}
                             </span>
                           </div>
-                          <div className="flex items-center justify-between text-slate-600">
+                          <div className="flex items-center justify-between text-zinc-600">
                             <span>Ongkos Kirim</span>
-                            <span className="font-mono font-semibold text-slate-900 tabular-nums">
+                            <span className="font-mono font-semibold text-zinc-900 tabular-nums">
                               {formatRupiah(ord.shipping_fee_idr)}
                             </span>
                           </div>
-                          <div className="flex items-center justify-between pt-2 border-t border-slate-200 font-bold text-slate-900">
+                          <div className="flex items-center justify-between pt-2 border-t border-zinc-200 font-bold text-zinc-900">
                             <span>Total COD Dibayar</span>
                             <span className="font-mono tabular-nums text-sm">
                               {formatRupiah(ord.total_cod_idr)}
@@ -383,15 +383,15 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                           </div>
                         </div>
                         {ord.shipping_note && (
-                          <p className="text-[11px] text-slate-500 leading-relaxed pt-1">
+                          <p className="text-[11px] text-zinc-500 leading-relaxed pt-1">
                             {ord.shipping_note}
                           </p>
                         )}
                       </div>
 
                       {ord.status !== 'selesai' && ord.status !== 'dibatalkan' && (
-                        <div className="space-y-2 pt-3 border-t border-slate-200">
-                          <label className="block text-[11px] font-semibold text-slate-700">
+                        <div className="space-y-2 pt-3 border-t border-zinc-200">
+                          <label className="block text-[11px] font-semibold text-zinc-700">
                             Sesuaikan Ongkir Final (Rp)
                           </label>
                           <div className="flex items-center gap-2">
@@ -403,7 +403,7 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                               onChange={(e) =>
                                 onChangeShippingInput(ord.id, Number(e.target.value))
                               }
-                              className="w-28 h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-mono tabular-nums"
+                              className="w-28 h-9 rounded-lg border border-zinc-300 bg-white px-2.5 text-xs font-mono tabular-nums focus:border-teal-800 focus:outline-none"
                             />
                             <input
                               type="text"
@@ -415,13 +415,13 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                                 }))
                               }
                               placeholder="Catatan ongkir (opsional)"
-                              className="flex-1 min-w-0 h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs"
+                              className="flex-1 min-w-0 h-9 rounded-lg border border-zinc-300 bg-white px-2.5 text-xs focus:border-teal-800 focus:outline-none"
                             />
                             <button
                               type="button"
                               disabled={isBusy}
                               onClick={() => handleShippingSave(ord.id)}
-                              className="rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50 whitespace-nowrap shrink-0 min-h-[36px]"
+                              className="rounded-lg bg-zinc-900 px-3 py-2 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-50 whitespace-nowrap shrink-0 min-h-[36px]"
                             >
                               Simpan
                             </button>
@@ -432,7 +432,7 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                   </div>
 
                   {/* Toolbar Aksi Status & Riwayat */}
-                  <div className="pt-4 border-t border-slate-100 flex flex-col gap-3">
+                  <div className="pt-4 border-t border-zinc-100 flex flex-col gap-3">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <div className="flex flex-wrap items-center gap-2">
                         {nextCta && (
@@ -440,8 +440,8 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                             type="button"
                             disabled={isBusy}
                             onClick={() => handleStatusChange(ord.id, nextCta.next)}
-                            style={{ backgroundColor: accentColor }}
-                            className="inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50 whitespace-nowrap shrink-0 min-h-[38px]"
+                            style={{ backgroundColor: accentColor || '#0F4C46' }}
+                            className="inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold text-white hover:opacity-95 disabled:opacity-50 whitespace-nowrap shrink-0 min-h-[38px]"
                           >
                             <Check className="w-3.5 h-3.5" />
                             <span>{nextCta.label}</span>
@@ -465,7 +465,7 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                                   type="button"
                                   disabled={isBusy}
                                   onClick={() => handleStatusChange(ord.id, st)}
-                                  className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap shrink-0 min-h-[36px]"
+                                  className="rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-stone-50 disabled:opacity-50 whitespace-nowrap shrink-0 min-h-[36px]"
                                 >
                                   {ORDER_STATUS_META[st].label}
                                 </button>
@@ -497,7 +497,7 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                               [ord.id]: !prev[ord.id],
                             }))
                           }
-                          className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 whitespace-nowrap shrink-0"
+                          className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-600 hover:text-zinc-900 whitespace-nowrap shrink-0"
                         >
                           <History className="w-3.5 h-3.5" />
                           <span>Riwayat ({ord.history.length})</span>
@@ -517,7 +517,7 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                           value={cancelReason}
                           onChange={(e) => setCancelReason(e.target.value)}
                           placeholder="Alasan pembatalan (stok kosong / di luar jangkauan)..."
-                          className="flex-1 h-9 rounded-lg border border-rose-200 bg-white px-3 text-xs text-slate-900"
+                          className="flex-1 h-9 rounded-lg border border-rose-200 bg-white px-3 text-xs text-zinc-900 focus:border-rose-500 focus:outline-none"
                         />
                         <div className="flex items-center gap-2 shrink-0">
                           <button
@@ -530,7 +530,7 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                                 cancelReason.trim() || 'Dibatalkan oleh penjual'
                               )
                             }
-                            className="rounded-lg bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-rose-700 min-h-[36px]"
+                            className="rounded-lg bg-rose-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-rose-800 min-h-[36px]"
                           >
                             Konfirmasi Batal
                           </button>
@@ -540,7 +540,7 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                               setCancelingOrderId(null);
                               setCancelReason('');
                             }}
-                            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 min-h-[36px]"
+                            className="rounded-lg border border-zinc-300 bg-white px-3 py-2 text-xs font-medium text-zinc-700 min-h-[36px]"
                           >
                             Tutup
                           </button>
@@ -549,20 +549,20 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                     )}
 
                     {showHistory && ord.history && (
-                      <div className="rounded-lg bg-slate-50 border border-slate-200/80 p-3 space-y-2 text-xs">
+                      <div className="rounded-lg bg-stone-50 border border-zinc-200/80 p-3 space-y-2 text-xs">
                         {ord.history.map((h) => (
                           <div
                             key={h.id}
-                            className="flex flex-wrap items-center justify-between gap-2 text-slate-600"
+                            className="flex flex-wrap items-center justify-between gap-2 text-zinc-600"
                           >
                             <div>
-                              <span className="font-semibold text-slate-900">
+                              <span className="font-semibold text-zinc-900">
                                 {ORDER_STATUS_META[h.new_status as OrderStatus]?.label ||
                                   h.new_status}
                               </span>
                               {h.note && <span className="ml-1.5">· {h.note}</span>}
                             </div>
-                            <span className="font-mono text-[11px] text-slate-400">
+                            <span className="font-mono text-[11px] text-zinc-400">
                               {formatTanggalID(h.created_at)}
                             </span>
                           </div>

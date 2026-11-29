@@ -129,19 +129,19 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
   if (!profile) {
     return (
       <div className="mx-auto max-w-2xl px-4 py-12 pb-28 text-center">
-        <div className="rounded-2xl bg-white border border-slate-200 p-8 space-y-4">
-          <Receipt className="w-10 h-10 text-[#EA580C] mx-auto" />
-          <h1 className="text-xl font-extrabold text-slate-900">
+        <div className="rounded-2xl bg-white border border-zinc-200 p-8 space-y-4">
+          <Receipt className="w-10 h-10 text-teal-800 mx-auto" />
+          <h1 className="font-display text-xl font-bold text-zinc-900">
             Riwayat Pesanan COD
           </h1>
-          <p className="text-sm text-slate-500">
+          <p className="text-sm text-zinc-500">
             Masuk dengan Google untuk melihat daftar pesanan dan status pengiriman Anda.
           </p>
           <button
             type="button"
             onClick={onRequireLogin}
-            style={{ backgroundColor: storeConfig.primary_color }}
-            className="rounded-xl px-6 py-3 text-sm font-bold text-white min-h-[44px]"
+            style={{ backgroundColor: storeConfig.primary_color || '#0F4C46' }}
+            className="rounded-xl px-6 py-3 text-sm font-semibold text-white min-h-[44px]"
           >
             Masuk dengan Google
           </button>
@@ -157,22 +157,22 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
     <div className="mx-auto max-w-6xl px-4 md:px-6 py-6 pb-28 md:pb-12 space-y-5">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-xl font-extrabold text-slate-900">Pesanan Saya</h1>
-          <p className="text-xs text-slate-500">
+          <h1 className="font-display text-xl font-bold text-zinc-900">Pesanan Saya</h1>
+          <p className="text-xs text-zinc-500">
             Pantau status pesanan COD Anda secara langsung.
           </p>
         </div>
         <button
           type="button"
           onClick={loadOrders}
-          className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 min-h-[40px]"
+          className="rounded-lg border border-zinc-300 bg-white px-3.5 py-2 text-xs font-semibold text-zinc-700 hover:bg-stone-50 min-h-[40px]"
         >
           Muat Ulang
         </button>
       </div>
 
       {loading ? (
-        <div className="rounded-2xl bg-white border border-slate-200 p-8 text-center text-sm text-slate-500">
+        <div className="rounded-2xl bg-white border border-zinc-200 p-8 text-center text-sm text-zinc-500">
           Memuat riwayat pesanan...
         </div>
       ) : error ? (
@@ -180,9 +180,9 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
           {error}
         </div>
       ) : orders.length === 0 ? (
-        <div className="rounded-2xl bg-white border border-slate-200 p-8 text-center">
-          <p className="text-base font-bold text-slate-900">Belum ada pesanan</p>
-          <p className="mt-1 text-sm text-slate-500">
+        <div className="rounded-2xl bg-white border border-zinc-200 p-8 text-center">
+          <p className="text-base font-bold text-zinc-900">Belum ada pesanan</p>
+          <p className="mt-1 text-sm text-zinc-500">
             Pesanan COD yang Anda buat akan tampil di halaman ini.
           </p>
         </div>
@@ -200,22 +200,22 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
                   onClick={() => handleSelectOrder(ord.id)}
                   className={`w-full text-left rounded-xl border p-4 transition-colors ${
                     active
-                      ? 'bg-orange-50/60 border-[#EA580C]'
-                      : 'bg-white border-slate-200 hover:bg-slate-50'
+                      ? 'bg-teal-50/70 border-teal-800'
+                      : 'bg-white border-zinc-200 hover:bg-stone-50'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-xs font-bold text-slate-900">
+                    <span className="font-mono text-xs font-bold text-zinc-900">
                       {ord.order_number}
                     </span>
-                    <span className="text-xs font-semibold text-slate-600">
+                    <span className="text-xs font-semibold text-zinc-600">
                       {meta.label}
                     </span>
                   </div>
-                  <p className="mt-1.5 text-sm font-extrabold text-slate-900 tabular-nums">
+                  <p className="mt-1.5 text-sm font-bold text-zinc-900 font-mono tabular-nums">
                     {formatRupiah(ord.total_cod_idr)}
                   </p>
-                  <p className="mt-1 text-[11px] text-slate-500">
+                  <p className="mt-1 text-[11px] text-zinc-500">
                     {formatTanggalID(ord.created_at)}
                   </p>
                 </button>
@@ -225,28 +225,28 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
 
           {/* Detail Pesanan */}
           {selectedOrder && (
-            <div className="lg:col-span-2 rounded-2xl bg-white border border-slate-200 p-4 sm:p-6 space-y-5 min-w-0">
-              <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 border-b border-slate-100 pb-4">
+            <div className="lg:col-span-2 rounded-2xl bg-white border border-zinc-200 p-4 sm:p-6 space-y-5 min-w-0">
+              <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 border-b border-zinc-100 pb-4">
                 <div className="min-w-0">
-                  <p className="text-xs font-medium text-slate-500">
+                  <p className="text-xs font-medium text-zinc-500">
                     Nomor Pesanan
                   </p>
-                  <h2 className="font-mono text-base sm:text-lg font-extrabold text-slate-900 break-all">
+                  <h2 className="font-mono text-base sm:text-lg font-bold text-zinc-900 break-all">
                     {selectedOrder.order_number}
                   </h2>
-                  <p className="text-xs text-slate-500 mt-0.5">
+                  <p className="text-xs text-zinc-500 mt-0.5">
                     Dibuat {formatTanggalID(selectedOrder.created_at)}
                   </p>
                 </div>
                 <div className="text-left sm:text-right">
                   <span
-                    className={`inline-block rounded-lg border px-3 py-1 text-xs font-bold ${
+                    className={`inline-block rounded-lg border px-3 py-1 text-xs font-semibold ${
                       ORDER_STATUS_META[selectedOrder.status].colorClass
                     }`}
                   >
                     {ORDER_STATUS_META[selectedOrder.status].label}
                   </span>
-                  <p className="mt-1 text-xs text-slate-500 leading-snug">
+                  <p className="mt-1 text-xs text-zinc-500 leading-snug">
                     {ORDER_STATUS_META[selectedOrder.status].description}
                   </p>
                 </div>
@@ -265,33 +265,33 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
 
               {/* Rincian Produk */}
               <div className="space-y-2">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-500">
                   Barang Pesanan
                 </h3>
-                <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
+                <div className="divide-y divide-zinc-100 rounded-xl border border-zinc-200">
                   {(selectedOrder.items || []).map((it) => (
                     <div
                       key={it.id}
                       className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-3 text-sm"
                     >
                       <div className="min-w-0">
-                        <p className="font-semibold text-slate-900 break-words">
+                        <p className="font-semibold text-zinc-900 break-words">
                           {it.product_name_snapshot}
                         </p>
-                        <p className="text-xs text-slate-500 tabular-nums">
+                        <p className="text-xs text-zinc-500 font-mono tabular-nums">
                           {it.quantity} {it.unit_snapshot} ×{' '}
                           {formatRupiah(it.price_idr_snapshot)}
                         </p>
                       </div>
                       <div className="flex sm:flex-col items-center sm:items-end justify-between gap-2 shrink-0">
-                        <span className="font-bold text-slate-900 tabular-nums">
+                        <span className="font-bold text-zinc-900 font-mono tabular-nums">
                           {formatRupiah(it.subtotal_idr)}
                         </span>
                         {selectedOrder.status === 'selesai' && onReviewProduct && (
                           <button
                             type="button"
                             onClick={() => onReviewProduct(it.product_id)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-orange-200 bg-orange-50 px-2.5 py-1.5 text-[11px] font-bold text-[#C2410C] hover:bg-orange-100 min-h-[36px]"
+                            className="inline-flex items-center gap-1 rounded-lg border border-teal-800/30 bg-teal-50 px-2.5 py-1.5 text-[11px] font-semibold text-teal-900 hover:bg-teal-800 hover:text-white transition-colors min-h-[36px]"
                           >
                             <Star className="w-3 h-3 fill-amber-400 text-amber-500" />
                             <span>Beri Rating &amp; Ulasan</span>
@@ -304,15 +304,15 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
               </div>
 
               {/* Total & Ongkir */}
-              <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-2 text-sm">
+              <div className="rounded-xl bg-stone-50 border border-zinc-200 p-4 space-y-2 text-sm">
                 <div className="flex justify-between">
-                  <span className="text-slate-600">Subtotal Barang</span>
-                  <span className="font-semibold tabular-nums">
+                  <span className="text-zinc-600">Subtotal Barang</span>
+                  <span className="font-semibold font-mono tabular-nums text-zinc-900">
                     {formatRupiah(selectedOrder.subtotal_idr)}
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-600">
+                  <span className="text-zinc-600">
                     Ongkir{' '}
                     {selectedOrder.route_distance_km !== null
                       ? `(${selectedOrder.route_distance_km} km)`
@@ -320,30 +320,30 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
                       ? '(Sementara — menunggu konfirmasi admin)'
                       : '(Ditetapkan admin)'}
                   </span>
-                  <span className="font-semibold tabular-nums">
+                  <span className="font-semibold font-mono tabular-nums text-zinc-900">
                     {formatRupiah(selectedOrder.shipping_fee_idr)}
                   </span>
                 </div>
-                <div className="flex justify-between border-t border-slate-200 pt-2 text-base font-extrabold text-slate-900">
+                <div className="flex justify-between border-t border-zinc-200 pt-2 text-base font-bold text-zinc-900">
                   <span>Total COD (Bayar Tunai)</span>
-                  <span className="tabular-nums">
+                  <span className="font-mono tabular-nums text-teal-800">
                     {formatRupiah(selectedOrder.total_cod_idr)}
                   </span>
                 </div>
                 {selectedOrder.shipping_note && (
-                  <p className="text-xs text-slate-500 pt-1">
+                  <p className="text-xs text-zinc-500 pt-1">
                     {selectedOrder.shipping_note}
                   </p>
                 )}
               </div>
 
               {/* Alamat Pengiriman */}
-              <div className="rounded-xl border border-slate-200 p-4 text-xs text-slate-700 space-y-1 break-words">
-                <div className="flex items-center gap-1.5 font-bold text-slate-900 text-sm">
-                  <MapPin className="w-4 h-4 text-[#EA580C] shrink-0" />
+              <div className="rounded-xl border border-zinc-200 p-4 text-xs text-zinc-700 space-y-1 break-words">
+                <div className="flex items-center gap-1.5 font-bold text-zinc-900 text-sm">
+                  <MapPin className="w-4 h-4 text-teal-800 shrink-0" />
                   <span>Alamat Pengantaran</span>
                 </div>
-                <p className="font-semibold">
+                <p className="font-semibold text-zinc-900">
                   {selectedOrder.recipient_name} · {selectedOrder.recipient_phone}
                 </p>
                 <p>
@@ -352,13 +352,13 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
                   {selectedOrder.village}, {selectedOrder.district},{' '}
                   {selectedOrder.regency}, {selectedOrder.province}
                 </p>
-                <p className="text-slate-500">Patokan: {selectedOrder.landmark}</p>
+                <p className="text-zinc-500">Patokan: {selectedOrder.landmark}</p>
                 {selectedOrder.courier_note && (
-                  <p className="text-slate-500">
+                  <p className="text-zinc-500">
                     Catatan kurir: {selectedOrder.courier_note}
                   </p>
                 )}
-                <p className="font-mono text-[11px] text-slate-400 break-all">
+                <p className="font-mono text-[11px] text-zinc-400 break-all">
                   Koordinat: {selectedOrder.latitude.toFixed(6)},{' '}
                   {selectedOrder.longitude.toFixed(6)}
                 </p>
@@ -376,13 +376,13 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
                       href={waUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-700 min-h-[44px]"
+                      className="inline-flex items-center gap-2 rounded-lg bg-teal-800 px-4 py-2.5 text-xs font-semibold text-white hover:bg-teal-900 min-h-[42px] transition-colors"
                     >
                       <MessageCircle className="w-4 h-4" />
                       <span>Hubungi Toko via WhatsApp</span>
                     </a>
                   ) : (
-                    <span className="text-xs text-slate-500">
+                    <span className="text-xs text-zinc-500">
                       Nomor WhatsApp toko belum diatur admin.
                     </span>
                   );
@@ -392,15 +392,15 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
                   <button
                     type="button"
                     onClick={() => setCancelTargetId(selectedOrder.id)}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300 bg-rose-50 px-4 py-2.5 text-xs font-bold text-rose-700 hover:bg-rose-100 min-h-[44px]"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-semibold text-rose-700 hover:bg-rose-100 min-h-[42px]"
                   >
                     <XCircle className="w-4 h-4" />
                     <span>Batalkan Pesanan</span>
                   </button>
                 ) : selectedOrder.status !== 'dibatalkan' &&
                   selectedOrder.status !== 'selesai' ? (
-                  <span className="inline-flex items-center gap-1.5 text-xs text-slate-500">
-                    <AlertCircle className="w-4 h-4 text-slate-400" />
+                  <span className="inline-flex items-center gap-1.5 text-xs text-zinc-500">
+                    <AlertCircle className="w-4 h-4 text-zinc-400" />
                     <span>
                       Tidak dapat dibatalkan karena barang sudah berstatus{' '}
                       <strong>{ORDER_STATUS_META[selectedOrder.status].label}</strong>.
@@ -418,20 +418,20 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
                     value={cancelReason}
                     onChange={(e) => setCancelReason(e.target.value)}
                     placeholder="Alasan pembatalan (opsional)"
-                    className="w-full h-10 rounded-lg border border-rose-200 bg-white px-3 text-xs"
+                    className="w-full h-10 rounded-lg border border-rose-200 bg-white px-3 text-xs focus:border-rose-500 focus:outline-none"
                   />
                   <div className="flex gap-2">
                     <button
                       type="button"
                       onClick={() => handleCancelOrder(selectedOrder.id)}
-                      className="rounded-lg bg-rose-600 px-4 py-2 text-xs font-bold text-white min-h-[40px]"
+                      className="rounded-lg bg-rose-700 hover:bg-rose-800 px-4 py-2 text-xs font-semibold text-white min-h-[40px]"
                     >
                       Ya, Batalkan Pesanan
                     </button>
                     <button
                       type="button"
                       onClick={() => setCancelTargetId(null)}
-                      className="rounded-lg bg-white border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700 min-h-[40px]"
+                      className="rounded-lg bg-white border border-zinc-300 px-4 py-2 text-xs font-semibold text-zinc-700 min-h-[40px]"
                     >
                       Batal
                     </button>
@@ -441,27 +441,27 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
 
               {/* Riwayat Perubahan Status */}
               {(selectedOrder.history || []).length > 0 && (
-                <div className="border-t border-slate-100 pt-4 space-y-2">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                <div className="border-t border-zinc-100 pt-4 space-y-2">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-500">
                     Riwayat Status
                   </h3>
                   <div className="space-y-2">
                     {(selectedOrder.history || []).map((h) => (
                       <div
                         key={h.id}
-                        className="flex items-start gap-2.5 text-xs text-slate-600"
+                        className="flex items-start gap-2.5 text-xs text-zinc-600"
                       >
-                        <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
+                        <Clock className="w-3.5 h-3.5 text-zinc-400 shrink-0 mt-0.5" />
                         <div>
-                          <span className="font-semibold text-slate-900">
+                          <span className="font-semibold text-zinc-900">
                             {ORDER_STATUS_META[h.new_status as Order['status']]
                               ?.label || h.new_status}
                           </span>
-                          <span className="text-slate-400">
+                          <span className="text-zinc-400">
                             {' '}
                             · {formatTanggalID(h.created_at)} ({h.actor_role})
                           </span>
-                          {h.note && <p className="text-slate-500">{h.note}</p>}
+                          {h.note && <p className="text-zinc-500">{h.note}</p>}
                         </div>
                       </div>
                     ))}

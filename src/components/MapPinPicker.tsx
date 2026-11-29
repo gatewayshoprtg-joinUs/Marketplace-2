@@ -35,14 +35,14 @@ interface MapPinPickerProps {
 
 const pinIcon = L.divIcon({
   className: 'pasar-lokal-pin',
-  html: `<div style="width:28px;height:28px;border-radius:9999px;background:#EA580C;border:3px solid #ffffff;box-shadow:0 3px 10px rgba(0,0,0,0.35);"></div>`,
+  html: `<div style="width:28px;height:28px;border-radius:9999px;background:#0F4C46;border:3px solid #ffffff;box-shadow:0 3px 10px rgba(0,0,0,0.35);"></div>`,
   iconSize: [28, 28],
   iconAnchor: [14, 14],
 });
 
 const storeIcon = L.divIcon({
   className: 'pasar-lokal-store-pin',
-  html: `<div style="width:22px;height:22px;border-radius:6px;background:#0F172A;border:2px solid #ffffff;box-shadow:0 2px 6px rgba(0,0,0,0.3);"></div>`,
+  html: `<div style="width:22px;height:22px;border-radius:6px;background:#18181B;border:2px solid #ffffff;box-shadow:0 2px 6px rgba(0,0,0,0.3);"></div>`,
   iconSize: [22, 22],
   iconAnchor: [11, 11],
 });
@@ -153,8 +153,8 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
       if (accuracy && accuracy > 0 && accuracy <= 2000) {
         accuracyCircleRef.current = L.circle([lat, lng], {
           radius: accuracy,
-          color: '#EA580C',
-          fillColor: '#EA580C',
+          color: '#0F4C46',
+          fillColor: '#0F4C46',
           fillOpacity: 0.12,
           weight: 1,
         }).addTo(map);
@@ -354,7 +354,7 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-600">
         <p className="leading-relaxed">
           Ketuk ikon GPS, cari nama jalan/desa di bawah, atau ketuk peta langsung untuk memilih titik.
         </p>
@@ -364,7 +364,7 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
       <div className="relative space-y-1.5">
         <div className="flex gap-2">
           <div className="relative flex-1 min-w-0">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={mapQuery}
@@ -383,38 +383,38 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
                 }
               }}
               placeholder="Cari jalan, desa/kelurahan, atau patokan..."
-              className="w-full h-10 rounded-xl border border-slate-300 bg-white pl-8 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#EA580C] focus:outline-none"
+              className="w-full h-10 rounded-lg border border-zinc-300 bg-white pl-8 pr-3 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-teal-800 focus:outline-none"
             />
           </div>
           <button
             type="button"
             onClick={handleMapSearch}
             disabled={searchingMap}
-            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-3.5 text-xs font-semibold text-slate-700 min-h-[40px] shrink-0 disabled:opacity-60"
+            className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-zinc-300 bg-white hover:bg-stone-50 px-3.5 text-xs font-semibold text-zinc-700 min-h-[40px] shrink-0 disabled:opacity-60"
           >
             {searchingMap ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin text-[#EA580C]" />
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-teal-800" />
             ) : (
-              <Search className="w-3.5 h-3.5 text-slate-500" />
+              <Search className="w-3.5 h-3.5 text-zinc-500" />
             )}
             <span>Cari</span>
           </button>
         </div>
 
         {searchMessage && (
-          <p className="text-[11px] text-slate-500 px-1">{searchMessage}</p>
+          <p className="text-[11px] text-zinc-500 px-1">{searchMessage}</p>
         )}
 
         {searchResults.length > 0 && (
-          <ul className="rounded-xl border border-slate-200 bg-white divide-y divide-slate-100 shadow-sm max-h-48 overflow-y-auto">
+          <ul className="rounded-xl border border-zinc-200 bg-white divide-y divide-zinc-100 shadow-sm max-h-48 overflow-y-auto">
             {searchResults.map((res, idx) => (
               <li key={`${res.lat}-${res.lng}-${idx}`}>
                 <button
                   type="button"
                   onClick={() => handleSelectSearchResult(res)}
-                  className="w-full text-left px-3 py-2.5 text-xs text-slate-700 hover:bg-orange-50 hover:text-slate-900 flex items-start gap-2 min-h-[40px]"
+                  className="w-full text-left px-3 py-2.5 text-xs text-zinc-700 hover:bg-teal-50 hover:text-zinc-900 flex items-start gap-2 min-h-[40px]"
                 >
-                  <MapPin className="w-3.5 h-3.5 text-[#EA580C] shrink-0 mt-0.5" />
+                  <MapPin className="w-3.5 h-3.5 text-teal-800 shrink-0 mt-0.5" />
                   <span className="leading-snug break-words">{res.label}</span>
                 </button>
               </li>
@@ -423,7 +423,7 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
         )}
       </div>
 
-      <div className="relative h-60 sm:h-64 w-full rounded-xl border border-slate-200 overflow-hidden z-0">
+      <div className="relative h-60 sm:h-64 w-full rounded-xl border border-zinc-200 overflow-hidden z-0">
         <div ref={containerRef} className="relative z-0 h-full w-full" />
 
         {/* Tombol Ikon Deteksi GPS & Isi Alamat Otomatis */}
@@ -440,7 +440,7 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
           disabled={manualLocating}
           aria-label="Deteksi lokasi GPS dan isi alamat otomatis"
           title="Deteksi lokasi saya otomatis (GPS)"
-          className="absolute top-3 right-3 z-[1100] flex h-11 w-11 items-center justify-center rounded-xl border border-slate-200 bg-white text-[#EA580C] shadow-md hover:bg-orange-50 active:scale-95 transition-all disabled:opacity-75 cursor-pointer"
+          className="absolute top-3 right-3 z-[1100] flex h-11 w-11 items-center justify-center rounded-xl border border-zinc-200 bg-white text-teal-800 shadow-md hover:bg-teal-50 active:scale-95 transition-all disabled:opacity-75 cursor-pointer"
         >
           {manualLocating || locating ? (
             <Loader2 className="w-5 h-5 animate-spin" />
@@ -472,14 +472,14 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
 
       {gpsNotice && !gpsError && (
         <div className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs text-emerald-900">
-          <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-600" />
+          <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-700" />
           <p className="leading-relaxed break-words">{gpsNotice}</p>
         </div>
       )}
 
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 rounded-xl bg-slate-50 border border-slate-200 p-3">
-        <div className="flex items-center gap-2 text-xs text-slate-700 font-mono tabular-nums min-w-0">
-          <MapPin className="w-4 h-4 text-[#EA580C] shrink-0" />
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 rounded-xl bg-stone-50 border border-zinc-200 p-3">
+        <div className="flex items-center gap-2 text-xs text-zinc-700 font-mono tabular-nums min-w-0">
+          <MapPin className="w-4 h-4 text-teal-800 shrink-0" />
           <div className="min-w-0">
             <span className="break-all block">
               {locating
@@ -503,7 +503,7 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
             type="button"
             onClick={() => requestGpsLocation(false)}
             disabled={manualLocating}
-            className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-orange-200 bg-white px-3 py-2 text-xs font-bold text-[#C2410C] hover:bg-orange-50 min-h-[42px] whitespace-nowrap disabled:opacity-70"
+            className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-teal-800/30 bg-white px-3 py-2 text-xs font-semibold text-teal-900 hover:bg-teal-50 min-h-[42px] whitespace-nowrap disabled:opacity-70"
           >
             {manualLocating || locating ? (
               <Loader2 className="w-4 h-4 animate-spin" />
@@ -525,8 +525,8 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
             disabled={latitude === null || longitude === null}
             className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors min-h-[42px] whitespace-nowrap ${
               confirmed
-                ? 'bg-emerald-600 text-white'
-                : 'bg-[#EA580C] text-white hover:bg-[#D9480F] disabled:bg-slate-300'
+                ? 'bg-emerald-700 text-white'
+                : 'bg-teal-800 text-white hover:bg-teal-900 disabled:bg-zinc-300'
             }`}
           >
             <CheckCircle2 className="w-4 h-4" />

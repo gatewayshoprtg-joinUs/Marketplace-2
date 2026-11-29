@@ -19,8 +19,8 @@ export default defineConfig(() => {
           short_name: 'Pasar Lokal',
           description:
             'Marketplace lokal satu kabupaten dengan pembayaran COD dan ongkir berbasis jarak rute perjalanan.',
-          theme_color: '#EA580C',
-          background_color: '#F8F7F4',
+          theme_color: '#0F4C46',
+          background_color: '#F7F7F5',
           display: 'standalone',
           start_url: '/',
           scope: '/',

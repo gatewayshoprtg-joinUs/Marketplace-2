@@ -110,7 +110,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const accentColor = settings?.primary_color || '#EA580C';
+  const accentColor = settings?.primary_color || '#0F4C46';
 
   const loadAdminData = useCallback(async () => {
     if (!profile || profile.role !== 'admin') return;
@@ -151,19 +151,19 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
 
   if (!profile || profile.role !== 'admin') {
     return (
-      <div className="min-h-dvh bg-slate-50 flex items-center justify-center p-4">
+      <div className="min-h-dvh bg-[#F7F7F5] flex items-center justify-center p-4">
         <div className="max-w-md w-full rounded-xl bg-white border border-rose-200 p-8 text-center space-y-3">
-          <ShieldCheck className="w-10 h-10 text-rose-600 mx-auto" />
-          <h1 className="font-display text-lg font-bold text-slate-900">
+          <ShieldCheck className="w-10 h-10 text-rose-700 mx-auto" />
+          <h1 className="font-display text-lg font-bold text-zinc-900">
             Akses Khusus Penjual &amp; Admin
           </h1>
-          <p className="text-xs text-slate-600 leading-relaxed">
+          <p className="text-xs text-zinc-600 leading-relaxed">
             Halaman konsol manajemen toko ini khusus untuk akun pemilik toko.
           </p>
           <button
             type="button"
             onClick={onLoggedOut}
-            className="mt-2 rounded-lg bg-slate-900 px-5 py-2.5 text-xs font-semibold text-white min-h-[40px]"
+            className="mt-2 rounded-lg bg-teal-800 hover:bg-teal-900 px-5 py-2.5 text-xs font-semibold text-white min-h-[40px]"
           >
             Kembali ke Beranda
           </button>
@@ -382,12 +382,12 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
   ).length;
 
   const renderSidebarContent = (isMobile = false) => (
-    <div className="flex flex-col h-full justify-between bg-[#0F172A] text-slate-100">
+    <div className="flex flex-col h-full justify-between bg-white text-zinc-900">
       <div className="space-y-6 p-4">
         {/* Identitas Toko Penjual */}
         <div className="flex items-center justify-between gap-2 px-2 pt-1">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="h-9 w-9 rounded-lg bg-white p-1 flex items-center justify-center shrink-0">
+            <div className="h-9 w-9 rounded-lg bg-stone-50 border border-zinc-200 p-1 flex items-center justify-center shrink-0">
               <StoreLogo
                 size="sm"
                 logoUrl={settings.logo_url}
@@ -397,10 +397,10 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
               />
             </div>
             <div className="min-w-0">
-              <p className="font-display text-sm font-bold text-white truncate">
+              <p className="font-display text-sm font-bold text-zinc-900 truncate">
                 {settings.store_name || 'Pasar Lokal'}
               </p>
-              <p className="text-[11px] text-slate-400 truncate">
+              <p className="text-[11px] text-zinc-500 truncate">
                 Pusat Penjual
               </p>
             </div>
@@ -410,7 +410,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
               type="button"
               onClick={() => setMobileMenuOpen(false)}
               aria-label="Tutup menu"
-              className="p-2 rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white"
+              className="p-2 rounded-lg text-zinc-500 hover:bg-stone-100 hover:text-zinc-900"
             >
               <X className="w-5 h-5" />
             </button>
@@ -436,21 +436,26 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                   setTab(item.id);
                   if (isMobile) setMobileMenuOpen(false);
                 }}
-                style={active ? { backgroundColor: accentColor } : undefined}
-                className={`w-full flex items-center justify-between gap-2.5 rounded-lg px-3 py-2.5 text-xs font-semibold transition-colors min-h-[40px] ${
+                className={`w-full flex items-center justify-between gap-2.5 rounded-lg px-3 py-2.5 text-xs transition-colors min-h-[40px] ${
                   active
-                    ? 'text-white'
-                    : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'
+                    ? 'bg-teal-50 text-teal-900 font-semibold border border-teal-200/70'
+                    : 'text-zinc-600 font-medium hover:bg-stone-100 hover:text-zinc-900 border border-transparent'
                 }`}
               >
                 <span className="flex items-center gap-2.5 min-w-0">
-                  <Icon className="w-4 h-4 shrink-0" />
+                  <Icon
+                    className={`w-4 h-4 shrink-0 ${
+                      active ? 'text-teal-800' : 'text-zinc-500'
+                    }`}
+                  />
                   <span className="truncate">{item.label}</span>
                 </span>
                 {badgeCount > 0 && (
                   <span
-                    className={`font-mono text-[11px] tabular-nums ${
-                      active ? 'text-white/90' : 'text-amber-400'
+                    className={`font-mono text-[11px] tabular-nums rounded-md px-1.5 py-0.5 font-semibold ${
+                      active
+                        ? 'bg-teal-800 text-white'
+                        : 'bg-amber-100 text-amber-800'
                     }`}
                   >
                     {badgeCount}
@@ -463,7 +468,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
       </div>
 
       {/* Footer Sidebar: Pratinjau Etalase & Profil Keluar */}
-      <div className="p-4 border-t border-slate-800 space-y-2">
+      <div className="p-4 border-t border-zinc-200 space-y-2.5">
         {onPreviewStorefront && (
           <button
             type="button"
@@ -471,19 +476,19 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
               if (isMobile) setMobileMenuOpen(false);
               onPreviewStorefront();
             }}
-            className="w-full flex items-center justify-between gap-2 rounded-lg border border-slate-700 bg-slate-800/60 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-800 transition-colors min-h-[38px]"
+            className="w-full flex items-center justify-between gap-2 rounded-lg border border-teal-800/20 bg-teal-50/70 px-3 py-2 text-xs font-semibold text-teal-800 hover:bg-teal-50 transition-colors min-h-[38px]"
           >
             <span>Lihat Toko Pembeli</span>
-            <ExternalLink className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+            <ExternalLink className="w-3.5 h-3.5 text-teal-800 shrink-0" />
           </button>
         )}
 
-        <div className="flex items-center justify-between gap-2 pt-2 px-1">
+        <div className="flex items-center justify-between gap-2 pt-1 px-1">
           <div className="min-w-0">
-            <p className="text-xs font-semibold text-white truncate">
+            <p className="text-xs font-semibold text-zinc-900 truncate">
               {profile.full_name || 'Pemilik Toko'}
             </p>
-            <p className="text-[11px] text-slate-400 truncate">
+            <p className="text-[11px] text-zinc-500 truncate">
               {profile.email}
             </p>
           </div>
@@ -491,7 +496,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
             type="button"
             onClick={handleLogout}
             aria-label="Keluar dari akun penjual"
-            className="inline-flex items-center gap-1 rounded-lg px-2.5 py-2 text-xs font-semibold text-rose-300 hover:bg-rose-500/15 hover:text-rose-200 transition-colors shrink-0"
+            className="inline-flex items-center gap-1 rounded-lg px-2.5 py-2 text-xs font-semibold text-zinc-600 hover:bg-rose-50 hover:text-rose-700 transition-colors shrink-0"
           >
             <LogOut className="w-4 h-4" />
             <span>Keluar</span>
@@ -502,9 +507,9 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
   );
 
   return (
-    <div className="min-h-dvh flex bg-slate-50 text-slate-900 overflow-x-clip">
+    <div className="min-h-dvh flex bg-[#F7F7F5] text-zinc-900 overflow-x-clip">
       {/* Sidebar Desktop Tetap (256px) */}
-      <aside className="hidden lg:block w-64 shrink-0 sticky top-0 h-dvh border-r border-slate-800">
+      <aside className="hidden lg:block w-64 shrink-0 sticky top-0 h-dvh border-r border-zinc-200 bg-white">
         {renderSidebarContent(false)}
       </aside>
 
@@ -512,10 +517,10 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
           <div
-            className="fixed inset-0 bg-slate-950/60"
+            className="fixed inset-0 bg-zinc-950/40 backdrop-blur-[1px]"
             onClick={() => setMobileMenuOpen(false)}
           />
-          <aside className="relative z-10 w-72 max-w-[85vw] h-full shadow-2xl">
+          <aside className="relative z-10 w-72 max-w-[85vw] h-full border-r border-zinc-200 bg-white shadow-xl">
             {renderSidebarContent(true)}
           </aside>
         </div>
@@ -524,25 +529,25 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
       {/* Kolom Konten Utama Penjual */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Top Bar Workspace (3-zone contract) */}
-        <header className="sticky top-0 z-30 h-16 bg-white border-b border-slate-200 px-4 sm:px-6 flex items-center justify-between gap-4">
+        <header className="sticky top-0 z-30 h-16 bg-white/95 backdrop-blur-md border-b border-zinc-200 px-4 sm:px-6 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
               aria-label="Buka menu navigasi"
-              className="lg:hidden p-2 -ml-2 rounded-lg text-slate-600 hover:bg-slate-100"
+              className="lg:hidden p-2 -ml-2 rounded-lg text-zinc-600 hover:bg-stone-100"
             >
               <Menu className="w-5 h-5" />
             </button>
             <div className="min-w-0">
-              <div className="flex items-center gap-2 text-xs text-slate-500">
+              <div className="flex items-center gap-2 text-xs text-zinc-500">
                 <span className="hidden sm:inline">Pusat Penjual</span>
                 <span className="hidden sm:inline" aria-hidden="true">/</span>
-                <span className="font-semibold text-slate-900 truncate">
+                <span className="font-semibold text-zinc-900 truncate">
                   {activeNav.label}
                 </span>
               </div>
-              <p className="hidden sm:block text-[11px] text-slate-500 truncate">
+              <p className="hidden sm:block text-[11px] text-zinc-500 truncate">
                 {activeNav.description} · {settings.regency_name}
               </p>
             </div>
@@ -554,7 +559,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
               onClick={loadAdminData}
               disabled={loading}
               aria-label="Muat ulang data"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 min-h-[38px]"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs font-semibold text-zinc-700 hover:bg-stone-50 min-h-[38px]"
             >
               <RefreshCcw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
               <span className="hidden sm:inline">Muat Ulang</span>
@@ -567,7 +572,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                 setOpenNewProductSignal(true);
               }}
               style={{ backgroundColor: accentColor }}
-              className="inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold text-white hover:opacity-90 whitespace-nowrap shrink-0 min-h-[38px]"
+              className="inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold text-white hover:opacity-95 whitespace-nowrap shrink-0 min-h-[38px]"
             >
               <Plus className="w-4 h-4" />
               <span>Tambah Produk</span>
@@ -611,11 +616,11 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                 {[0, 1, 2, 3].map((i) => (
                   <div
                     key={i}
-                    className="h-28 rounded-xl bg-white border border-slate-200 animate-pulse"
+                    className="h-28 rounded-xl bg-white border border-zinc-200 animate-pulse"
                   />
                 ))}
               </div>
-              <div className="h-72 rounded-xl bg-white border border-slate-200 animate-pulse" />
+              <div className="h-72 rounded-xl bg-white border border-zinc-200 animate-pulse" />
             </div>
           ) : (
             <>

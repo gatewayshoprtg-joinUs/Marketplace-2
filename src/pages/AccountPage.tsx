@@ -228,7 +228,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
 
   return (
     <div className="mx-auto max-w-4xl px-3.5 sm:px-4 md:px-6 pt-[max(1rem,env(safe-area-inset-top))] md:pt-6 pb-28 md:pb-12 space-y-5 sm:space-y-6">
-      <h1 className="text-xl font-extrabold text-slate-900">Akun & Alamat</h1>
+      <h1 className="font-display text-xl font-bold text-zinc-900">Akun &amp; Alamat</h1>
 
       {msg && (
         <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3.5 text-xs font-semibold text-emerald-800">
@@ -242,19 +242,19 @@ export const AccountPage: React.FC<AccountPageProps> = ({
       )}
 
       {!profile ? (
-        <div className="rounded-2xl bg-white border border-slate-200 p-6 sm:p-8 text-center space-y-4">
-          <User className="w-10 h-10 text-[#EA580C] mx-auto" />
-          <h2 className="text-lg font-extrabold text-slate-900">
+        <div className="rounded-2xl bg-white border border-zinc-200 p-6 sm:p-8 text-center space-y-4">
+          <User className="w-10 h-10 text-teal-800 mx-auto" />
+          <h2 className="font-display text-lg font-bold text-zinc-900">
             Masuk sebagai Pembeli
           </h2>
-          <p className="text-sm text-slate-600 max-w-md mx-auto">
+          <p className="text-sm text-zinc-600 max-w-md mx-auto">
             Login menggunakan akun Google melalui Supabase Auth untuk menyimpan alamat pengiriman dan membuat pesanan COD. Tidak ada pendaftaran penjual baru karena toko ini dikelola oleh penjual tunggal.
           </p>
           <button
             type="button"
             onClick={handleGoogleLogin}
-            style={{ backgroundColor: storeConfig.primary_color }}
-            className="inline-flex items-center justify-center gap-2 rounded-xl px-6 py-3 text-sm font-bold text-white min-h-[48px]"
+            style={{ backgroundColor: storeConfig.primary_color || '#0F4C46' }}
+            className="inline-flex items-center justify-center gap-2 rounded-xl px-6 py-3 text-sm font-semibold text-white min-h-[48px]"
           >
             <LogIn className="w-4 h-4" />
             <span>Masuk dengan Google</span>
@@ -263,13 +263,13 @@ export const AccountPage: React.FC<AccountPageProps> = ({
       ) : (
         <>
           {/* Kartu Profil */}
-          <div className="rounded-2xl bg-white border border-slate-200 p-4 sm:p-6 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+          <div className="rounded-2xl bg-white border border-zinc-200 p-4 sm:p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-100 pb-4">
               <div className="min-w-0">
-                <p className="text-xs font-medium text-slate-500 break-words">
+                <p className="text-xs font-medium text-zinc-500 break-words">
                   {profile.email}
                 </p>
-                <h2 className="text-lg font-extrabold text-slate-900 mt-0.5 break-words">
+                <h2 className="font-display text-lg font-bold text-zinc-900 mt-0.5 break-words">
                   {profile.full_name || 'Profil Pembeli'}
                 </h2>
               </div>
@@ -278,7 +278,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                 <button
                   type="button"
                   onClick={handleLogout}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 min-h-[42px]"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-4 py-2 text-xs font-semibold text-zinc-700 hover:bg-stone-50 min-h-[40px]"
                 >
                   <LogOut className="w-4 h-4" />
                   <span>Keluar</span>
@@ -291,7 +291,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
               className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end"
             >
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                <label className="block text-xs font-semibold text-zinc-700 mb-1">
                   Nama Lengkap
                 </label>
                 <input
@@ -299,26 +299,26 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                   minLength={2}
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
-                  className="w-full h-11 rounded-xl border border-slate-300 px-3.5 text-sm"
+                  className="w-full h-11 rounded-lg border border-zinc-300 bg-white px-3.5 text-sm text-zinc-900 focus:border-teal-800 focus:outline-none"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                <label className="block text-xs font-semibold text-zinc-700 mb-1">
                   Nomor WhatsApp
                 </label>
                 <input
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
                   placeholder="0812..."
-                  className="w-full h-11 rounded-xl border border-slate-300 px-3.5 text-sm"
+                  className="w-full h-11 rounded-lg border border-zinc-300 bg-white px-3.5 text-sm text-zinc-900 focus:border-teal-800 focus:outline-none"
                 />
               </div>
               <div className="sm:col-span-2">
                 <button
                   type="submit"
                   disabled={savingProfile}
-                  style={{ backgroundColor: storeConfig.primary_color }}
-                  className="rounded-xl px-5 py-2.5 text-xs font-bold text-white min-h-[42px]"
+                  style={{ backgroundColor: storeConfig.primary_color || '#0F4C46' }}
+                  className="rounded-lg px-5 py-2.5 text-xs font-semibold text-white hover:opacity-95 min-h-[40px]"
                 >
                   {savingProfile ? 'Menyimpan...' : 'Simpan Profil'}
                 </button>
@@ -327,15 +327,15 @@ export const AccountPage: React.FC<AccountPageProps> = ({
           </div>
 
           {/* Alamat Saya */}
-          <div className="rounded-2xl bg-white border border-slate-200 p-4 sm:p-6 space-y-4">
+          <div className="rounded-2xl bg-white border border-zinc-200 p-4 sm:p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-base font-extrabold text-slate-900">
+              <h2 className="font-display text-base font-bold text-zinc-900">
                 Alamat Pengiriman Tersimpan
               </h2>
               <button
                 type="button"
                 onClick={() => (showAddAddr ? setShowAddAddr(false) : openNewAddressForm())}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-bold text-white min-h-[42px]"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-teal-800 hover:bg-teal-900 px-3.5 py-2 text-xs font-semibold text-white min-h-[40px] transition-colors"
               >
                 <Plus className="w-4 h-4" />
                 <span>Tambah Alamat</span>
@@ -345,11 +345,11 @@ export const AccountPage: React.FC<AccountPageProps> = ({
             {showAddAddr && (
               <form
                 onSubmit={handleSaveAddress}
-                className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-3"
+                className="rounded-xl border border-zinc-200 bg-stone-50 p-4 space-y-3"
               >
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    <label className="block text-xs font-semibold text-zinc-700 mb-1">
                       Label Alamat *
                     </label>
                     <input
@@ -357,11 +357,11 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                       value={addrLabel}
                       onChange={(e) => setAddrLabel(e.target.value)}
                       placeholder="Rumah / Kantor"
-                      className="w-full h-10 rounded-xl border border-slate-300 bg-white px-3 text-sm"
+                      className="w-full h-10 rounded-lg border border-zinc-300 bg-white px-3 text-sm text-zinc-900 focus:border-teal-800 focus:outline-none"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    <label className="block text-xs font-semibold text-zinc-700 mb-1">
                       Nama Penerima *
                     </label>
                     <input
@@ -369,11 +369,11 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                       value={addrRecipient}
                       onChange={(e) => setAddrRecipient(e.target.value)}
                       placeholder="Nama lengkap penerima"
-                      className="w-full h-10 rounded-xl border border-slate-300 bg-white px-3 text-sm"
+                      className="w-full h-10 rounded-lg border border-zinc-300 bg-white px-3 text-sm text-zinc-900 focus:border-teal-800 focus:outline-none"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    <label className="block text-xs font-semibold text-zinc-700 mb-1">
                       Nomor WhatsApp *
                     </label>
                     <input
@@ -381,7 +381,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                       value={addrPhone}
                       onChange={(e) => setAddrPhone(e.target.value)}
                       placeholder="0812..."
-                      className="w-full h-10 rounded-xl border border-slate-300 bg-white px-3 text-sm"
+                      className="w-full h-10 rounded-lg border border-zinc-300 bg-white px-3 text-sm text-zinc-900 focus:border-teal-800 focus:outline-none"
                     />
                   </div>
                 </div>
@@ -408,7 +408,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                   value={addrLandmark}
                   onChange={(e) => setAddrLandmark(e.target.value)}
                   placeholder="Patokan Alamat * (misal: Sebelah apotek)"
-                  className="w-full h-10 rounded-lg border border-slate-300 bg-white px-3 text-xs"
+                  className="w-full h-10 rounded-lg border border-zinc-300 bg-white px-3 text-xs text-zinc-900 focus:border-teal-800 focus:outline-none"
                 />
 
                 <MapPinPicker
@@ -444,14 +444,14 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                 <div className="flex gap-2">
                   <button
                     type="submit"
-                    className="rounded-lg bg-[#EA580C] hover:bg-[#D9480F] px-4 py-2 text-xs font-bold text-white min-h-[40px]"
+                    className="rounded-lg bg-teal-800 hover:bg-teal-900 px-4 py-2 text-xs font-semibold text-white min-h-[40px] transition-colors"
                   >
                     Simpan Alamat
                   </button>
                   <button
                     type="button"
                     onClick={() => setShowAddAddr(false)}
-                    className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 min-h-[40px]"
+                    className="rounded-lg border border-zinc-300 bg-white px-4 py-2 text-xs font-semibold text-zinc-700 hover:bg-stone-50 min-h-[40px]"
                   >
                     Batal
                   </button>
@@ -460,7 +460,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
             )}
 
             {addresses.length === 0 ? (
-              <p className="text-sm text-slate-500">
+              <p className="text-sm text-zinc-500">
                 Belum ada alamat tersimpan.
               </p>
             ) : (
@@ -468,29 +468,29 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                 {addresses.map((a) => (
                   <div
                     key={a.id}
-                    className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 rounded-xl border border-slate-200 p-3.5 sm:p-4 text-xs"
+                    className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 rounded-xl border border-zinc-200 p-3.5 sm:p-4 text-xs"
                   >
                     <div className="space-y-1 min-w-0 break-words">
-                      <div className="flex items-center gap-2 font-bold text-slate-900">
-                        <MapPin className="w-3.5 h-3.5 text-[#EA580C] shrink-0" />
+                      <div className="flex items-center gap-2 font-bold text-zinc-900">
+                        <MapPin className="w-3.5 h-3.5 text-teal-800 shrink-0" />
                         <span>
                           {a.label} {a.is_primary ? '(Utama)' : ''}
                         </span>
                       </div>
-                      <p className="text-slate-700 font-medium">
+                      <p className="text-zinc-700 font-medium">
                         {a.recipient_name} · {a.phone}
                       </p>
-                      <p className="text-slate-600">
+                      <p className="text-zinc-600">
                         {a.street_address}, {a.village}, {a.district},{' '}
                         {a.regency}, {a.province}
                       </p>
-                      <p className="text-slate-500">Patokan: {a.landmark}</p>
+                      <p className="text-zinc-500">Patokan: {a.landmark}</p>
                     </div>
                     <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
                       <button
                         type="button"
                         onClick={() => openEditAddress(a)}
-                        className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 min-h-[40px]"
+                        className="rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-xs font-semibold text-zinc-700 hover:bg-stone-50 min-h-[40px]"
                       >
                         Ubah
                       </button>
@@ -498,7 +498,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                         type="button"
                         onClick={() => handleDeleteAddress(a.id)}
                         aria-label={`Hapus alamat ${a.label}`}
-                        className="flex h-10 w-10 items-center justify-center rounded-lg text-rose-600 hover:bg-rose-50"
+                        className="flex h-10 w-10 items-center justify-center rounded-lg text-rose-700 hover:bg-rose-50"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -510,12 +510,12 @@ export const AccountPage: React.FC<AccountPageProps> = ({
           </div>
 
           {/* Privasi & Kebijakan Penghapusan Data */}
-          <div className="rounded-2xl bg-white border border-slate-200 p-4 sm:p-6 space-y-3">
-            <div className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
-              <ShieldAlert className="w-4 h-4 text-slate-700 shrink-0" />
-              <span>Privasi Lokasi & Penghapusan Akun</span>
+          <div className="rounded-2xl bg-white border border-zinc-200 p-4 sm:p-6 space-y-3">
+            <div className="flex items-center gap-2 text-sm font-bold text-zinc-900">
+              <ShieldAlert className="w-4 h-4 text-zinc-700 shrink-0" />
+              <span>Privasi Lokasi &amp; Penghapusan Akun</span>
             </div>
-            <p className="text-xs text-slate-600 leading-relaxed">
+            <p className="text-xs text-zinc-600 leading-relaxed">
               Aplikasi tidak melacak lokasi Anda di latar belakang. Izin GPS hanya digunakan saat Anda mengisi atau mendeteksi titik pengantaran untuk menghitung ongkir COD dan memandu kurir. Anda dapat menghapus alamat tersimpan kapan saja atau mengajukan penghapusan data akun berikut:
             </p>
 
@@ -523,9 +523,9 @@ export const AccountPage: React.FC<AccountPageProps> = ({
               <button
                 type="button"
                 onClick={() => setConfirmDeleteAccount(true)}
-                className="rounded-xl border border-rose-300 bg-rose-50 px-4 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100 min-h-[44px]"
+                className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 min-h-[42px]"
               >
-                Hapus Profil & Semua Alamat Saya
+                Hapus Profil &amp; Semua Alamat Saya
               </button>
             ) : (
               <div className="rounded-xl bg-rose-50 border border-rose-200 p-4 space-y-3">
@@ -536,14 +536,14 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                   <button
                     type="button"
                     onClick={handleDeleteAccount}
-                    className="rounded-lg bg-rose-600 px-4 py-2 text-xs font-bold text-white min-h-[42px]"
+                    className="rounded-lg bg-rose-700 hover:bg-rose-800 px-4 py-2 text-xs font-semibold text-white min-h-[40px]"
                   >
                     Ya, Hapus Data Saya
                   </button>
                   <button
                     type="button"
                     onClick={() => setConfirmDeleteAccount(false)}
-                    className="rounded-lg bg-white border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700 min-h-[42px]"
+                    className="rounded-lg bg-white border border-zinc-300 px-4 py-2 text-xs font-semibold text-zinc-700 min-h-[40px]"
                   >
                     Batal
                   </button>

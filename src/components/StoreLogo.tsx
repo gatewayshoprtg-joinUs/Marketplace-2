@@ -11,7 +11,7 @@ interface StoreLogoProps {
 export const StoreLogo: React.FC<StoreLogoProps> = ({
   logoUrl,
   logoText = 'Pasar Lokal',
-  primaryColor = '#EA580C',
+  primaryColor = '#0F4C46',
   size = 'lg',
   className = '',
 }) => {
@@ -63,7 +63,7 @@ export const StoreLogo: React.FC<StoreLogoProps> = ({
         fill="#FFFFFF"
         fontSize="24"
         fontWeight="700"
-        fontFamily="Outfit, Plus Jakarta Sans, system-ui, sans-serif"
+        fontFamily="Plus Jakarta Sans, system-ui, sans-serif"
       >
         {initial}
       </text>

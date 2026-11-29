@@ -32,7 +32,7 @@ export const ORDER_STATUS_META: Record<
   dikonfirmasi: {
     label: 'Dikonfirmasi',
     description: 'Pesanan & total COD telah dikonfirmasi admin.',
-    colorClass: 'text-orange-700 bg-orange-50 border-orange-200',
+    colorClass: 'text-teal-800 bg-teal-50 border-teal-200',
   },
   disiapkan: {
     label: 'Disiapkan',
@@ -42,7 +42,7 @@ export const ORDER_STATUS_META: Record<
   dalam_pengantaran: {
     label: 'Dalam Pengantaran',
     description: 'Kurir sedang menuju alamat Anda. Siapkan uang tunai pas.',
-    colorClass: 'text-cyan-700 bg-cyan-50 border-cyan-200',
+    colorClass: 'text-sky-700 bg-sky-50 border-sky-200',
   },
   selesai: {
     label: 'Selesai',
@@ -62,7 +62,7 @@ export const SHIPPING_STATUS_META: Record<
 > = {
   calculated: {
     label: 'Dihitung Rute Jalan',
-    colorClass: 'text-emerald-700 bg-emerald-50 border-emerald-200',
+    colorClass: 'text-teal-800 bg-teal-50 border-teal-200',
   },
   pending_confirmation: {
     label: 'Perlu Konfirmasi Ongkir',

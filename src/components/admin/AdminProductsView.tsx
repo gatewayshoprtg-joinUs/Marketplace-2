@@ -217,24 +217,24 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
   return (
     <div className="space-y-5">
       {/* Toolbar Pencarian, Filter & Tambah Produk */}
-      <div className="rounded-xl bg-white border border-slate-200 p-4 space-y-3">
+      <div className="rounded-xl bg-white border border-zinc-200 p-4 space-y-3">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 flex-1">
             <div className="relative flex-1 max-w-sm">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Cari nama produk atau deskripsi..."
-                className="w-full h-10 rounded-lg border border-slate-200 bg-slate-50 pl-9 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-slate-400 focus:outline-none"
+                className="w-full h-10 rounded-lg border border-zinc-200 bg-stone-50 pl-9 pr-3 text-xs text-zinc-900 placeholder:text-zinc-400 focus:bg-white focus:border-teal-800 focus:outline-none"
               />
             </div>
 
             <select
               value={categoryFilter}
               onChange={(e) => setCategoryFilter(e.target.value)}
-              className="h-10 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700"
+              className="h-10 rounded-lg border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-700 focus:border-teal-800 focus:outline-none"
             >
               <option value="all">Semua Kategori</option>
               {categories.map((c) => (
@@ -246,15 +246,15 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
           </div>
 
           <div className="flex items-center justify-between sm:justify-end gap-2.5">
-            <div className="inline-flex items-center rounded-lg bg-slate-100 p-1">
+            <div className="inline-flex items-center rounded-lg bg-stone-200/70 p-1">
               <button
                 type="button"
                 onClick={() => setViewMode('table')}
                 aria-label="Tampilan Tabel"
                 className={`p-1.5 rounded-md transition-colors ${
                   viewMode === 'table'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-500 hover:text-slate-900'
+                    ? 'bg-white text-zinc-900 shadow-xs'
+                    : 'text-zinc-500 hover:text-zinc-900'
                 }`}
               >
                 <List className="w-4 h-4" />
@@ -265,8 +265,8 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
                 aria-label="Tampilan Kartu"
                 className={`p-1.5 rounded-md transition-colors ${
                   viewMode === 'grid'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-500 hover:text-slate-900'
+                    ? 'bg-white text-zinc-900 shadow-xs'
+                    : 'text-zinc-500 hover:text-zinc-900'
                 }`}
               >
                 <LayoutGrid className="w-4 h-4" />
@@ -276,8 +276,8 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
             <button
               type="button"
               onClick={openNewForm}
-              style={{ backgroundColor: accentColor }}
-              className="inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold text-white hover:opacity-90 whitespace-nowrap shrink-0 min-h-[40px]"
+              style={{ backgroundColor: accentColor || '#0F4C46' }}
+              className="inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold text-white hover:opacity-95 whitespace-nowrap shrink-0 min-h-[40px]"
             >
               <Plus className="w-4 h-4" />
               <span>Tambah Produk</span>
@@ -287,7 +287,7 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
 
         {/* Filter Kesehatan Stok */}
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="inline-flex items-center gap-1 rounded-lg bg-slate-100 p-1 overflow-x-auto no-scrollbar max-w-full">
+          <div className="inline-flex items-center gap-1 rounded-lg bg-stone-200/70 p-1 overflow-x-auto no-scrollbar max-w-full">
             {[
               { id: 'all' as StockFilter, label: 'Semua Produk' },
               { id: 'low' as StockFilter, label: 'Stok Menipis (1-5)' },
@@ -300,8 +300,8 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
                 onClick={() => setStockFilter(f.id)}
                 className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                   stockFilter === f.id
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-white text-zinc-900 shadow-xs'
+                    : 'text-zinc-600 hover:text-zinc-900'
                 }`}
               >
                 {f.label}
@@ -309,7 +309,7 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
             ))}
           </div>
 
-          <span className="text-xs text-slate-500 tabular-nums">
+          <span className="text-xs text-zinc-500 tabular-nums">
             {filteredProducts.length} produk ditampilkan
           </span>
         </div>
@@ -319,14 +319,14 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
       {isDrawerOpen && (
         <form
           onSubmit={handleSubmit}
-          className="rounded-xl bg-white border border-slate-200 p-5 space-y-5"
+          className="rounded-xl bg-white border border-zinc-200 p-5 space-y-5"
         >
-          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+          <div className="flex items-center justify-between border-b border-zinc-100 pb-3">
             <div>
-              <h3 className="font-display text-base font-bold text-slate-900">
+              <h3 className="font-display text-base font-bold text-zinc-900">
                 {editingId ? 'Ubah Detail Produk' : 'Tambah Produk Baru ke Katalog'}
               </h3>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-zinc-500">
                 Produk aktif dengan stok &gt; 0 langsung tampil di etalase pembeli.
               </p>
             </div>
@@ -334,7 +334,7 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
               type="button"
               onClick={closeForm}
               aria-label="Tutup form"
-              className="p-2 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              className="p-2 rounded-lg text-zinc-400 hover:bg-stone-100 hover:text-zinc-700"
             >
               <X className="w-4 h-4" />
             </button>
@@ -343,10 +343,10 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
           <div className="grid grid-cols-1 md:grid-cols-12 gap-5">
             {/* Foto Produk Upload & Preview */}
             <div className="md:col-span-4 space-y-3">
-              <label className="block text-xs font-semibold text-slate-700">
+              <label className="block text-xs font-semibold text-zinc-700">
                 Foto Produk
               </label>
-              <div className="aspect-[4/3] w-full rounded-xl border border-slate-200 bg-slate-50 overflow-hidden flex items-center justify-center">
+              <div className="aspect-[4/3] w-full rounded-xl border border-zinc-200 bg-stone-50 overflow-hidden flex items-center justify-center">
                 {imageUrl ? (
                   <img
                     src={imageUrl}
@@ -356,14 +356,14 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
                   />
                 ) : (
                   <div className="text-center p-4 space-y-1.5">
-                    <Package className="w-8 h-8 text-slate-300 mx-auto" />
-                    <p className="text-xs text-slate-400">Belum ada foto</p>
+                    <Package className="w-8 h-8 text-zinc-300 mx-auto" />
+                    <p className="text-xs text-zinc-400">Belum ada foto</p>
                   </div>
                 )}
               </div>
 
               <div className="space-y-2">
-                <label className="w-full inline-flex items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer min-h-[38px]">
+                <label className="w-full inline-flex items-center justify-center gap-2 rounded-lg border border-zinc-300 bg-white px-3 py-2 text-xs font-semibold text-zinc-700 hover:bg-stone-50 cursor-pointer min-h-[38px]">
                   <Upload className="w-3.5 h-3.5" />
                   <span>Unggah dari Perangkat</span>
                   <input
@@ -394,9 +394,9 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
                   value={imageUrl}
                   onChange={(e) => setImageUrl(e.target.value)}
                   placeholder="Atau tempel URL foto (https://...)"
-                  className="w-full h-9 rounded-lg border border-slate-200 px-3 text-xs"
+                  className="w-full h-9 rounded-lg border border-zinc-300 bg-white px-3 text-xs focus:border-teal-800 focus:outline-none"
                 />
-                {imgError && <p className="text-xs text-rose-600">{imgError}</p>}
+                {imgError && <p className="text-xs text-rose-700">{imgError}</p>}
               </div>
             </div>
 
@@ -404,7 +404,7 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
             <div className="md:col-span-8 space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="sm:col-span-2">
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label className="block text-xs font-semibold text-zinc-700 mb-1">
                     Nama Produk *
                   </label>
                   <input
@@ -412,18 +412,18 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     placeholder="Contoh: Beras Pandan Wangi 5 kg"
-                    className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
+                    className="w-full h-10 rounded-lg border border-zinc-300 bg-white px-3 text-sm text-zinc-900 focus:border-teal-800 focus:outline-none"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label className="block text-xs font-semibold text-zinc-700 mb-1">
                     Kategori *
                   </label>
                   <select
                     value={catId}
                     onChange={(e) => setCatId(e.target.value)}
-                    className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm bg-white"
+                    className="w-full h-10 rounded-lg border border-zinc-300 px-3 text-sm bg-white text-zinc-900 focus:border-teal-800 focus:outline-none"
                   >
                     {categories.map((c) => (
                       <option key={c.id} value={c.id}>
@@ -434,7 +434,7 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label className="block text-xs font-semibold text-zinc-700 mb-1">
                     Harga Jual (Rp) *
                   </label>
                   <input
@@ -444,12 +444,12 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
                     step="1"
                     value={price}
                     onChange={(e) => setPrice(Number(e.target.value))}
-                    className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm font-mono tabular-nums"
+                    className="w-full h-10 rounded-lg border border-zinc-300 bg-white px-3 text-sm font-mono tabular-nums text-zinc-900 focus:border-teal-800 focus:outline-none"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label className="block text-xs font-semibold text-zinc-700 mb-1">
                     Harga Modal / HPP (Rp)
                   </label>
                   <input
@@ -458,14 +458,14 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
                     step="1"
                     value={costPrice}
                     onChange={(e) => setCostPrice(Number(e.target.value))}
-                    className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm font-mono tabular-nums"
+                    className="w-full h-10 rounded-lg border border-zinc-300 bg-white px-3 text-sm font-mono tabular-nums text-zinc-900 focus:border-teal-800 focus:outline-none"
                   />
                   {Number(price) > 0 && (
                     <p
                       className={`mt-1 text-[11px] font-mono tabular-nums ${
                         Number(price) - Number(costPrice || 0) >= 0
-                          ? 'text-emerald-700'
-                          : 'text-rose-600'
+                          ? 'text-teal-800'
+                          : 'text-rose-700'
                       }`}
                     >
                       Profit per {unit || 'satuan'}:{' '}
@@ -484,7 +484,7 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label className="block text-xs font-semibold text-zinc-700 mb-1">
                     Stok Tersedia *
                   </label>
                   <input
@@ -493,24 +493,24 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
                     min="0"
                     value={stock}
                     onChange={(e) => setStock(Number(e.target.value))}
-                    className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm font-mono tabular-nums"
+                    className="w-full h-10 rounded-lg border border-zinc-300 bg-white px-3 text-sm font-mono tabular-nums text-zinc-900 focus:border-teal-800 focus:outline-none"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label className="block text-xs font-semibold text-zinc-700 mb-1">
                     Satuan (pcs / kg / karung / ikat) *
                   </label>
                   <input
                     required
                     value={unit}
                     onChange={(e) => setUnit(e.target.value)}
-                    className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
+                    className="w-full h-10 rounded-lg border border-zinc-300 bg-white px-3 text-sm text-zinc-900 focus:border-teal-800 focus:outline-none"
                   />
                 </div>
 
                 <div className="sm:col-span-2">
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label className="block text-xs font-semibold text-zinc-700 mb-1">
                     Estimasi Tiba Barang (Tampil Saat Pembeli Klik Produk)
                   </label>
                   <input
@@ -518,7 +518,7 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
                     value={estimatedDelivery}
                     onChange={(e) => setEstimatedDelivery(e.target.value)}
                     placeholder="Contoh: Tiba hari ini (1–2 jam), Besok pagi, atau Pre-order 2 hari"
-                    className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
+                    className="w-full h-10 rounded-lg border border-zinc-300 bg-white px-3 text-sm text-zinc-900 focus:border-teal-800 focus:outline-none"
                   />
                   <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                     {[
@@ -531,7 +531,7 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
                         key={preset}
                         type="button"
                         onClick={() => setEstimatedDelivery(preset)}
-                        className="rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                        className="rounded-md border border-zinc-200 bg-stone-50 px-2 py-1 text-[11px] font-medium text-zinc-600 hover:bg-stone-100 hover:text-zinc-900"
                       >
                         {preset}
                       </button>
@@ -541,7 +541,7 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                <label className="block text-xs font-semibold text-zinc-700 mb-1">
                   Deskripsi Produk
                 </label>
                 <textarea
@@ -549,26 +549,26 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
                   value={desc}
                   onChange={(e) => setDesc(e.target.value)}
                   placeholder="Jelaskan kualitas, asal petani/peternak, dan cara pengemasan..."
-                  className="w-full rounded-lg border border-slate-300 p-3 text-sm"
+                  className="w-full rounded-lg border border-zinc-300 bg-white p-3 text-sm text-zinc-900 focus:border-teal-800 focus:outline-none"
                 />
               </div>
 
               <div className="flex flex-wrap items-center gap-5 pt-1">
-                <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                <label className="inline-flex items-center gap-2 text-xs font-semibold text-zinc-700 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={featured}
                     onChange={(e) => setFeatured(e.target.checked)}
-                    className="h-4 w-4 rounded accent-[#EA580C]"
+                    className="h-4 w-4 rounded accent-teal-800"
                   />
                   <span>Tandai Produk Unggulan</span>
                 </label>
-                <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                <label className="inline-flex items-center gap-2 text-xs font-semibold text-zinc-700 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={active}
                     onChange={(e) => setActive(e.target.checked)}
-                    className="h-4 w-4 rounded accent-[#EA580C]"
+                    className="h-4 w-4 rounded accent-teal-800"
                   />
                   <span>Aktif (Tampil di Etalase Pembeli)</span>
                 </label>
@@ -576,19 +576,19 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+          <div className="flex items-center justify-end gap-2 pt-3 border-t border-zinc-100">
             <button
               type="button"
               onClick={closeForm}
-              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 min-h-[40px]"
+              className="rounded-lg border border-zinc-300 bg-white px-4 py-2 text-xs font-semibold text-zinc-700 hover:bg-stone-50 min-h-[40px]"
             >
               Batal
             </button>
             <button
               type="submit"
               disabled={saving}
-              style={{ backgroundColor: accentColor }}
-              className="rounded-lg px-5 py-2 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50 min-h-[40px]"
+              style={{ backgroundColor: accentColor || '#0F4C46' }}
+              className="rounded-lg px-5 py-2 text-xs font-semibold text-white hover:opacity-95 disabled:opacity-50 min-h-[40px]"
             >
               {saving
                 ? 'Menyimpan...'
@@ -602,21 +602,21 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
 
       {/* Daftar / Tabel Produk */}
       {filteredProducts.length === 0 ? (
-        <div className="rounded-xl bg-white border border-slate-200 p-10 text-center space-y-2">
-          <Package className="w-8 h-8 text-slate-300 mx-auto" />
-          <p className="text-sm font-bold text-slate-900">
+        <div className="rounded-xl bg-white border border-zinc-200 p-10 text-center space-y-2">
+          <Package className="w-8 h-8 text-zinc-300 mx-auto" />
+          <p className="text-sm font-bold text-zinc-900">
             Tidak ada produk ditemukan
           </p>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-zinc-500">
             Ubah kata kunci pencarian atau tambahkan produk baru ke toko.
           </p>
         </div>
       ) : viewMode === 'table' ? (
-        <div className="rounded-xl bg-white border border-slate-200 overflow-hidden">
+        <div className="rounded-xl bg-white border border-zinc-200 overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-semibold text-slate-500">
+                <tr className="border-b border-zinc-200 bg-stone-50 text-[11px] font-semibold text-zinc-500">
                   <th className="py-3 px-4">Produk</th>
                   <th className="py-3 px-4">Kategori</th>
                   <th className="py-3 px-4 text-right">Harga Jual</th>
@@ -627,7 +627,7 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
                   <th className="py-3 px-4 text-right">Aksi</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 text-xs">
+              <tbody className="divide-y divide-zinc-100 text-xs">
                 {filteredProducts.map((p) => {
                   const isBusy = busyProductId === p.id;
                   const lowStock = p.stock <= 5;
@@ -636,10 +636,10 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
                   const marginPct =
                     p.price_idr > 0 ? Math.round((unitProfit / p.price_idr) * 100) : 0;
                   return (
-                    <tr key={p.id} className="hover:bg-slate-50/70 transition-colors">
+                    <tr key={p.id} className="hover:bg-stone-50/70 transition-colors">
                       <td className="py-3 px-4">
                         <div className="flex items-center gap-3 min-w-[200px]">
-                          <div className="h-11 w-11 rounded-lg border border-slate-200 bg-slate-50 overflow-hidden shrink-0 flex items-center justify-center">
+                          <div className="h-11 w-11 rounded-lg border border-zinc-200 bg-stone-50 overflow-hidden shrink-0 flex items-center justify-center">
                             {p.image_url ? (
                               <img
                                 src={p.image_url}
@@ -648,12 +648,12 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
                                 className="h-full w-full object-cover"
                               />
                             ) : (
-                              <Package className="w-4 h-4 text-slate-400" />
+                              <Package className="w-4 h-4 text-zinc-400" />
                             )}
                           </div>
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5">
-                              <span className="font-semibold text-slate-900 truncate max-w-[220px]">
+                              <span className="font-semibold text-zinc-900 truncate max-w-[220px]">
                                 {p.name}
                               </span>
                               {p.is_featured && (
@@ -663,26 +663,26 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
                                 />
                               )}
                             </div>
-                            <p className="text-[11px] text-slate-500">
+                            <p className="text-[11px] text-zinc-500">
                               per {p.unit}
                               {p.estimated_delivery_text ? ` · ${p.estimated_delivery_text}` : ''}
                             </p>
                           </div>
                         </div>
                       </td>
-                      <td className="py-3 px-4 text-slate-600 whitespace-nowrap">
+                      <td className="py-3 px-4 text-zinc-600 whitespace-nowrap">
                         {p.category_name || '-'}
                       </td>
-                      <td className="py-3 px-4 text-right font-mono font-semibold text-slate-900 tabular-nums whitespace-nowrap">
+                      <td className="py-3 px-4 text-right font-mono font-semibold text-zinc-900 tabular-nums whitespace-nowrap">
                         {formatRupiah(p.price_idr)}
                       </td>
                       <td className="py-3 px-4 text-right font-mono tabular-nums whitespace-nowrap">
-                        <div className="text-slate-600 text-[11px]">
+                        <div className="text-zinc-500 text-[11px]">
                           Modal {formatRupiah(unitCost)}
                         </div>
                         <div
                           className={`text-[11px] font-semibold ${
-                            unitProfit >= 0 ? 'text-emerald-700' : 'text-rose-600'
+                            unitProfit >= 0 ? 'text-teal-800' : 'text-rose-700'
                           }`}
                         >
                           {unitProfit >= 0 ? '+' : ''}
@@ -700,17 +700,17 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
                               })
                             }
                             aria-label="Kurangi stok 1"
-                            className="h-7 w-7 rounded-md border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 disabled:opacity-40 font-mono font-bold"
+                            className="h-7 w-7 rounded-md border border-zinc-200 bg-white text-zinc-700 hover:bg-stone-100 disabled:opacity-40 font-mono font-bold"
                           >
                             -
                           </button>
                           <span
                             className={`min-w-[44px] text-center font-mono font-bold tabular-nums ${
                               p.stock === 0
-                                ? 'text-rose-600'
+                                ? 'text-rose-700'
                                 : lowStock
                                 ? 'text-amber-700'
-                                : 'text-slate-900'
+                                : 'text-zinc-900'
                             }`}
                           >
                             {p.stock}
@@ -722,7 +722,7 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
                               handleQuickPatch(p, { stock: p.stock + 1 })
                             }
                             aria-label="Tambah stok 1"
-                            className="h-7 w-7 rounded-md border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 disabled:opacity-40 font-mono font-bold"
+                            className="h-7 w-7 rounded-md border border-zinc-200 bg-white text-zinc-700 hover:bg-stone-100 disabled:opacity-40 font-mono font-bold"
                           >
                             +
                           </button>
@@ -732,13 +732,13 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
                             onClick={() =>
                               handleQuickPatch(p, { stock: p.stock + 5 })
                             }
-                            className="h-7 px-2 rounded-md border border-slate-200 bg-slate-50 text-[11px] font-mono font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+                            className="h-7 px-2 rounded-md border border-zinc-200 bg-stone-50 text-[11px] font-mono font-semibold text-zinc-700 hover:bg-stone-100 disabled:opacity-40"
                           >
                             +5
                           </button>
                         </div>
                       </td>
-                      <td className="py-3 px-4 text-right font-mono text-slate-600 tabular-nums whitespace-nowrap">
+                      <td className="py-3 px-4 text-right font-mono text-zinc-600 tabular-nums whitespace-nowrap">
                         {p.sold_count || 0}
                       </td>
                       <td className="py-3 px-4 whitespace-nowrap">
@@ -750,8 +750,8 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
                           }
                           className={`rounded-md border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
                             p.is_active
-                              ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
-                              : 'border-slate-200 bg-slate-100 text-slate-600 hover:bg-slate-200'
+                              ? 'border-teal-200 bg-teal-50 text-teal-900 hover:bg-teal-100'
+                              : 'border-zinc-200 bg-stone-100 text-zinc-600 hover:bg-stone-200'
                           }`}
                         >
                           {p.is_active ? 'Aktif' : 'Nonaktif'}
@@ -766,14 +766,14 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
                                 await onDeleteProduct(p.id);
                                 setConfirmDeleteId(null);
                               }}
-                              className="rounded-md bg-rose-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-rose-700"
+                              className="rounded-md bg-rose-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-rose-800"
                             >
                               Ya, Hapus
                             </button>
                             <button
                               type="button"
                               onClick={() => setConfirmDeleteId(null)}
-                              className="rounded-md border border-slate-300 px-2 py-1 text-[11px] font-medium text-slate-600"
+                              className="rounded-md border border-zinc-300 px-2 py-1 text-[11px] font-medium text-zinc-600"
                             >
                               Batal
                             </button>
@@ -783,7 +783,7 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
                             <button
                               type="button"
                               onClick={() => openEditForm(p)}
-                              className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                              className="inline-flex items-center gap-1 rounded-md border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-zinc-700 hover:bg-stone-50"
                             >
                               <Edit3 className="w-3.5 h-3.5" />
                               <span>Ubah</span>
@@ -792,7 +792,7 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
                               type="button"
                               onClick={() => setConfirmDeleteId(p.id)}
                               aria-label={`Hapus ${p.name}`}
-                              className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-rose-200 text-rose-600 hover:bg-rose-50"
+                              className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-rose-200 text-rose-700 hover:bg-rose-50"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -811,10 +811,10 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
           {filteredProducts.map((p) => (
             <div
               key={p.id}
-              className="rounded-xl bg-white border border-slate-200 p-4 flex flex-col justify-between gap-3"
+              className="rounded-xl bg-white border border-zinc-200 p-4 flex flex-col justify-between gap-3"
             >
               <div className="flex items-start gap-3">
-                <div className="h-16 w-16 shrink-0 rounded-lg bg-slate-50 border border-slate-200 overflow-hidden flex items-center justify-center">
+                <div className="h-16 w-16 shrink-0 rounded-lg bg-stone-50 border border-zinc-200 overflow-hidden flex items-center justify-center">
                   {p.image_url ? (
                     <img
                       src={p.image_url}
@@ -823,48 +823,48 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
                       className="h-full w-full object-cover"
                     />
                   ) : (
-                    <Package className="w-6 h-6 text-slate-400" />
+                    <Package className="w-6 h-6 text-zinc-400" />
                   )}
                 </div>
                 <div className="min-w-0 flex-1 space-y-0.5">
-                  <p className="text-sm font-bold text-slate-900 truncate">
+                  <p className="text-sm font-bold text-zinc-900 truncate">
                     {p.name}
                   </p>
                   <p
                     className="text-xs font-mono font-bold tabular-nums"
-                    style={{ color: accentColor }}
+                    style={{ color: accentColor || '#0F4C46' }}
                   >
                     {formatRupiah(p.price_idr)} / {p.unit}
                   </p>
-                  <p className="text-[11px] font-mono tabular-nums text-slate-500">
+                  <p className="text-[11px] font-mono tabular-nums text-zinc-500">
                     Modal {formatRupiah(p.cost_price_idr ?? 0)} ·{' '}
                     <span
                       className={
                         p.price_idr - (p.cost_price_idr ?? 0) >= 0
-                          ? 'text-emerald-700 font-semibold'
-                          : 'text-rose-600 font-semibold'
+                          ? 'text-teal-800 font-semibold'
+                          : 'text-rose-700 font-semibold'
                       }
                     >
                       Profit {p.price_idr - (p.cost_price_idr ?? 0) >= 0 ? '+' : ''}
                       {formatRupiah(p.price_idr - (p.cost_price_idr ?? 0))}
                     </span>
                   </p>
-                  <p className="text-xs text-slate-500 font-mono tabular-nums">
-                    Stok: <strong className="text-slate-800">{p.stock}</strong> · Terjual:{' '}
+                  <p className="text-xs text-zinc-500 font-mono tabular-nums">
+                    Stok: <strong className="text-zinc-800">{p.stock}</strong> · Terjual:{' '}
                     {p.sold_count || 0}
                   </p>
                   {p.estimated_delivery_text && (
-                    <p className="text-[11px] text-slate-600 truncate">
+                    <p className="text-[11px] text-zinc-600 truncate">
                       Estimasi: {p.estimated_delivery_text}
                     </p>
                   )}
                 </div>
               </div>
 
-              <div className="flex items-center justify-between pt-3 border-t border-slate-100 text-xs">
+              <div className="flex items-center justify-between pt-3 border-t border-zinc-100 text-xs">
                 <span
                   className={`font-semibold ${
-                    p.is_active ? 'text-emerald-700' : 'text-slate-400'
+                    p.is_active ? 'text-teal-800' : 'text-zinc-400'
                   }`}
                 >
                   {p.is_active ? 'Aktif' : 'Nonaktif'}
@@ -878,14 +878,14 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
                           await onDeleteProduct(p.id);
                           setConfirmDeleteId(null);
                         }}
-                        className="rounded-lg bg-rose-600 px-3 py-1.5 font-semibold text-white hover:bg-rose-700 min-h-[34px]"
+                        className="rounded-lg bg-rose-700 px-3 py-1.5 font-semibold text-white hover:bg-rose-800 min-h-[34px]"
                       >
                         Ya, Hapus
                       </button>
                       <button
                         type="button"
                         onClick={() => setConfirmDeleteId(null)}
-                        className="rounded-lg border border-slate-300 px-3 py-1.5 font-medium text-slate-600 min-h-[34px]"
+                        className="rounded-lg border border-zinc-300 px-3 py-1.5 font-medium text-zinc-600 min-h-[34px]"
                       >
                         Batal
                       </button>
@@ -895,7 +895,7 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
                       <button
                         type="button"
                         onClick={() => openEditForm(p)}
-                        className="rounded-lg border border-slate-200 px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-50 min-h-[34px]"
+                        className="rounded-lg border border-zinc-200 px-3 py-1.5 font-semibold text-zinc-700 hover:bg-stone-50 min-h-[34px]"
                       >
                         Ubah
                       </button>
@@ -903,7 +903,7 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
                         type="button"
                         onClick={() => setConfirmDeleteId(p.id)}
                         aria-label={`Hapus ${p.name}`}
-                        className="flex h-8 w-8 items-center justify-center rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50"
+                        className="flex h-8 w-8 items-center justify-center rounded-lg border border-rose-200 text-rose-700 hover:bg-rose-50"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>

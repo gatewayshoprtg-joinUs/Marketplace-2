@@ -39,7 +39,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   storeConfig,
   onLoginSuccess,
 }) => {
-  const accent = storeConfig.primary_color || '#EA580C';
+  const accent = storeConfig.primary_color || '#0F4C46';
 
   const [adminCodeMode, setAdminCodeMode] = useState(false);
   const [adminCode, setAdminCode] = useState('');
@@ -97,11 +97,11 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   };
 
   return (
-    <div className="min-h-dvh bg-[#F8F7F4] text-slate-900 flex flex-col justify-between px-5 sm:px-8 pt-[max(2.5rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))]">
-      <div className="w-full max-w-sm mx-auto flex-1 flex flex-col justify-center py-6">
-        <div className="rounded-3xl bg-white border border-slate-200/80 shadow-sm p-6 sm:p-7 space-y-6">
+    <div className="min-h-dvh bg-[#F7F7F5] text-zinc-900 flex flex-col justify-between px-5 sm:px-8 pt-[max(2.5rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))]">
+      <div className="w-full max-w-md mx-auto flex-1 flex flex-col justify-center py-6">
+        <div className="rounded-2xl bg-white border border-zinc-200 shadow-sm p-6 sm:p-8 space-y-6">
           {/* Logo & Judul */}
-          <div className="flex flex-col items-center text-center space-y-2.5">
+          <div className="flex flex-col items-center text-center space-y-3">
             <StoreLogo
               size="lg"
               logoUrl={storeConfig.logo_url}
@@ -110,19 +110,19 @@ export const LoginPage: React.FC<LoginPageProps> = ({
             />
             {adminCodeMode ? (
               <div className="space-y-1 pt-1">
-                <h1 className="font-display text-lg font-bold text-slate-900">
+                <h1 className="font-display text-xl font-bold text-zinc-900 tracking-tight">
                   Kode Unik
                 </h1>
-                <p className="text-xs text-slate-500 leading-relaxed">
+                <p className="text-xs text-zinc-500 leading-relaxed">
                   Masukkan kode unik untuk masuk ke dashboard pengelolaan.
                 </p>
               </div>
             ) : (
               <div className="space-y-1 pt-1">
-                <h1 className="font-display text-lg font-bold text-slate-900">
+                <h1 className="font-display text-xl font-bold text-zinc-900 tracking-tight">
                   Masuk ke {storeConfig.store_name}
                 </h1>
-                <p className="text-xs text-slate-500 leading-relaxed">
+                <p className="text-xs text-zinc-500 leading-relaxed max-w-xs">
                   Belanja kebutuhan harian satu kabupaten, bayar tunai di tempat (COD) saat pesanan tiba.
                 </p>
               </div>
@@ -142,11 +142,11 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                 type="button"
                 onClick={handleGoogleLogin}
                 disabled={googleLoading}
-                className="relative w-full h-12 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 active:scale-[0.99] transition-all flex items-center justify-center px-4 text-sm font-semibold text-slate-800 shadow-xs"
+                className="relative w-full h-12 rounded-xl border border-zinc-300 bg-white hover:bg-stone-50 hover:border-teal-800/50 active:scale-[0.99] transition-all flex items-center justify-center px-4 text-sm font-semibold text-zinc-900"
               >
                 <span className="absolute left-4 flex items-center justify-center">
                   {googleLoading ? (
-                    <Loader2 className="w-5 h-5 animate-spin text-slate-500" />
+                    <Loader2 className="w-5 h-5 animate-spin text-zinc-500" />
                   ) : (
                     <GoogleIcon />
                   )}
@@ -154,41 +154,41 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                 <span>Masuk dengan Google</span>
               </button>
 
-              <label className="flex items-center justify-center gap-2 cursor-pointer select-none text-xs text-slate-500 pt-1">
+              <label className="flex items-center justify-center gap-2 cursor-pointer select-none text-xs text-zinc-600 pt-1">
                 <input
                   type="checkbox"
                   checked={stayLoggedIn}
                   onChange={(e) => setStayLoggedIn(e.target.checked)}
-                  className="h-4 w-4 rounded border-slate-300 accent-[#EA580C]"
+                  className="h-4 w-4 rounded border-zinc-300 accent-teal-800"
                 />
                 <span>Tetap login di perangkat ini</span>
               </label>
 
-              <div className="pt-3 border-t border-slate-100 text-center">
+              <div className="pt-3 border-t border-zinc-100 text-center">
                 <button
                   type="button"
                   onClick={() => {
                     setAdminCodeMode(true);
                     setErrorMsg(null);
                   }}
-                  className="text-xs font-semibold text-slate-500 hover:text-slate-800 underline underline-offset-4 py-1"
+                  className="text-xs font-semibold text-teal-800 hover:text-teal-900 underline underline-offset-4 py-1"
                 >
                   Kode Unik
                 </button>
               </div>
             </div>
           ) : (
-            /* Masuk Penjual / Admin — Eksklusif Kode Unik */
+            /* Masuk Pengelola — Eksklusif Kode Unik */
             <form onSubmit={handleAdminCodeLogin} className="space-y-4">
               <div>
                 <label
                   htmlFor="admin-unique-code"
-                  className="block text-xs font-semibold text-slate-700 mb-1.5"
+                  className="block text-xs font-semibold text-zinc-700 mb-1.5"
                 >
                   Kode Unik
                 </label>
-                <div className="flex items-center gap-2.5 rounded-xl border border-slate-300 focus-within:border-[#EA580C] bg-white px-3.5 h-12 transition-colors">
-                  <KeyRound className="w-4 h-4 text-slate-400 shrink-0" />
+                <div className="flex items-center gap-2.5 rounded-xl border border-zinc-300 focus-within:border-teal-800 bg-white px-3.5 h-12 transition-colors">
+                  <KeyRound className="w-4 h-4 text-zinc-400 shrink-0" />
                   <input
                     id="admin-unique-code"
                     type={showCode ? 'text' : 'password'}
@@ -197,13 +197,13 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                     value={adminCode}
                     onChange={(e) => setAdminCode(e.target.value)}
                     placeholder="Masukkan kode unik"
-                    className="w-full min-w-0 bg-transparent text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none font-mono"
+                    className="w-full min-w-0 bg-transparent text-sm text-zinc-900 placeholder:text-zinc-400 focus:outline-none font-mono"
                   />
                   <button
                     type="button"
                     onClick={() => setShowCode((v) => !v)}
                     aria-label={showCode ? 'Sembunyikan kode' : 'Lihat kode'}
-                    className="p-1 text-slate-400 hover:text-slate-600 shrink-0"
+                    className="p-1 text-zinc-400 hover:text-zinc-700 shrink-0"
                   >
                     {showCode ? (
                       <Eye className="w-4 h-4" />
@@ -214,12 +214,12 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                 </div>
               </div>
 
-              <label className="flex items-center gap-2 cursor-pointer select-none text-xs text-slate-600">
+              <label className="flex items-center gap-2 cursor-pointer select-none text-xs text-zinc-600">
                 <input
                   type="checkbox"
                   checked={stayLoggedIn}
                   onChange={(e) => setStayLoggedIn(e.target.checked)}
-                  className="h-4 w-4 rounded border-slate-300 accent-[#EA580C]"
+                  className="h-4 w-4 rounded border-zinc-300 accent-teal-800"
                 />
                 <span>Tetap login di perangkat ini</span>
               </label>
@@ -228,24 +228,24 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                 type="submit"
                 disabled={!adminCode.trim() || loading}
                 style={adminCode.trim() ? { backgroundColor: accent } : undefined}
-                className={`w-full h-12 rounded-xl text-sm font-bold transition-all flex items-center justify-center gap-2 ${
+                className={`w-full h-12 rounded-xl text-sm font-semibold transition-all flex items-center justify-center gap-2 ${
                   adminCode.trim()
-                    ? 'text-white shadow-sm hover:opacity-95 active:scale-[0.99]'
-                    : 'bg-slate-200 text-slate-400 cursor-not-allowed'
+                    ? 'text-white hover:opacity-95 active:scale-[0.99]'
+                    : 'bg-zinc-200 text-zinc-400 cursor-not-allowed'
                 }`}
               >
                 {loading && <Loader2 className="w-4 h-4 animate-spin" />}
                 <span>Masuk dengan Kode Unik</span>
               </button>
 
-              <div className="pt-2 border-t border-slate-100 text-center">
+              <div className="pt-2 border-t border-zinc-100 text-center">
                 <button
                   type="button"
                   onClick={() => {
                     setAdminCodeMode(false);
                     setErrorMsg(null);
                   }}
-                  className="text-xs font-semibold text-[#2563EB] hover:underline py-1"
+                  className="text-xs font-semibold text-teal-800 hover:underline py-1"
                 >
                   Kembali ke Masuk Pembeli (Google)
                 </button>
@@ -256,13 +256,13 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       </div>
 
       {/* Footer Syarat Layanan & Kebijakan Privasi */}
-      <footer className="w-full max-w-sm mx-auto text-center text-xs text-slate-500 leading-relaxed pt-4">
+      <footer className="w-full max-w-md mx-auto text-center text-xs text-zinc-500 leading-relaxed pt-4">
         <p>Dengan masuk, kamu menyetujui</p>
         <p className="mt-0.5">
           <button
             type="button"
             onClick={() => setLegalModal('terms')}
-            className="text-[#2563EB] hover:underline font-medium"
+            className="text-teal-800 hover:underline font-medium"
           >
             SYARAT LAYANAN
           </button>
@@ -270,7 +270,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
           <button
             type="button"
             onClick={() => setLegalModal('privacy')}
-            className="text-[#2563EB] hover:underline font-medium"
+            className="text-teal-800 hover:underline font-medium"
           >
             KEBIJAKAN PRIVASI
           </button>
@@ -278,22 +278,22 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       </footer>
 
       {legalModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-end sm:items-center justify-center p-4">
-          <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl space-y-3">
+        <div className="fixed inset-0 z-50 bg-zinc-950/40 backdrop-blur-xs flex items-end sm:items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white border border-zinc-200 p-5 shadow-xl space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="text-base font-bold text-slate-900">
+              <h2 className="font-display text-base font-bold text-zinc-900">
                 {legalModal === 'terms' ? 'Syarat Layanan' : 'Kebijakan Privasi'}
               </h2>
               <button
                 type="button"
                 onClick={() => setLegalModal(null)}
                 aria-label="Tutup"
-                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                className="p-1.5 rounded-lg text-zinc-400 hover:bg-stone-100 hover:text-zinc-700"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <p className="text-xs text-slate-600 leading-relaxed">
+            <p className="text-xs text-zinc-600 leading-relaxed">
               {legalModal === 'terms'
                 ? `${storeConfig.store_name} melayani pembelian kebutuhan harian dalam satu wilayah kabupaten dengan metode pembayaran tunai di tempat (COD) saat pesanan tiba dan ongkos kirim dihitung sesuai jarak rute jalan.`
                 : `${storeConfig.store_name} hanya menggunakan data profil dan titik lokasi GPS Anda untuk keperluan pengisian alamat pengantaran, perhitungan estimasi ongkir COD, serta kelancaran pengantaran pesanan.`}
@@ -302,7 +302,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               type="button"
               onClick={() => setLegalModal(null)}
               style={{ backgroundColor: accent }}
-              className="w-full h-10 rounded-xl text-xs font-bold text-white"
+              className="w-full h-10 rounded-lg text-xs font-semibold text-white hover:opacity-95"
             >
               Mengerti
             </button>

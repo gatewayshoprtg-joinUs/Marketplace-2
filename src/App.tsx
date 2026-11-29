@@ -277,7 +277,7 @@ export default function App() {
 
   if (!authChecked) {
     return (
-      <div className="min-h-dvh bg-white flex items-center justify-center">
+      <div className="min-h-dvh bg-[#F7F7F5] flex items-center justify-center">
         <StoreLogo
           size="lg"
           logoUrl={storeConfig.logo_url}
@@ -308,16 +308,16 @@ export default function App() {
   const isDedicatedAdminView = route === 'admin' && profile.role === 'admin';
 
   return (
-    <div className="min-h-dvh flex flex-col bg-[#F8F7F4] text-slate-900 overflow-x-clip">
+    <div className="min-h-dvh flex flex-col bg-[#F7F7F5] text-zinc-900 overflow-x-clip">
       {!isDedicatedAdminView && profile.role === 'admin' && (
-        <div className="bg-slate-900 text-white px-4 py-2 text-xs flex items-center justify-between gap-3">
-          <span className="font-medium text-slate-300">
+        <div className="bg-[#0F4C46] text-white px-4 py-2 text-xs flex items-center justify-between gap-3">
+          <span className="font-medium text-teal-100">
             Pratinjau Etalase Pembeli
           </span>
           <button
             type="button"
             onClick={() => handleNavigate('admin')}
-            className="rounded-lg bg-white/10 hover:bg-white/20 px-3 py-1.5 font-semibold text-white transition-colors"
+            className="rounded-lg bg-white/15 hover:bg-white/25 px-3 py-1.5 font-semibold text-white transition-colors"
           >
             Kembali ke Pusat Penjual
           </button>
@@ -519,7 +519,7 @@ export default function App() {
       </main>
 
       {!isDedicatedAdminView && (
-        <footer className="hidden md:block border-t border-slate-200 bg-white py-5 px-6 text-xs text-slate-500">
+        <footer className="hidden md:block border-t border-zinc-200 bg-white py-5 px-6 text-xs text-zinc-500">
           <div className="mx-auto max-w-7xl flex flex-wrap items-center justify-between gap-3">
             <span>
               &copy; {new Date().getFullYear()} {storeConfig.store_name} · Marketplace Lokal COD Satu Kabupaten

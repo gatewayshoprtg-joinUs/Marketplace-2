@@ -189,7 +189,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onSelectOrderNotif = () => {},
   onNavigate,
 }) => {
-  const accent = primaryColor || '#EA580C';
+  const accent = primaryColor || '#0F4C46';
   const unreadOrderCount = orders.filter(
     (ord) => seenOrderSignatures[ord.id] !== getOrderNotificationSignature(ord)
   ).length;
@@ -206,63 +206,63 @@ export const Navbar: React.FC<NavbarProps> = ({
     },
     {
       id: 'categories',
-      label: 'Kategori',
+      label: 'Produk & Kategori',
       renderIcon: (a) => <NavCategoryIcon active={a} className="w-4 h-4" />,
     },
     {
       id: 'orders',
-      label: 'Pesanan',
+      label: 'Pesanan Saya',
       renderIcon: (a) => <NavOrderIcon active={a} className="w-4 h-4" />,
     },
     {
       id: 'account',
-      label: 'Akun',
+      label: 'Profil Saya',
       renderIcon: (a) => <NavAccountIcon active={a} className="w-4 h-4" />,
     },
   ];
 
   return (
     <>
-      {/* Desktop Top Bar — 3-zone contract */}
-      <header
-        style={{ backgroundColor: accent }}
-        className="hidden md:block sticky top-0 z-30 h-[68px] text-white border-b border-white/10"
-      >
-        <div className="mx-auto flex h-full max-w-7xl items-center justify-between gap-8 px-6">
+      {/* Desktop Top Bar — Marketplace-New translucent white 3-zone contract */}
+      <header className="hidden md:block sticky top-0 z-40 h-16 bg-white/95 backdrop-blur-md border-b border-zinc-200/90 no-print">
+        <div className="mx-auto flex h-full max-w-7xl items-center justify-between gap-6 px-6">
           {/* Zone 1: Brand logo & wordmark */}
           <button
             type="button"
             onClick={() => onNavigate('home')}
-            className="inline-flex items-center gap-2.5 font-display text-xl font-extrabold tracking-tight text-white whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-2.5 font-display text-xl font-bold tracking-tight text-zinc-900 hover:text-teal-800 transition-colors whitespace-nowrap shrink-0 min-h-[44px]"
           >
             {logoUrl && logoUrl.trim() && (
               <img
                 src={logoUrl.trim()}
                 alt={logoText}
-                className="w-8 h-8 rounded-lg object-contain bg-white p-0.5 shrink-0"
+                className="w-8 h-8 rounded-lg object-contain border border-zinc-200 bg-white p-0.5 shrink-0"
               />
             )}
             <span>{logoText}</span>
           </button>
 
           {/* Zone 2: Concise single-line nav links */}
-          <nav className="flex items-center gap-6 text-sm font-medium text-white/90">
+          <nav className="flex items-center gap-6 text-sm font-medium text-zinc-600">
             {navItems.map((item) => {
-              const active = route === item.id;
+              const active =
+                route === item.id ||
+                (item.id === 'categories' && route === 'product');
               const badge = item.id === 'orders' ? unreadOrderCount : 0;
               return (
                 <button
                   key={item.id}
                   type="button"
                   onClick={() => onNavigate(item.id)}
-                  className={`inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 py-1.5 transition-colors hover:text-white ${
-                    active ? 'text-white underline underline-offset-8 decoration-2 font-semibold' : ''
+                  className={`inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 py-1.5 transition-colors hover:text-zinc-900 ${
+                    active
+                      ? 'text-zinc-900 font-semibold underline underline-offset-8 decoration-teal-800 decoration-2'
+                      : ''
                   }`}
                 >
-                  {item.renderIcon(active)}
                   <span>{item.label}</span>
                   {badge > 0 && (
-                    <span className="min-w-[18px] h-[18px] rounded-full bg-slate-900 px-1 text-[10px] font-bold text-white flex items-center justify-center tabular-nums">
+                    <span className="min-w-[18px] h-[18px] rounded-full bg-rose-700 px-1 text-[10px] font-mono font-semibold text-white flex items-center justify-center tabular-nums">
                       {badge > 99 ? '99+' : badge}
                     </span>
                   )}
@@ -271,13 +271,14 @@ export const Navbar: React.FC<NavbarProps> = ({
             })}
           </nav>
 
-          {/* Zone 3: 1 primary action (Keranjang) + order notification bell + optional PWA install */}
-          <div className="flex items-center gap-2.5 shrink-0">
+          {/* Zone 3: PWA install + notification bell + Keranjang primary CTA */}
+          <div className="flex items-center gap-2 shrink-0">
             <PWAInstallButton variant="header" />
             <BuyerOrderNotifications
               orders={orders}
               seenSignatures={seenOrderSignatures}
               accentColor={accent}
+              variant="light"
               onMarkRead={onMarkOrderNotifRead}
               onMarkAllRead={onMarkAllOrderNotifsRead}
               onSelectOrder={onSelectOrderNotif}
@@ -286,16 +287,12 @@ export const Navbar: React.FC<NavbarProps> = ({
             <button
               type="button"
               onClick={() => onNavigate('cart')}
-              className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2 text-sm font-bold text-slate-900 shadow-sm hover:bg-orange-50 transition-colors whitespace-nowrap shrink-0 min-h-[40px]"
+              style={{ backgroundColor: accent }}
+              className="inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs sm:text-sm font-semibold text-white hover:opacity-95 transition-opacity whitespace-nowrap shrink-0 min-h-[40px]"
             >
-              <span style={{ color: accent }}>
-                <NavCartIcon active className="w-4 h-4" />
-              </span>
+              <NavCartIcon active className="w-4 h-4 text-white" />
               <span>Keranjang</span>
-              <span
-                style={{ color: accent }}
-                className="tabular-nums font-mono text-xs font-bold"
-              >
+              <span className="tabular-nums font-mono text-xs font-semibold text-white/95">
                 ({cartCount})
               </span>
             </button>
@@ -303,70 +300,71 @@ export const Navbar: React.FC<NavbarProps> = ({
         </div>
       </header>
 
-      {/* Mobile Fixed Bottom Navigation — Modern Duotone Touch Buttons */}
+      {/* Mobile Fixed Bottom Navigation — Marketplace-New flat 5-col bar with top indicator */}
       <nav
         aria-label="Navigasi utama"
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 rounded-t-2xl bg-white/95 backdrop-blur-md border-t border-slate-200/90 shadow-[0_-6px_24px_rgba(15,23,42,0.06)] pb-safe"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-40 pb-safe fixed-gpu bg-white/95 backdrop-blur-md border-t border-zinc-200/90 shadow-[0_-4px_18px_rgba(0,0,0,0.05)] select-none no-print"
       >
-        <div className="grid grid-cols-5 h-[64px] items-center px-1">
+        <div className="grid grid-cols-5 h-[60px] max-w-xl mx-auto">
           {[
             {
               id: 'home' as AppRoute,
               label: 'Beranda',
-              render: (a: boolean) => <NavHomeIcon active={a} />,
+              render: (a: boolean) => <NavHomeIcon active={a} className="w-[21px] h-[21px]" />,
             },
             {
               id: 'categories' as AppRoute,
-              label: 'Kategori',
-              render: (a: boolean) => <NavCategoryIcon active={a} />,
+              label: 'Produk',
+              render: (a: boolean) => <NavCategoryIcon active={a} className="w-[21px] h-[21px]" />,
             },
             {
               id: 'cart' as AppRoute,
               label: 'Keranjang',
               badge: cartCount,
-              render: (a: boolean) => <NavCartIcon active={a} />,
+              render: (a: boolean) => <NavCartIcon active={a} className="w-[21px] h-[21px]" />,
             },
             {
               id: 'orders' as AppRoute,
               label: 'Pesanan',
               badge: unreadOrderCount,
-              render: (a: boolean) => <NavOrderIcon active={a} />,
+              render: (a: boolean) => <NavOrderIcon active={a} className="w-[21px] h-[21px]" />,
             },
             {
               id: 'account' as AppRoute,
-              label: 'Akun',
-              render: (a: boolean) => <NavAccountIcon active={a} />,
+              label: 'Profil',
+              render: (a: boolean) => <NavAccountIcon active={a} className="w-[21px] h-[21px]" />,
             },
           ].map((tab) => {
             const active =
               route === tab.id ||
-              (tab.id === 'cart' && route === 'checkout');
+              (tab.id === 'cart' && route === 'checkout') ||
+              (tab.id === 'categories' && route === 'product');
             return (
               <button
                 key={tab.id}
                 type="button"
                 onClick={() => onNavigate(tab.id)}
-                className="group relative flex min-w-0 flex-col items-center justify-center min-h-[48px] py-1 text-[10px] font-semibold tracking-tight transition-transform duration-150 active:scale-95"
-                style={active ? { color: accent } : { color: '#64748B' }}
+                className={`relative flex flex-col items-center justify-center gap-0.5 min-h-[44px] px-1 transition-colors ${
+                  active ? 'text-teal-800' : 'text-zinc-500 hover:text-zinc-800'
+                }`}
               >
-                <div
-                  className={`relative flex h-8 w-10 sm:w-12 items-center justify-center rounded-xl transition-colors duration-150 ${
-                    active ? 'bg-orange-50' : 'group-hover:bg-slate-100/70'
-                  }`}
-                >
+                {active && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute top-0 left-1/2 -translate-x-1/2 w-8 h-[2.5px] rounded-b-full bg-teal-800"
+                  />
+                )}
+                <div className="relative flex items-center justify-center">
                   {tab.render(active)}
                   {typeof tab.badge === 'number' && tab.badge > 0 && (
-                    <span
-                      style={{ backgroundColor: accent }}
-                      className="absolute -top-1 right-0.5 sm:right-1 min-w-[18px] h-[18px] rounded-full px-1 text-[10px] font-bold text-white ring-2 ring-white flex items-center justify-center tabular-nums"
-                    >
+                    <span className="absolute -top-1.5 -right-2.5 min-w-[17px] h-[17px] rounded-full bg-rose-700 px-1 text-[10px] font-mono font-semibold text-white ring-2 ring-white flex items-center justify-center tabular-nums">
                       {tab.badge > 99 ? '99+' : tab.badge}
                     </span>
                   )}
                 </div>
                 <span
-                  className={`mt-0.5 truncate max-w-full px-0.5 leading-tight ${
-                    active ? 'font-bold' : 'font-medium'
+                  className={`text-[10.5px] leading-tight tracking-tight truncate max-w-full ${
+                    active ? 'font-bold text-teal-900' : 'font-medium'
                   }`}
                 >
                   {tab.label}
