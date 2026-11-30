@@ -23,9 +23,6 @@ import {
 interface AdminOrdersViewProps {
   orders: Order[];
   accentColor: string;
-  shippingInputs: Record<string, number>;
-  onChangeShippingInput: (orderId: string, value: number) => void;
-  onSetFinalShipping: (orderId: string, note: string) => Promise<void>;
   onUpdateOrderStatus: (
     orderId: string,
     status: OrderStatus,
@@ -55,9 +52,6 @@ const NEXT_STAGE_CTA: Partial<
 export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
   orders,
   accentColor,
-  shippingInputs,
-  onChangeShippingInput,
-  onSetFinalShipping,
   onUpdateOrderStatus,
 }) => {
   const [statusFilter, setStatusFilter] = useState<'all' | OrderStatus>('all');
@@ -67,7 +61,6 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
   >({});
   const [cancelingOrderId, setCancelingOrderId] = useState<string | null>(null);
   const [cancelReason, setCancelReason] = useState('');
-  const [shippingNotes, setShippingNotes] = useState<Record<string, string>>({});
   const [busyOrderId, setBusyOrderId] = useState<string | null>(null);
 
   const statusCounts = useMemo(() => {
@@ -105,18 +98,6 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
         setCancelingOrderId(null);
         setCancelReason('');
       }
-    } finally {
-      setBusyOrderId(null);
-    }
-  };
-
-  const handleShippingSave = async (orderId: string) => {
-    setBusyOrderId(orderId);
-    try {
-      await onSetFinalShipping(
-        orderId,
-        shippingNotes[orderId]?.trim() || 'Ongkir final dikonfirmasi penjual'
-      );
     } finally {
       setBusyOrderId(null);
     }
@@ -348,7 +329,7 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                       </div>
                     </div>
 
-                    {/* Kolom Kanan: Rincian COD & Penetapan Ongkir */}
+                    {/* Kolom Kanan: Rincian Jarak & Penagihan COD */}
                     <div className="lg:col-span-5 rounded-lg bg-stone-50 border border-zinc-200/80 p-4 flex flex-col justify-between gap-4 text-xs">
                       <div className="space-y-2">
                         <p className="font-semibold text-zinc-900">
@@ -388,46 +369,6 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                           </p>
                         )}
                       </div>
-
-                      {ord.status !== 'selesai' && ord.status !== 'dibatalkan' && (
-                        <div className="space-y-2 pt-3 border-t border-zinc-200">
-                          <label className="block text-[11px] font-semibold text-zinc-700">
-                            Sesuaikan Ongkir Final (Rp)
-                          </label>
-                          <div className="flex items-center gap-2">
-                            <input
-                              type="number"
-                              min="0"
-                              step="500"
-                              value={shippingInputs[ord.id] ?? ord.shipping_fee_idr}
-                              onChange={(e) =>
-                                onChangeShippingInput(ord.id, Number(e.target.value))
-                              }
-                              className="w-28 h-9 rounded-lg border border-zinc-300 bg-white px-2.5 text-xs font-mono tabular-nums focus:border-teal-800 focus:outline-none"
-                            />
-                            <input
-                              type="text"
-                              value={shippingNotes[ord.id] || ''}
-                              onChange={(e) =>
-                                setShippingNotes((prev) => ({
-                                  ...prev,
-                                  [ord.id]: e.target.value,
-                                }))
-                              }
-                              placeholder="Catatan ongkir (opsional)"
-                              className="flex-1 min-w-0 h-9 rounded-lg border border-zinc-300 bg-white px-2.5 text-xs focus:border-teal-800 focus:outline-none"
-                            />
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() => handleShippingSave(ord.id)}
-                              className="rounded-lg bg-zinc-900 px-3 py-2 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-50 whitespace-nowrap shrink-0 min-h-[36px]"
-                            >
-                              Simpan
-                            </button>
-                          </div>
-                        </div>
-                      )}
                     </div>
                   </div>
 

@@ -1,0 +1,350 @@
+openapi: 3.0.3
+info:
+  title: Pasar Lokal COD Marketplace API
+  version: 1.0.0
+  description: >
+    REST API Go untuk marketplace lokal satu kabupaten dengan metode pembayaran COD,
+    autentikasi Google via Supabase Auth Bearer token, dan perhitungan ongkir berbasis jarak rute jalan.
+servers:
+  - url: http://localhost:8080
+    description: Lokal Development
+  - url: https://api.domainanda.com
+    description: Produksi VPS Hostinger
+
+components:
+  securitySchemes:
+    SupabaseBearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Access token dari Supabase Auth (Google Sign-In).
+  schemas:
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+
+paths:
+  /health:
+    get:
+      summary: Cek kesehatan server & koneksi PostgreSQL
+      security: []
+      responses:
+        '200':
+          description: Server sehat (`{"status":"ok"}`)
+        '503':
+          description: Koneksi database gagal
+
+  /api/store/config:
+    get:
+      summary: Konfigurasi publik toko (nama, warna, tarif dasar, status rute)
+      security: []
+      responses:
+        '200':
+          description: Konfigurasi publik toko
+
+  /api/categories:
+    get:
+      summary: Daftar kategori aktif
+      security: []
+      responses:
+        '200':
+          description: Daftar kategori
+
+  /api/products:
+    get:
+      summary: Daftar produk aktif dengan stok > 0
+      security: []
+      parameters:
+        - in: query
+          name: category
+          schema:
+            type: string
+        - in: query
+          name: q
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Daftar produk
+
+  /api/products/{id}:
+    get:
+      summary: Detail satu produk aktif
+      security: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Detail produk
+        '400':
+          description: ID tidak valid
+        '404':
+          description: Produk tidak ditemukan
+
+  /api/products/{id}/reviews:
+    get:
+      summary: Ringkasan rating bintang & daftar testimoni terverifikasi produk
+      security: []
+      responses:
+        '200':
+          description: Ringkasan rating dan daftar ulasan pembeli
+        '404':
+          description: Produk tidak ditemukan
+    post:
+      summary: Kirim atau perbarui rating bintang & ulasan singkat (hanya pembeli dengan pesanan selesai)
+      security:
+        - SupabaseBearerAuth: []
+      responses:
+        '201':
+          description: Testimoni berhasil dibuat
+        '200':
+          description: Testimoni diperbarui
+        '400':
+          description: Rating atau panjang ulasan tidak valid
+        '401':
+          description: Wajib login terlebih dahulu
+        '403':
+          description: Pembeli belum memiliki pesanan selesai untuk produk ini
+
+  /api/products/{id}/review-eligibility:
+    get:
+      summary: Cek apakah pembeli berhak menulis ulasan pada produk ini
+      security:
+        - SupabaseBearerAuth: []
+      responses:
+        '200':
+          description: Status kelayakan ulasan & testimoni sebelumnya jika ada
+
+  /api/me:
+    get:
+      summary: Profil pengguna terautentikasi & status admin (ditentukan server via ADMIN_EMAIL)
+      security:
+        - SupabaseBearerAuth: []
+      responses:
+        '200':
+          description: Profil pengguna
+        '401':
+          description: Token hilang/tidak valid
+    put:
+      summary: Perbarui nama & nomor telepon pembeli
+      security:
+        - SupabaseBearerAuth: []
+      responses:
+        '200':
+          description: Profil diperbarui
+    delete:
+      summary: Hapus alamat & anonimkan profil akun pembeli
+      security:
+        - SupabaseBearerAuth: []
+      responses:
+        '200':
+          description: Data akun dihapus
+
+  /api/addresses:
+    get:
+      summary: Daftar alamat milik pembeli yang sedang login
+      security:
+        - SupabaseBearerAuth: []
+      responses:
+        '200':
+          description: Daftar alamat pribadi
+    post:
+      summary: Tambah alamat baru pembeli beserta koordinat pin peta
+      security:
+        - SupabaseBearerAuth: []
+      responses:
+        '201':
+          description: Alamat dibuat
+        '400':
+          description: Validasi alamat atau koordinat gagal
+
+  /api/addresses/{id}:
+    put:
+      summary: Ubah alamat milik pembeli
+      security:
+        - SupabaseBearerAuth: []
+      responses:
+        '200':
+          description: Alamat diperbarui
+        '404':
+          description: Alamat tidak ditemukan atau milik pembeli lain
+    delete:
+      summary: Hapus alamat milik pembeli
+      security:
+        - SupabaseBearerAuth: []
+      responses:
+        '200':
+          description: Alamat dihapus
+
+  /api/checkout/quote:
+    post:
+      summary: Hitung estimasi subtotal, jarak rute jalan, ongkir, dan total COD
+      security:
+        - SupabaseBearerAuth: []
+      responses:
+        '200':
+          description: Estimasi ongkir atau status pending_confirmation jika rute belum aktif
+        '409':
+          description: Stok produk tidak mencukupi
+        '422':
+          description: Alamat berada di luar radius layanan
+
+  /api/orders:
+    get:
+      summary: Riwayat pesanan milik pembeli yang sedang login
+      security:
+        - SupabaseBearerAuth: []
+      responses:
+        '200':
+          description: Daftar pesanan pribadi
+    post:
+      summary: Buat pesanan COD baru (validasi stok atomik & hitung ulang harga di server)
+      security:
+        - SupabaseBearerAuth: []
+      responses:
+        '201':
+          description: Pesanan COD dibuat dengan status menunggu_konfirmasi
+        '400':
+          description: Validasi form/koordinat/konfirmasi COD gagal
+        '401':
+          description: Wajib login terlebih dahulu
+        '409':
+          description: Stok produk habis/kurang
+        '422':
+          description: Lokasi di luar radius layanan
+
+  /api/orders/{id}:
+    get:
+      summary: Detail satu pesanan milik pembeli (beserta item & riwayat status)
+      security:
+        - SupabaseBearerAuth: []
+      responses:
+        '200':
+          description: Detail pesanan
+        '404':
+          description: Tidak ditemukan atau milik pembeli lain
+
+  /api/orders/{id}/cancel:
+    post:
+      summary: Batalkan pesanan oleh pembeli (hanya sebelum status disiapkan)
+      security:
+        - SupabaseBearerAuth: []
+      responses:
+        '200':
+          description: Pesanan dibatalkan & stok dikembalikan
+        '409':
+          description: Pesanan sudah disiapkan/dikirim sehingga tidak bisa dibatalkan
+
+  /api/admin/dashboard:
+    get:
+      summary: Ringkasan toko untuk admin tunggal (ADMIN_EMAIL)
+      security:
+        - SupabaseBearerAuth: []
+      responses:
+        '200':
+          description: Ringkasan pesanan baru, aktif, penjualan selesai, dan stok rendah
+        '403':
+          description: Akses ditolak (bukan admin)
+
+  /api/admin/products:
+    get:
+      summary: Daftar seluruh produk (termasuk nonaktif & stok 0) khusus admin
+      security:
+        - SupabaseBearerAuth: []
+      responses:
+        '200':
+          description: Daftar produk
+    post:
+      summary: Tambah produk baru (admin)
+      security:
+        - SupabaseBearerAuth: []
+      responses:
+        '201':
+          description: Produk dibuat
+
+  /api/admin/products/{id}:
+    put:
+      summary: Ubah produk & stok (admin)
+      security:
+        - SupabaseBearerAuth: []
+      responses:
+        '200':
+          description: Produk diperbarui
+    delete:
+      summary: Hapus atau nonaktifkan produk (admin)
+      security:
+        - SupabaseBearerAuth: []
+      responses:
+        '200':
+          description: Produk dihapus/dinonaktifkan
+
+  /api/admin/categories:
+    get:
+      summary: Daftar seluruh kategori (admin)
+      security:
+        - SupabaseBearerAuth: []
+      responses:
+        '200':
+          description: Daftar kategori
+    post:
+      summary: Tambah kategori baru (admin)
+      security:
+        - SupabaseBearerAuth: []
+      responses:
+        '201':
+          description: Kategori dibuat
+
+  /api/admin/orders:
+    get:
+      summary: Lihat semua pesanan pembeli (admin)
+      security:
+        - SupabaseBearerAuth: []
+      responses:
+        '200':
+          description: Daftar semua pesanan
+
+  /api/admin/orders/{id}/shipping:
+    put:
+      summary: Tetapkan ongkir final oleh admin sebelum mengonfirmasi pesanan
+      security:
+        - SupabaseBearerAuth: []
+      responses:
+        '200':
+          description: Ongkir final diperbarui
+
+  /api/admin/orders/{id}/status:
+    put:
+      summary: Ubah status pesanan COD dan catat riwayat actor admin
+      security:
+        - SupabaseBearerAuth: []
+      responses:
+        '200':
+          description: Status diperbarui
+
+  /api/admin/store-settings:
+    get:
+      summary: Ambil konfigurasi lengkap toko (admin)
+      security:
+        - SupabaseBearerAuth: []
+      responses:
+        '200':
+          description: Konfigurasi toko
+    put:
+      summary: Perbarui profil toko, koordinat, radius, dan tarif ongkir (admin)
+      security:
+        - SupabaseBearerAuth: []
+      responses:
+        '200':
+          description: Konfigurasi toko diperbarui

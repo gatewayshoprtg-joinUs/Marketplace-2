@@ -296,6 +296,7 @@ async function request<T>(
 
   const res = await fetch(`${API_BASE_URL}${path}`, {
     ...options,
+    cache: options.cache ?? 'no-store',
     headers,
   });
 
@@ -1194,7 +1195,10 @@ export const apiClient = {
   },
 
   async adminGetStoreSettings(token?: string | null): Promise<StoreSettingsAdmin> {
-    if (IS_DEMO_MODE) return { ...demo.store };
+    if (IS_DEMO_MODE) {
+      syncDemoStateFromStorage();
+      return { ...demo.store };
+    }
     return request<StoreSettingsAdmin>('/api/admin/store-settings', {}, token);
   },
 

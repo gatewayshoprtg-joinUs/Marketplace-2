@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ExternalLink,
   Grid,
@@ -104,49 +104,79 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
   const [products, setProducts] = useState<Product[]>([]);
   const [adminCategories, setAdminCategories] = useState<Category[]>(categories);
   const [settings, setSettings] = useState<StoreSettingsAdmin>(initialStoreSettings);
-  const [shippingInputs, setShippingInputs] = useState<Record<string, number>>({});
 
   const [loading, setLoading] = useState(true);
+  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  const loadSeqRef = useRef(0);
+  const onDataUpdatedRef = useRef(onDataUpdated);
+  onDataUpdatedRef.current = onDataUpdated;
+
   const accentColor = settings?.primary_color || '#0F4C46';
 
-  const loadAdminData = useCallback(async () => {
-    if (!profile || profile.role !== 'admin') return;
-    setLoading(true);
-    setErrorMsg(null);
-    try {
-      const [sumRes, ordRes, prodRes, catRes, setRes] = await Promise.all([
-        apiClient.adminDashboard(accessToken),
-        apiClient.adminListOrders(accessToken),
-        apiClient.adminListProducts(accessToken),
-        apiClient.adminListCategories(accessToken),
-        apiClient.adminGetStoreSettings(accessToken),
-      ]);
-      setSummary(sumRes);
-      setOrders(ordRes);
-      setProducts(prodRes);
-      setAdminCategories(catRes);
-      setSettings(setRes);
-      const initShip: Record<string, number> = {};
-      ordRes.forEach((o) => {
-        initShip[o.id] = o.shipping_fee_idr;
-      });
-      setShippingInputs(initShip);
-    } catch (err) {
-      setErrorMsg(
-        err instanceof ApiError
-          ? err.message
-          : 'Gagal memuat data konsol penjual.'
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, [profile, accessToken]);
+  const loadAdminData = useCallback(
+    async (manual = false) => {
+      if (!profile || profile.role !== 'admin') return;
+      const seq = ++loadSeqRef.current;
+      setLoading(true);
+      setErrorMsg(null);
+      if (manual) {
+        setFeedback(null);
+      }
+
+      try {
+        let activeToken = accessToken;
+        if (!IS_DEMO_MODE && supabase) {
+          const { data } = await supabase.auth.getSession();
+          if (data.session?.access_token) {
+            activeToken = data.session.access_token;
+          }
+        }
+
+        const [sumRes, ordRes, prodRes, catRes, setRes] = await Promise.all([
+          apiClient.adminDashboard(activeToken),
+          apiClient.adminListOrders(activeToken),
+          apiClient.adminListProducts(activeToken),
+          apiClient.adminListCategories(activeToken),
+          apiClient.adminGetStoreSettings(activeToken),
+        ]);
+        if (seq !== loadSeqRef.current) return;
+
+        setSummary(sumRes);
+        setOrders(ordRes);
+        setProducts(prodRes);
+        setAdminCategories(catRes);
+        setSettings(setRes);
+        setLastUpdated(new Date());
+
+        if (manual) {
+          await onDataUpdatedRef.current().catch(() => undefined);
+          if (seq !== loadSeqRef.current) return;
+          setFeedback('Data dashboard berhasil dimuat ulang.');
+        }
+      } catch (err) {
+        if (seq !== loadSeqRef.current) return;
+        setErrorMsg(
+          err instanceof ApiError
+            ? err.message
+            : 'Gagal memuat data konsol penjual.'
+        );
+      } finally {
+        if (seq === loadSeqRef.current) {
+          setLoading(false);
+        }
+      }
+    },
+    [profile?.id, profile?.role, accessToken]
+  );
 
   useEffect(() => {
-    loadAdminData();
+    void loadAdminData(false);
+    return () => {
+      loadSeqRef.current += 1;
+    };
   }, [loadAdminData]);
 
   if (!profile || profile.role !== 'admin') {
@@ -171,26 +201,6 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
       </div>
     );
   }
-
-  const handleSetFinalShipping = async (orderId: string, note: string) => {
-    setFeedback(null);
-    setErrorMsg(null);
-    const fee = shippingInputs[orderId] ?? 0;
-    try {
-      const updated = await apiClient.adminSetOrderShipping(
-        orderId,
-        fee,
-        note,
-        accessToken
-      );
-      setOrders((prev) => prev.map((o) => (o.id === orderId ? updated : o)));
-      setFeedback(`Ongkir final untuk ${updated.order_number} berhasil ditetapkan.`);
-    } catch (err) {
-      setErrorMsg(
-        err instanceof ApiError ? err.message : 'Gagal memperbarui ongkir.'
-      );
-    }
-  };
 
   const handleUpdateOrderStatus = async (
     orderId: string,
@@ -549,6 +559,17 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
               </div>
               <p className="hidden sm:block text-[11px] text-zinc-500 truncate">
                 {activeNav.description} · {settings.regency_name}
+                {lastUpdated && (
+                  <span className="text-zinc-400">
+                    {' '}
+                    · Diperbarui{' '}
+                    {lastUpdated.toLocaleTimeString('id-ID', {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                      second: '2-digit',
+                    })}
+                  </span>
+                )}
               </p>
             </div>
           </div>
@@ -556,13 +577,17 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
           <div className="flex items-center gap-2.5 shrink-0">
             <button
               type="button"
-              onClick={loadAdminData}
+              onClick={() => void loadAdminData(true)}
               disabled={loading}
+              aria-busy={loading}
               aria-label="Muat ulang data"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs font-semibold text-zinc-700 hover:bg-stone-50 min-h-[38px]"
+              title="Muat ulang data dashboard"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs font-semibold text-zinc-700 hover:bg-stone-50 disabled:opacity-60 disabled:cursor-wait min-h-[38px]"
             >
               <RefreshCcw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-              <span className="hidden sm:inline">Muat Ulang</span>
+              <span className="hidden sm:inline">
+                {loading ? 'Memuat...' : 'Muat Ulang'}
+              </span>
             </button>
 
             <button
@@ -648,11 +673,6 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                 <AdminOrdersView
                   orders={orders}
                   accentColor={accentColor}
-                  shippingInputs={shippingInputs}
-                  onChangeShippingInput={(orderId, value) =>
-                    setShippingInputs((prev) => ({ ...prev, [orderId]: value }))
-                  }
-                  onSetFinalShipping={handleSetFinalShipping}
                   onUpdateOrderStatus={handleUpdateOrderStatus}
                 />
               )}

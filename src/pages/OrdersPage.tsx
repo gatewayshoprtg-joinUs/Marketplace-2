@@ -14,7 +14,9 @@ import {
   XCircle,
 } from 'lucide-react';
 import { Order, Profile, PublicStoreConfig } from '../types/marketplace';
+import { IS_DEMO_MODE } from '../config/storeConfig';
 import { ApiError, apiClient } from '../lib/apiClient';
+import { supabase } from '../lib/supabase';
 import {
   ORDER_STATUS_META,
   buildWhatsAppLink,
@@ -159,6 +161,7 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
   const [cancelling, setCancelling] = useState(false);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
   const [actionErr, setActionErr] = useState<string | null>(null);
+  const [reloadNotice, setReloadNotice] = useState<string | null>(null);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
 
   // Mencegah respons lama menimpa respons baru (race condition).
@@ -166,6 +169,8 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
   const detailSeq = useRef(0);
   const selectedIdRef = useRef<string | null>(null);
   const detailRef = useRef<HTMLDivElement | null>(null);
+  const onOrdersUpdatedRef = useRef(onOrdersUpdated);
+  onOrdersUpdatedRef.current = onOrdersUpdated;
 
   const primary = storeConfig.primary_color || '#0F4C46';
   const gradient = `linear-gradient(135deg, ${shade(primary, 0.14)} 0%, ${primary} 45%, ${shade(primary, -0.3)} 100%)`;
@@ -174,6 +179,16 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
     selectedIdRef.current = o?.id ?? null;
     setSelectedOrder(o);
   };
+
+  const resolveActiveToken = useCallback(async () => {
+    if (!IS_DEMO_MODE && supabase) {
+      const { data } = await supabase.auth.getSession();
+      if (data.session?.access_token) {
+        return data.session.access_token;
+      }
+    }
+    return accessToken;
+  }, [accessToken]);
 
   const loadOrders = useCallback(
     async (preferId?: string | null, manual = false) => {
@@ -184,12 +199,14 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
       if (manual) {
         setActionErr(null);
         setActionMsg(null);
+        setReloadNotice(null);
       }
       try {
-        const list = await apiClient.listMyOrders(accessToken);
+        const activeToken = await resolveActiveToken();
+        const list = await apiClient.listMyOrders(activeToken);
         if (seq !== listSeq.current) return;
         setOrders(list);
-        onOrdersUpdated?.(list);
+        onOrdersUpdatedRef.current?.(list);
 
         const keepId =
           selectedIdRef.current && list.some((o) => o.id === selectedIdRef.current)
@@ -200,23 +217,44 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
         if (!targetId) {
           applySelected(null);
           setLastUpdated(new Date());
+          if (manual) {
+            setReloadNotice('Data pesanan sudah diperbarui.');
+          }
           return;
         }
         const fallback = list.find((o) => o.id === targetId) || list[0] || null;
         let detailFailed = false;
         const detail = await apiClient
-          .getMyOrder(targetId, accessToken)
+          .getMyOrder(targetId, activeToken)
           .catch(() => {
             detailFailed = true;
-            return fallback;
+            return null;
           });
         if (seq !== listSeq.current) return;
-        applySelected(detail);
+
+        if (detail) {
+          applySelected(detail);
+        } else if (fallback) {
+          setSelectedOrder((prev) => {
+            const next =
+              prev && prev.id === fallback.id
+                ? {
+                    ...prev,
+                    ...fallback,
+                    items: fallback.items?.length ? fallback.items : prev.items,
+                    history: fallback.history?.length ? fallback.history : prev.history,
+                  }
+                : fallback;
+            selectedIdRef.current = next?.id ?? null;
+            return next;
+          });
+        }
+
         setLastUpdated(new Date());
         if (detailFailed) {
           setActionErr('Detail pesanan belum lengkap. Tekan Muat Ulang untuk mencoba lagi.');
         } else if (manual) {
-          setActionMsg('Data pesanan sudah diperbarui.');
+          setReloadNotice('Data pesanan sudah diperbarui.');
         }
       } catch (err) {
         if (seq !== listSeq.current) return;
@@ -228,11 +266,11 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [profile?.id, accessToken]
+    [profile?.id, resolveActiveToken]
   );
 
   useEffect(() => {
-    loadOrders(initialSelectedOrderId);
+    void loadOrders(initialSelectedOrderId);
     return () => {
       listSeq.current++;
       detailSeq.current++;
@@ -242,6 +280,7 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
   const handleSelectOrder = async (orderId: string) => {
     setActionErr(null);
     setActionMsg(null);
+    setReloadNotice(null);
     setCancelTargetId(null);
     setCancelReason('');
     const seq = ++detailSeq.current;
@@ -257,7 +296,8 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
     }
 
     try {
-      const detail = await apiClient.getMyOrder(orderId, accessToken);
+      const activeToken = await resolveActiveToken();
+      const detail = await apiClient.getMyOrder(orderId, activeToken);
       if (seq === detailSeq.current) setSelectedOrder(detail);
     } catch (err) {
       if (seq !== detailSeq.current) return;
@@ -271,18 +311,20 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
     if (cancelling) return;
     setActionErr(null);
     setActionMsg(null);
+    setReloadNotice(null);
     setCancelling(true);
     try {
+      const activeToken = await resolveActiveToken();
       const updated = await apiClient.cancelMyOrder(
         orderId,
         cancelReason.trim() || 'Dibatalkan oleh pembeli',
-        accessToken
+        activeToken
       );
       applySelected(updated);
       // Side effect ke parent dijalankan di luar updater state.
       const next = orders.map((o) => (o.id === updated.id ? updated : o));
       setOrders(next);
-      onOrdersUpdated?.(next);
+      onOrdersUpdatedRef.current?.(next);
       setCancelTargetId(null);
       setCancelReason('');
       setActionMsg('Pesanan berhasil dibatalkan dan stok dikembalikan.');
@@ -366,6 +408,7 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
                   {lastUpdated.toLocaleTimeString('id-ID', {
                     hour: '2-digit',
                     minute: '2-digit',
+                    second: '2-digit',
                   })}
                 </span>
               )}
@@ -379,15 +422,32 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
           </div>
           <button
             type="button"
-            onClick={() => loadOrders(null, true)}
+            onClick={() => void loadOrders(null, true)}
             disabled={loading}
-            className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-white/15 px-4 py-2.5 text-xs font-semibold backdrop-blur ring-1 ring-white/25 transition hover:bg-white/25 disabled:opacity-60 min-h-[42px] motion-reduce:transition-none"
+            aria-busy={loading}
+            className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-white/15 px-4 py-2.5 text-xs font-semibold backdrop-blur ring-1 ring-white/25 transition hover:bg-white/25 disabled:opacity-60 disabled:cursor-wait min-h-[42px] motion-reduce:transition-none"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-            <span>{loading ? 'Memuat' : 'Muat Ulang'}</span>
+            <span>{loading ? 'Memuat...' : 'Muat Ulang'}</span>
           </button>
         </div>
       </div>
+
+      {reloadNotice && !error && (
+        <div
+          role="status"
+          className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-gradient-to-r from-emerald-50 to-white px-4 py-3 text-xs font-medium text-emerald-800 shadow-sm"
+        >
+          <span>{reloadNotice}</span>
+          <button
+            type="button"
+            onClick={() => setReloadNotice(null)}
+            className="shrink-0 rounded-lg px-2 py-1 text-emerald-700 hover:bg-emerald-100"
+          >
+            Tutup
+          </button>
+        </div>
+      )}
 
       {error && orders.length > 0 && (
         <div
@@ -397,7 +457,7 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
           <span>{error}</span>
           <button
             type="button"
-            onClick={() => loadOrders(null, true)}
+            onClick={() => void loadOrders(null, true)}
             className="shrink-0 rounded-lg bg-rose-700 px-3 py-1.5 font-semibold text-white hover:bg-rose-800"
           >
             Coba lagi

@@ -33,11 +33,32 @@ interface MapPinPickerProps {
   onAutoFillAddress?: (addr: ResolvedIndonesiaAddress) => void;
 }
 
+type AddressSource = 'gps' | 'map';
+
+const FALLBACK_TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+const DEFAULT_CENTER_LAT = -7.7652;
+const DEFAULT_CENTER_LNG = 110.3775;
+const RETRY_GAP_MS = 1500;
+const COORD_EPSILON = 0.00001;
+
+const roundCoord = (value: number): number => Number(value.toFixed(6));
+
+const isValidCoord = (lat: number, lng: number): boolean =>
+  Number.isFinite(lat) &&
+  Number.isFinite(lng) &&
+  Math.abs(lat) <= 90 &&
+  Math.abs(lng) <= 180;
+
+const getGpsErrorCode = (err: unknown): number | null => {
+  const code = (err as { code?: unknown } | null | undefined)?.code;
+  return typeof code === 'number' ? code : null;
+};
+
 const gpsErrorMessage = (err: unknown): string => {
   if (isGeolocationBlockedByPolicy(err)) {
     return describeGeolocationError(err);
   }
-  const code = (err as GeolocationPositionError | undefined)?.code;
+  const code = getGpsErrorCode(err);
   if (code === 1) {
     return 'Izin lokasi ditolak. Buka pengaturan browser > Izin situs > Lokasi, izinkan, lalu ketuk "Gunakan GPS Saya" lagi.';
   }
@@ -52,14 +73,14 @@ const gpsErrorMessage = (err: unknown): string => {
 
 const pinIcon = L.divIcon({
   className: 'pasar-lokal-pin',
-  html: `<div style="width:28px;height:28px;border-radius:9999px;background:#0F4C46;border:3px solid #ffffff;box-shadow:0 3px 10px rgba(0,0,0,0.35);"></div>`,
+  html: '<div style="width:28px;height:28px;border-radius:9999px;background:#0F4C46;border:3px solid #ffffff;box-shadow:0 3px 10px rgba(0,0,0,0.35);"></div>',
   iconSize: [28, 28],
   iconAnchor: [14, 14],
 });
 
 const storeIcon = L.divIcon({
   className: 'pasar-lokal-store-pin',
-  html: `<div style="width:22px;height:22px;border-radius:6px;background:#18181B;border:2px solid #ffffff;box-shadow:0 2px 6px rgba(0,0,0,0.3);"></div>`,
+  html: '<div style="width:22px;height:22px;border-radius:6px;background:#18181B;border:2px solid #ffffff;box-shadow:0 2px 6px rgba(0,0,0,0.3);"></div>',
   iconSize: [22, 22],
   iconAnchor: [11, 11],
 });
@@ -79,17 +100,31 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const markerRef = useRef<L.Marker | null>(null);
+  const storeMarkerRef = useRef<L.Marker | null>(null);
   const accuracyCircleRef = useRef<L.Circle | null>(null);
   const autoRequestedRef = useRef(false);
 
+  // Callback terbaru dari parent (hindari closure usang)
   const onChangeCoordsRef = useRef(onChangeCoords);
   onChangeCoordsRef.current = onChangeCoords;
   const onConfirmCoordsRef = useRef(onConfirmCoords);
   onConfirmCoordsRef.current = onConfirmCoords;
   const onAutoFillRef = useRef(onAutoFillAddress);
   onAutoFillRef.current = onAutoFillAddress;
+
+  // Nilai props terbaru untuk dipakai di callback async
+  const latestRef = useRef({ latitude, longitude, confirmed });
+  latestRef.current = { latitude, longitude, confirmed };
+
+  // Penomoran permintaan agar hasil basi diabaikan
   const resolveSeqRef = useRef(0);
   const gpsSeqRef = useRef(0);
+  const searchSeqRef = useRef(0);
+
+  // Antrean auto-konfirmasi: dijalankan setelah koordinat parent benar-benar berubah
+  const pendingConfirmRef = useRef<{ lat: number; lng: number } | null>(null);
+  const lastGpsErrorCodeRef = useRef<number | null>(null);
+  const lastRetryAtRef = useRef(0);
 
   const [locating, setLocating] = useState(false);
   const [manualLocating, setManualLocating] = useState(false);
@@ -103,11 +138,64 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
   const [searchResults, setSearchResults] = useState<GeocodeSearchResult[]>([]);
   const [searchMessage, setSearchMessage] = useState<string | null>(null);
 
-  const centerLat = latitude ?? storeLat ?? -7.7652;
-  const centerLng = longitude ?? storeLng ?? 110.3775;
+  const centerLat = latitude ?? storeLat ?? DEFAULT_CENTER_LAT;
+  const centerLng = longitude ?? storeLng ?? DEFAULT_CENTER_LNG;
 
+  // ---------- Pembatalan GPS yang sedang berjalan ----------
+  // Dipanggil saat pengguna memilih titik manual (ketuk peta, geser pin, pilih hasil cari)
+  // supaya hasil GPS yang datang terlambat tidak menimpa pilihan tersebut.
+  const cancelPendingGps = useCallback(() => {
+    gpsSeqRef.current += 1;
+    pendingConfirmRef.current = null;
+    setLocating(false);
+    setManualLocating(false);
+  }, []);
+
+  // ---------- Pindahkan tampilan peta ----------
+  const focusMap = useCallback((lat: number, lng: number) => {
+    const map = mapRef.current;
+    if (!map) return;
+    map.invalidateSize();
+    map.setView([lat, lng], 17, { animate: true });
+  }, []);
+
+  // ---------- Auto-konfirmasi yang aman ----------
+  // Konfirmasi baru dijalankan setelah koordinat dari parent benar-benar berubah,
+  // sehingga onConfirmCoords tidak memakai koordinat lama.
+  const queueAutoConfirm = useCallback((lat: number, lng: number) => {
+    const cur = latestRef.current;
+    const sameAsProps =
+      cur.latitude !== null &&
+      cur.longitude !== null &&
+      Math.abs(cur.latitude - lat) <= COORD_EPSILON &&
+      Math.abs(cur.longitude - lng) <= COORD_EPSILON;
+
+    if (sameAsProps) {
+      // Koordinat tidak berubah, jadi tidak ada render baru yang memicu effect.
+      pendingConfirmRef.current = null;
+      if (!cur.confirmed) {
+        onConfirmCoordsRef.current();
+      }
+      return;
+    }
+    pendingConfirmRef.current = { lat, lng };
+  }, []);
+
+  useEffect(() => {
+    const pending = pendingConfirmRef.current;
+    if (!pending || latitude === null || longitude === null) return;
+    if (
+      Math.abs(pending.lat - latitude) <= COORD_EPSILON &&
+      Math.abs(pending.lng - longitude) <= COORD_EPSILON
+    ) {
+      pendingConfirmRef.current = null;
+      onConfirmCoordsRef.current();
+    }
+  }, [latitude, longitude]);
+
+  // ---------- Isi alamat otomatis dari koordinat ----------
   const fillAddressFromCoords = useCallback(
-    async (lat: number, lng: number, source: 'gps' | 'map') => {
+    async (lat: number, lng: number, source: AddressSource) => {
       if (!onAutoFillRef.current) return;
       const seq = ++resolveSeqRef.current;
       setFillingAddress(true);
@@ -115,7 +203,7 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
         const resolved = await reverseGeocodeIndonesia(lat, lng);
         if (seq !== resolveSeqRef.current) return;
         if (resolved) {
-          onAutoFillRef.current(resolved);
+          onAutoFillRef.current?.(resolved);
           setGpsNotice(
             source === 'gps'
               ? 'Alamat dan titik GPS berhasil diisi otomatis. Anda tetap dapat mengeditnya manual.'
@@ -126,6 +214,12 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
             'Titik GPS ditemukan, silakan lengkapi baris alamat secara manual.'
           );
         }
+      } catch {
+        // Gagal ambil alamat BUKAN kegagalan GPS, jadi jangan tampilkan sebagai error GPS.
+        if (seq !== resolveSeqRef.current) return;
+        setGpsNotice(
+          'Titik lokasi tersimpan, tetapi alamat otomatis gagal diambil. Silakan lengkapi alamat secara manual.'
+        );
       } finally {
         if (seq === resolveSeqRef.current) {
           setFillingAddress(false);
@@ -135,28 +229,33 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
     []
   );
 
+  // ---------- Marker pin pengguna + lingkaran akurasi ----------
   const upsertUserMarker = useCallback(
     (lat: number, lng: number, accuracy?: number | null) => {
       const map = mapRef.current;
-      if (!map) return;
+      if (!map || !isValidCoord(lat, lng)) return;
 
       if (!markerRef.current) {
         const marker = L.marker([lat, lng], {
           icon: pinIcon,
           draggable: true,
         }).addTo(map);
+
         marker.on('dragend', () => {
           const pos = marker.getLatLng();
-          const nextLat = Number(pos.lat.toFixed(6));
-          const nextLng = Number(pos.lng.toFixed(6));
+          const nextLat = roundCoord(pos.lat);
+          const nextLng = roundCoord(pos.lng);
+          cancelPendingGps();
           setGpsAccuracyM(null);
           setGpsNotice(null);
+          setGpsError(null);
+          setGpsBlockedByFrame(false);
           if (accuracyCircleRef.current) {
             accuracyCircleRef.current.remove();
             accuracyCircleRef.current = null;
           }
           onChangeCoordsRef.current(nextLat, nextLng);
-          fillAddressFromCoords(nextLat, nextLng, 'map');
+          void fillAddressFromCoords(nextLat, nextLng, 'map');
         });
         markerRef.current = marker;
       } else {
@@ -174,12 +273,14 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
           fillColor: '#0F4C46',
           fillOpacity: 0.12,
           weight: 1,
+          interactive: false,
         }).addTo(map);
       }
     },
-    [fillAddressFromCoords]
+    [fillAddressFromCoords, cancelPendingGps]
   );
 
+  // ---------- Minta lokasi GPS ----------
   const requestGpsLocation = useCallback(
     (isAuto = false) => {
       if (typeof window !== 'undefined' && window.isSecureContext === false) {
@@ -196,145 +297,246 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
       }
 
       const seq = ++gpsSeqRef.current;
+      lastGpsErrorCodeRef.current = null;
       setLocating(true);
+      setManualLocating(!isAuto);
       if (!isAuto) {
-        setManualLocating(true);
         setGpsNotice(null);
       }
       setGpsError(null);
       setGpsBlockedByFrame(false);
 
       getAccurateGpsCoordinates()
-        .then(async ({ lat, lng, accuracy }) => {
+        .then(({ lat, lng, accuracy }) => {
           if (seq !== gpsSeqRef.current) return;
           setLocating(false);
           setManualLocating(false);
+
+          if (!isValidCoord(lat, lng)) {
+            setGpsError(
+              'Koordinat GPS yang diterima tidak valid. Coba ketuk "Gunakan GPS Saya" lagi.'
+            );
+            return;
+          }
+
+          const nextLat = roundCoord(lat);
+          const nextLng = roundCoord(lng);
+          const acc =
+            Number.isFinite(accuracy) && accuracy > 0
+              ? Math.round(accuracy)
+              : null;
+
           setGpsError(null);
           setGpsBlockedByFrame(false);
-          setGpsAccuracyM(accuracy > 0 ? accuracy : null);
+          setGpsAccuracyM(acc);
 
-          upsertUserMarker(lat, lng, accuracy);
-          if (mapRef.current) {
-            mapRef.current.invalidateSize();
-            mapRef.current.setView([lat, lng], 17, { animate: true });
-          }
-          onChangeCoordsRef.current(lat, lng);
+          upsertUserMarker(nextLat, nextLng, acc);
+          focusMap(nextLat, nextLng);
+          onChangeCoordsRef.current(nextLat, nextLng);
           if (autoConfirmOnGps) {
-            onConfirmCoordsRef.current();
+            queueAutoConfirm(nextLat, nextLng);
           }
-          await fillAddressFromCoords(lat, lng, 'gps');
+          // Tidak di-await di dalam rantai GPS: error geocode tidak boleh
+          // tampil sebagai error GPS (sudah ditangani di fillAddressFromCoords).
+          void fillAddressFromCoords(nextLat, nextLng, 'gps');
         })
         .catch((err: unknown) => {
           if (seq !== gpsSeqRef.current) return;
+          lastGpsErrorCodeRef.current = getGpsErrorCode(err);
           setLocating(false);
           setManualLocating(false);
-          setFillingAddress(false);
           setGpsBlockedByFrame(isGeolocationBlockedByPolicy(err));
           setGpsError(gpsErrorMessage(err));
         });
     },
-    [upsertUserMarker, fillAddressFromCoords, autoConfirmOnGps]
+    [
+      upsertUserMarker,
+      fillAddressFromCoords,
+      focusMap,
+      queueAutoConfirm,
+      autoConfirmOnGps,
+    ]
   );
 
+  // ---------- Pencarian lokasi ----------
   const handleMapSearch = useCallback(async () => {
     const q = mapQuery.trim();
     if (q.length < 3) {
-      setSearchMessage('Ketik minimal 3 huruf (nama jalan, desa, kecamatan, atau kota).');
+      setSearchMessage(
+        'Ketik minimal 3 huruf (nama jalan, desa, kecamatan, atau kota).'
+      );
       setSearchResults([]);
       return;
     }
+    const seq = ++searchSeqRef.current;
     setSearchingMap(true);
     setSearchMessage(null);
     try {
       const results = await searchIndonesiaLocations(q);
-      setSearchResults(results);
-      if (results.length === 0) {
-        setSearchMessage('Lokasi tidak ditemukan. Coba tambah nama kecamatan atau kabupaten.');
+      if (seq !== searchSeqRef.current) return;
+      const valid = (results ?? []).filter((r) =>
+        isValidCoord(Number(r.lat), Number(r.lng))
+      );
+      setSearchResults(valid);
+      if (valid.length === 0) {
+        setSearchMessage(
+          'Lokasi tidak ditemukan. Coba tambah nama kecamatan atau kabupaten.'
+        );
       }
     } catch {
+      if (seq !== searchSeqRef.current) return;
       setSearchResults([]);
       setSearchMessage('Pencarian gagal. Cek koneksi internet lalu coba lagi.');
     } finally {
-      setSearchingMap(false);
+      if (seq === searchSeqRef.current) {
+        setSearchingMap(false);
+      }
     }
   }, [mapQuery]);
 
   const handleSelectSearchResult = useCallback(
     async (item: GeocodeSearchResult) => {
-      const lat = Number(item.lat.toFixed(6));
-      const lng = Number(item.lng.toFixed(6));
+      const rawLat = Number(item.lat);
+      const rawLng = Number(item.lng);
+      if (!isValidCoord(rawLat, rawLng)) {
+        setSearchMessage('Koordinat hasil pencarian tidak valid.');
+        return;
+      }
+      const lat = roundCoord(rawLat);
+      const lng = roundCoord(rawLng);
+
+      cancelPendingGps();
+      searchSeqRef.current += 1;
+      setSearchingMap(false);
       setSearchResults([]);
       setSearchMessage(null);
       setGpsError(null);
       setGpsBlockedByFrame(false);
       setGpsAccuracyM(null);
+      setGpsNotice(null);
+
       upsertUserMarker(lat, lng, null);
-      if (mapRef.current) {
-        mapRef.current.invalidateSize();
-        mapRef.current.setView([lat, lng], 17, { animate: true });
-      }
+      focusMap(lat, lng);
       onChangeCoordsRef.current(lat, lng);
       if (autoConfirmOnGps) {
-        onConfirmCoordsRef.current();
+        queueAutoConfirm(lat, lng);
       }
       await fillAddressFromCoords(lat, lng, 'map');
     },
-    [upsertUserMarker, autoConfirmOnGps, fillAddressFromCoords]
+    [
+      cancelPendingGps,
+      upsertUserMarker,
+      focusMap,
+      queueAutoConfirm,
+      autoConfirmOnGps,
+      fillAddressFromCoords,
+    ]
   );
 
+  // ---------- Bersihkan permintaan async saat komponen dilepas ----------
   useEffect(() => {
-    if (!containerRef.current || mapRef.current) return;
+    return () => {
+      gpsSeqRef.current += 1;
+      resolveSeqRef.current += 1;
+      searchSeqRef.current += 1;
+      pendingConfirmRef.current = null;
+      // Agar auto-detect bisa jalan lagi bila komponen dipasang ulang (StrictMode)
+      autoRequestedRef.current = false;
+    };
+  }, []);
 
-    const map = L.map(containerRef.current, {
+  // ---------- Inisialisasi peta (sekali) ----------
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container || mapRef.current) return;
+
+    const hasPoint = latitude !== null && longitude !== null;
+    const map = L.map(container, {
       center: [centerLat, centerLng],
-      zoom: latitude !== null && longitude !== null ? 16 : 14,
+      zoom: hasPoint ? 16 : 14,
       zoomControl: true,
     });
 
-    L.tileLayer(defaultStoreConfig.mapTileUrl, {
-      attribution: '&copy; OpenStreetMap',
+    L.tileLayer(defaultStoreConfig.mapTileUrl || FALLBACK_TILE_URL, {
+      attribution: '&copy; OpenStreetMap contributors',
       maxZoom: 19,
     }).addTo(map);
 
-    if (storeLat != null && storeLng != null) {
-      L.marker([storeLat, storeLng], { icon: storeIcon, interactive: false })
-        .addTo(map)
-        .bindTooltip('Lokasi Toko', { direction: 'top' });
-    }
+    // PENTING: mapRef harus terisi SEBELUM upsertUserMarker dipanggil
+    mapRef.current = map;
 
-    if (latitude !== null && longitude !== null) {
+    if (hasPoint && isValidCoord(latitude, longitude)) {
       upsertUserMarker(latitude, longitude, null);
     }
 
     map.on('click', (e: L.LeafletMouseEvent) => {
-      const lat = Number(e.latlng.lat.toFixed(6));
-      const lng = Number(e.latlng.lng.toFixed(6));
+      const ll = e.latlng.wrap();
+      const lat = roundCoord(ll.lat);
+      const lng = roundCoord(ll.lng);
+      cancelPendingGps();
       setGpsError(null);
+      setGpsBlockedByFrame(false);
       setGpsNotice(null);
       setGpsAccuracyM(null);
+      setSearchResults([]);
       upsertUserMarker(lat, lng, null);
       onChangeCoordsRef.current(lat, lng);
-      fillAddressFromCoords(lat, lng, 'map');
+      void fillAddressFromCoords(lat, lng, 'map');
     });
 
-    mapRef.current = map;
-
+    // Perbaiki ukuran peta otomatis (modal, stepper, rotasi layar)
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(() => {
+        map.invalidateSize();
+      });
+      observer.observe(container);
+    }
     const resizeTimer = window.setTimeout(() => {
       map.invalidateSize();
     }, 250);
 
     return () => {
+      observer?.disconnect();
       window.clearTimeout(resizeTimer);
       map.remove();
       mapRef.current = null;
       markerRef.current = null;
+      storeMarkerRef.current = null;
       accuracyCircleRef.current = null;
     };
+    // Peta sengaja hanya dibuat sekali; nilai terbaru dibaca lewat ref/callback stabil.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // ---------- Marker lokasi toko (ikut berubah bila props berubah) ----------
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    if (storeMarkerRef.current) {
+      storeMarkerRef.current.remove();
+      storeMarkerRef.current = null;
+    }
+
+    if (
+      storeLat != null &&
+      storeLng != null &&
+      isValidCoord(storeLat, storeLng)
+    ) {
+      storeMarkerRef.current = L.marker([storeLat, storeLng], {
+        icon: storeIcon,
+        keyboard: false,
+      })
+        .addTo(map)
+        .bindTooltip('Lokasi Toko', { direction: 'top' });
+    }
+  }, [storeLat, storeLng]);
+
+  // ---------- Sinkronkan pin dengan koordinat dari parent ----------
   useEffect(() => {
     if (!mapRef.current) return;
+
     if (latitude === null || longitude === null) {
       if (markerRef.current) {
         markerRef.current.remove();
@@ -349,17 +551,20 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
       return;
     }
 
+    if (!isValidCoord(latitude, longitude)) return;
+
     const cur = markerRef.current?.getLatLng();
     if (
       !cur ||
-      Math.abs(cur.lat - latitude) > 0.00001 ||
-      Math.abs(cur.lng - longitude) > 0.00001
+      Math.abs(cur.lat - latitude) > COORD_EPSILON ||
+      Math.abs(cur.lng - longitude) > COORD_EPSILON
     ) {
       upsertUserMarker(latitude, longitude, null);
       mapRef.current.setView([latitude, longitude], 17, { animate: true });
     }
   }, [latitude, longitude, upsertUserMarker]);
 
+  // ---------- Deteksi GPS otomatis (sekali) ----------
   useEffect(() => {
     if (
       autoDetectGps &&
@@ -372,34 +577,54 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
     }
   }, [autoDetectGps, latitude, longitude, requestGpsLocation]);
 
+  // ---------- Coba lagi setelah pengguna kembali dari pengaturan ----------
+  // Hanya untuk error izin ditolak (1) atau GPS mati (2), dengan jeda
+  // agar visibilitychange + focus tidak memicu dua permintaan sekaligus.
   useEffect(() => {
-    if (!gpsError || manualLocating || locating) return;
+    if (!gpsError || manualLocating || locating || gpsBlockedByFrame) return;
+    const code = lastGpsErrorCodeRef.current;
+    if (code !== 1 && code !== 2) return;
+
+    let disposed = false;
+
     const handleReturnFromSettings = async () => {
       if (document.visibilityState !== 'visible') return;
-      const perm = await checkGpsPermissionState();
-      if (perm === 'granted') {
-        requestGpsLocation(false);
+      const now = Date.now();
+      if (now - lastRetryAtRef.current < RETRY_GAP_MS) return;
+      lastRetryAtRef.current = now;
+      try {
+        const perm = await checkGpsPermissionState();
+        if (disposed) return;
+        if (perm === 'granted') {
+          requestGpsLocation(false);
+        }
+      } catch {
+        // abaikan: pengguna tetap bisa mengetuk tombol GPS manual
       }
     };
+
     document.addEventListener('visibilitychange', handleReturnFromSettings);
     window.addEventListener('focus', handleReturnFromSettings);
     return () => {
+      disposed = true;
       document.removeEventListener('visibilitychange', handleReturnFromSettings);
       window.removeEventListener('focus', handleReturnFromSettings);
     };
-  }, [gpsError, manualLocating, locating, requestGpsLocation]);
+  }, [gpsError, manualLocating, locating, gpsBlockedByFrame, requestGpsLocation]);
 
   const busy = locating || fillingAddress;
-
+  const poorAccuracy = gpsAccuracyM !== null && gpsAccuracyM > 100;
+  const hasPoint = latitude !== null && longitude !== null;
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-600">
         <p className="leading-relaxed">
-          Ketuk ikon GPS, cari nama jalan/desa di bawah, atau ketuk peta langsung untuk memilih titik.
+          Ketuk ikon GPS, cari nama jalan/desa di bawah, atau ketuk peta
+          langsung untuk memilih titik.
         </p>
       </div>
 
-      {/* Pencarian Lokasi Cepat di Peta */}
+      {/* Pencarian lokasi cepat di peta */}
       <div className="relative space-y-1.5">
         <div className="flex gap-2">
           <div className="relative flex-1 min-w-0">
@@ -408,8 +633,12 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
               type="text"
               value={mapQuery}
               onChange={(e) => {
-                setMapQuery(e.target.value);
-                if (!e.target.value.trim()) {
+                const value = e.target.value;
+                setMapQuery(value);
+                if (!value.trim()) {
+                  // Batalkan pencarian yang sedang berjalan
+                  searchSeqRef.current += 1;
+                  setSearchingMap(false);
                   setSearchResults([]);
                   setSearchMessage(null);
                 }
@@ -418,16 +647,18 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
                 if (e.key === 'Enter') {
                   e.preventDefault();
                   e.stopPropagation();
-                  handleMapSearch();
+                  void handleMapSearch();
                 }
               }}
               placeholder="Cari jalan, desa/kelurahan, atau patokan..."
+              aria-label="Cari lokasi di peta"
+              enterKeyHint="search"
               className="w-full h-10 rounded-lg border border-zinc-300 bg-white pl-8 pr-3 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-teal-800 focus:outline-none"
             />
           </div>
           <button
             type="button"
-            onClick={handleMapSearch}
+            onClick={() => void handleMapSearch()}
             disabled={searchingMap}
             className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-zinc-300 bg-white hover:bg-stone-50 px-3.5 text-xs font-semibold text-zinc-700 min-h-[40px] shrink-0 disabled:opacity-60"
           >
@@ -441,7 +672,9 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
         </div>
 
         {searchMessage && (
-          <p className="text-[11px] text-zinc-500 px-1">{searchMessage}</p>
+          <p className="text-[11px] text-zinc-500 px-1" role="status">
+            {searchMessage}
+          </p>
         )}
 
         {searchResults.length > 0 && (
@@ -450,7 +683,7 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
               <li key={`${res.lat}-${res.lng}-${idx}`}>
                 <button
                   type="button"
-                  onClick={() => handleSelectSearchResult(res)}
+                  onClick={() => void handleSelectSearchResult(res)}
                   className="w-full text-left px-3 py-2.5 text-xs text-zinc-700 hover:bg-teal-50 hover:text-zinc-900 flex items-start gap-2 min-h-[40px]"
                 >
                   <MapPin className="w-3.5 h-3.5 text-teal-800 shrink-0 mt-0.5" />
@@ -462,10 +695,11 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
         )}
       </div>
 
+      {/* Peta */}
       <div className="relative h-60 sm:h-64 w-full rounded-xl border border-zinc-200 overflow-hidden z-0">
         <div ref={containerRef} className="relative z-0 h-full w-full" />
 
-        {/* Tombol Ikon Deteksi GPS & Isi Alamat Otomatis */}
+        {/* Tombol ikon deteksi GPS & isi alamat otomatis */}
         <button
           type="button"
           onPointerDown={(e) => e.stopPropagation()}
@@ -490,7 +724,10 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
       </div>
 
       {gpsError && (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-900">
+        <div
+          role="alert"
+          className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-900"
+        >
           <div className="flex items-start gap-2">
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
             <p className="leading-relaxed break-words">{gpsError}</p>
@@ -500,39 +737,56 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
 
       {gpsBlockedByFrame && (
         <p className="text-[11px] text-zinc-500 px-1 leading-relaxed">
-          Lokasi diblokir oleh halaman ini. Buka halaman langsung di browser, bukan di dalam aplikasi atau frame lain.
+          Lokasi diblokir oleh halaman ini. Buka halaman langsung di browser,
+          bukan di dalam aplikasi atau frame lain.
         </p>
       )}
 
       {gpsNotice && !gpsError && (
-        <div className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs text-emerald-900">
+        <div
+          role="status"
+          className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs text-emerald-900"
+        >
           <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-700" />
           <p className="leading-relaxed break-words">{gpsNotice}</p>
         </div>
       )}
 
+      {/* Koordinat + tombol aksi */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 rounded-xl bg-stone-50 border border-zinc-200 p-3">
-        <div className="flex items-center gap-2 text-xs text-zinc-700 font-mono tabular-nums min-w-0">
+        <div className="flex items-center gap-2 text-xs text-zinc-700 min-w-0">
           <MapPin className="w-4 h-4 text-teal-800 shrink-0" />
           <div className="min-w-0">
-            <span className="break-all block">
-              {locating
-                ? 'Mendeteksi lokasi GPS ponsel...'
-                : fillingAddress
-                ? 'Mengisi alamat otomatis dari GPS...'
-                : latitude !== null && longitude !== null
+            <span className="break-all block font-mono tabular-nums">
+              {hasPoint
                 ? `${latitude.toFixed(6)}, ${longitude.toFixed(6)}`
                 : 'Belum ada titik dipilih'}
             </span>
+
+            {busy && (
+              <span className="block font-sans text-[11px] text-zinc-500">
+                {locating
+                  ? 'Mendeteksi lokasi GPS ponsel...'
+                  : 'Mengisi alamat otomatis...'}
+              </span>
+            )}
+
             {gpsAccuracyM !== null && !busy && (
-              <span className="font-sans text-[11px] font-medium text-emerald-700">
+              <span
+                className={`block font-sans text-[11px] font-medium ${
+                  poorAccuracy ? 'text-amber-700' : 'text-emerald-700'
+                }`}
+              >
                 Akurasi GPS ±{gpsAccuracyM} m
+                {poorAccuracy
+                  ? ' (kurang akurat, geser pin ke posisi yang tepat)'
+                  : ''}
               </span>
             )}
           </div>
         </div>
 
-        <div className="flex flex-col xs:flex-row sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={() => requestGpsLocation(false)}
@@ -555,8 +809,8 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
 
           <button
             type="button"
-            onClick={onConfirmCoords}
-            disabled={latitude === null || longitude === null}
+            onClick={() => onConfirmCoords()}
+            disabled={!hasPoint}
             className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors min-h-[42px] whitespace-nowrap ${
               confirmed
                 ? 'bg-emerald-700 text-white'

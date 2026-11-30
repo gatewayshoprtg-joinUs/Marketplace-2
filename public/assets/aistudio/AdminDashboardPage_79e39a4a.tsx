@@ -1,0 +1,698 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  ExternalLink,
+  Grid,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  Package,
+  Plus,
+  RefreshCcw,
+  Settings,
+  ShieldCheck,
+  ShoppingBag,
+  X,
+} from 'lucide-react';
+import {
+  AdminDashboardSummary,
+  Category,
+  Order,
+  OrderStatus,
+  Product,
+  Profile,
+  StoreSettingsAdmin,
+} from '../types/marketplace';
+import { ApiError, apiClient, setDemoRole } from '../lib/apiClient';
+import { ORDER_STATUS_META } from '../lib/format';
+import { supabase } from '../lib/supabase';
+import { IS_DEMO_MODE } from '../config/storeConfig';
+import { StoreLogo } from '../components/StoreLogo';
+import { AdminOverviewView } from '../components/admin/AdminOverviewView';
+import { AdminOrdersView } from '../components/admin/AdminOrdersView';
+import {
+  AdminProductsView,
+  ProductFormPayload,
+} from '../components/admin/AdminProductsView';
+import { AdminCategoriesView } from '../components/admin/AdminCategoriesView';
+import { AdminSettingsView } from '../components/admin/AdminSettingsView';
+
+interface AdminDashboardPageProps {
+  profile: Profile | null;
+  accessToken: string | null;
+  categories: Category[];
+  storeSettings: StoreSettingsAdmin;
+  onDataUpdated: () => Promise<void>;
+  onPreviewStorefront?: () => void;
+  onLoggedOut: () => void;
+}
+
+type AdminTab = 'overview' | 'orders' | 'products' | 'categories' | 'settings';
+
+const NAV_ITEMS: {
+  id: AdminTab;
+  label: string;
+  description: string;
+  Icon: React.ComponentType<{ className?: string }>;
+}[] = [
+  {
+    id: 'overview',
+    label: 'Ringkasan',
+    description: 'Omset, grafik & prioritas harian',
+    Icon: LayoutDashboard,
+  },
+  {
+    id: 'orders',
+    label: 'Pesanan & COD',
+    description: 'Antrean pesanan, ongkir & kurir',
+    Icon: ShoppingBag,
+  },
+  {
+    id: 'products',
+    label: 'Produk & Stok',
+    description: 'Katalog, harga & restok barang',
+    Icon: Package,
+  },
+  {
+    id: 'categories',
+    label: 'Kategori',
+    description: 'Pengelompokan etalase toko',
+    Icon: Grid,
+  },
+  {
+    id: 'settings',
+    label: 'Pengaturan Toko',
+    description: 'Identitas, GPS & tarif ongkir',
+    Icon: Settings,
+  },
+];
+
+export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
+  profile,
+  accessToken,
+  categories,
+  storeSettings: initialStoreSettings,
+  onDataUpdated,
+  onPreviewStorefront,
+  onLoggedOut,
+}) => {
+  const [tab, setTab] = useState<AdminTab>('overview');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [openNewProductSignal, setOpenNewProductSignal] = useState(false);
+
+  const [summary, setSummary] = useState<AdminDashboardSummary | null>(null);
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [adminCategories, setAdminCategories] = useState<Category[]>(categories);
+  const [settings, setSettings] = useState<StoreSettingsAdmin>(initialStoreSettings);
+  const [shippingInputs, setShippingInputs] = useState<Record<string, number>>({});
+
+  const [loading, setLoading] = useState(true);
+  const [feedback, setFeedback] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const accentColor = settings?.primary_color || '#0F4C46';
+
+  const loadAdminData = useCallback(async () => {
+    if (!profile || profile.role !== 'admin') return;
+    setLoading(true);
+    setErrorMsg(null);
+    try {
+      const [sumRes, ordRes, prodRes, catRes, setRes] = await Promise.all([
+        apiClient.adminDashboard(accessToken),
+        apiClient.adminListOrders(accessToken),
+        apiClient.adminListProducts(accessToken),
+        apiClient.adminListCategories(accessToken),
+        apiClient.adminGetStoreSettings(accessToken),
+      ]);
+      setSummary(sumRes);
+      setOrders(ordRes);
+      setProducts(prodRes);
+      setAdminCategories(catRes);
+      setSettings(setRes);
+      const initShip: Record<string, number> = {};
+      ordRes.forEach((o) => {
+        initShip[o.id] = o.shipping_fee_idr;
+      });
+      setShippingInputs(initShip);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof ApiError
+          ? err.message
+          : 'Gagal memuat data konsol penjual.'
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [profile, accessToken]);
+
+  useEffect(() => {
+    loadAdminData();
+  }, [loadAdminData]);
+
+  if (!profile || profile.role !== 'admin') {
+    return (
+      <div className="min-h-dvh bg-[#F7F7F5] flex items-center justify-center p-4">
+        <div className="max-w-md w-full rounded-xl bg-white border border-rose-200 p-8 text-center space-y-3">
+          <ShieldCheck className="w-10 h-10 text-rose-700 mx-auto" />
+          <h1 className="font-display text-lg font-bold text-zinc-900">
+            Akses Khusus Penjual &amp; Admin
+          </h1>
+          <p className="text-xs text-zinc-600 leading-relaxed">
+            Halaman konsol manajemen toko ini khusus untuk akun pemilik toko.
+          </p>
+          <button
+            type="button"
+            onClick={onLoggedOut}
+            className="mt-2 rounded-lg bg-teal-800 hover:bg-teal-900 px-5 py-2.5 text-xs font-semibold text-white min-h-[40px]"
+          >
+            Kembali ke Beranda
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const handleSetFinalShipping = async (orderId: string, note: string) => {
+    setFeedback(null);
+    setErrorMsg(null);
+    const fee = shippingInputs[orderId] ?? 0;
+    try {
+      const updated = await apiClient.adminSetOrderShipping(
+        orderId,
+        fee,
+        note,
+        accessToken
+      );
+      setOrders((prev) => prev.map((o) => (o.id === orderId ? updated : o)));
+      setFeedback(`Ongkir final untuk ${updated.order_number} berhasil ditetapkan.`);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof ApiError ? err.message : 'Gagal memperbarui ongkir.'
+      );
+    }
+  };
+
+  const handleUpdateOrderStatus = async (
+    orderId: string,
+    status: OrderStatus,
+    note?: string
+  ) => {
+    setFeedback(null);
+    setErrorMsg(null);
+    try {
+      const updated = await apiClient.adminUpdateOrderStatus(
+        orderId,
+        status,
+        note || `Status diperbarui oleh penjual menjadi ${ORDER_STATUS_META[status].label}`,
+        accessToken
+      );
+      setOrders((prev) => prev.map((o) => (o.id === orderId ? updated : o)));
+      await loadAdminData();
+      await onDataUpdated();
+      setFeedback(
+        `Pesanan ${updated.order_number} diperbarui menjadi ${ORDER_STATUS_META[status].label}.`
+      );
+    } catch (err) {
+      setErrorMsg(
+        err instanceof ApiError ? err.message : 'Gagal memperbarui status pesanan.'
+      );
+    }
+  };
+
+  const handleSaveProduct = async (
+    editingId: string | null,
+    payload: ProductFormPayload
+  ) => {
+    setFeedback(null);
+    setErrorMsg(null);
+    try {
+      if (editingId) {
+        await apiClient.adminUpdateProduct(editingId, payload, accessToken);
+        setFeedback(`Produk "${payload.name}" berhasil diperbarui.`);
+      } else {
+        await apiClient.adminCreateProduct(payload, accessToken);
+        setFeedback(`Produk baru "${payload.name}" berhasil ditambahkan.`);
+      }
+      await loadAdminData();
+      await onDataUpdated();
+    } catch (err) {
+      setErrorMsg(
+        err instanceof ApiError ? err.message : 'Gagal menyimpan produk.'
+      );
+      throw err;
+    }
+  };
+
+  const handleQuickUpdateProduct = async (
+    product: Product,
+    patch: Partial<ProductFormPayload>
+  ) => {
+    setFeedback(null);
+    setErrorMsg(null);
+    const payload: ProductFormPayload = {
+      category_id: patch.category_id !== undefined ? patch.category_id : product.category_id,
+      name: patch.name ?? product.name,
+      slug: patch.slug ?? product.slug,
+      description: patch.description ?? product.description,
+      price_idr: patch.price_idr ?? product.price_idr,
+      cost_price_idr: patch.cost_price_idr ?? product.cost_price_idr ?? 0,
+      stock: patch.stock ?? product.stock,
+      unit: patch.unit ?? product.unit,
+      image_url: patch.image_url ?? product.image_url,
+      estimated_delivery_text:
+        patch.estimated_delivery_text ?? product.estimated_delivery_text ?? '',
+      is_featured: patch.is_featured ?? product.is_featured,
+      is_active: patch.is_active ?? product.is_active,
+    };
+    try {
+      const updated = await apiClient.adminUpdateProduct(
+        product.id,
+        payload,
+        accessToken
+      );
+      setProducts((prev) => prev.map((p) => (p.id === product.id ? updated : p)));
+      const sumRes = await apiClient.adminDashboard(accessToken);
+      setSummary(sumRes);
+      await onDataUpdated();
+      setFeedback(`Stok/status "${updated.name}" diperbarui.`);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof ApiError ? err.message : 'Gagal memperbarui produk.'
+      );
+    }
+  };
+
+  const handleDeleteProduct = async (id: string) => {
+    setFeedback(null);
+    setErrorMsg(null);
+    try {
+      await apiClient.adminDeleteProduct(id, accessToken);
+      setFeedback('Produk berhasil dihapus dari katalog.');
+      await loadAdminData();
+      await onDataUpdated();
+    } catch (err) {
+      setErrorMsg(
+        err instanceof ApiError ? err.message : 'Gagal menghapus produk.'
+      );
+    }
+  };
+
+  const handleSaveCategory = async (
+    editingId: string | null,
+    payload: Omit<Category, 'id'>
+  ) => {
+    setFeedback(null);
+    setErrorMsg(null);
+    try {
+      if (editingId) {
+        await apiClient.adminUpdateCategory(editingId, payload, accessToken);
+        setFeedback(`Kategori "${payload.name}" berhasil diperbarui.`);
+      } else {
+        await apiClient.adminCreateCategory(payload, accessToken);
+        setFeedback(`Kategori baru "${payload.name}" berhasil ditambahkan.`);
+      }
+      await loadAdminData();
+      await onDataUpdated();
+    } catch (err) {
+      setErrorMsg(
+        err instanceof ApiError ? err.message : 'Gagal menyimpan kategori.'
+      );
+      throw err;
+    }
+  };
+
+  const handleDeleteCategory = async (id: string) => {
+    setFeedback(null);
+    setErrorMsg(null);
+    try {
+      await apiClient.adminDeleteCategory(id, accessToken);
+      setFeedback('Kategori berhasil dihapus.');
+      await loadAdminData();
+      await onDataUpdated();
+    } catch (err) {
+      setErrorMsg(
+        err instanceof ApiError ? err.message : 'Gagal menghapus kategori.'
+      );
+    }
+  };
+
+  const handleSaveSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFeedback(null);
+    setErrorMsg(null);
+    try {
+      const updated = await apiClient.adminUpdateStoreSettings(
+        settings,
+        accessToken
+      );
+      setSettings(updated);
+      await onDataUpdated();
+      setFeedback('Pengaturan identitas, GPS & tarif ongkir toko berhasil disimpan.');
+      setTab('overview');
+      if (typeof window !== 'undefined') {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    } catch (err) {
+      setErrorMsg(
+        err instanceof ApiError
+          ? err.message
+          : 'Gagal menyimpan pengaturan toko.'
+      );
+    }
+  };
+
+  const handleLogout = async () => {
+    if (IS_DEMO_MODE) {
+      setDemoRole('guest');
+      onLoggedOut();
+      return;
+    }
+    if (supabase) {
+      await supabase.auth.signOut();
+    }
+    onLoggedOut();
+  };
+
+  const activeNav = NAV_ITEMS.find((n) => n.id === tab) || NAV_ITEMS[0];
+  const pendingCount = orders.filter(
+    (o) => o.status === 'menunggu_konfirmasi'
+  ).length;
+  const lowStockCount = products.filter(
+    (p) => p.is_active && p.stock <= 5
+  ).length;
+
+  const renderSidebarContent = (isMobile = false) => (
+    <div className="flex flex-col h-full justify-between bg-white text-zinc-900">
+      <div className="space-y-6 p-4">
+        {/* Identitas Toko Penjual */}
+        <div className="flex items-center justify-between gap-2 px-2 pt-1">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="h-9 w-9 rounded-lg bg-stone-50 border border-zinc-200 p-1 flex items-center justify-center shrink-0">
+              <StoreLogo
+                size="sm"
+                logoUrl={settings.logo_url}
+                logoText={settings.logo_text}
+                primaryColor={accentColor}
+                className="!w-7 !h-7"
+              />
+            </div>
+            <div className="min-w-0">
+              <p className="font-display text-sm font-bold text-zinc-900 truncate">
+                {settings.store_name || 'Pasar Lokal'}
+              </p>
+              <p className="text-[11px] text-zinc-500 truncate">
+                Pusat Penjual
+              </p>
+            </div>
+          </div>
+          {isMobile && (
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(false)}
+              aria-label="Tutup menu"
+              className="p-2 rounded-lg text-zinc-500 hover:bg-stone-100 hover:text-zinc-900"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          )}
+        </div>
+
+        {/* Menu Navigasi Workspace */}
+        <nav aria-label="Menu Penjual" className="space-y-1">
+          {NAV_ITEMS.map((item) => {
+            const Icon = item.Icon;
+            const active = tab === item.id;
+            const badgeCount =
+              item.id === 'orders'
+                ? pendingCount
+                : item.id === 'products'
+                ? lowStockCount
+                : 0;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  setTab(item.id);
+                  if (isMobile) setMobileMenuOpen(false);
+                }}
+                className={`w-full flex items-center justify-between gap-2.5 rounded-lg px-3 py-2.5 text-xs transition-colors min-h-[40px] ${
+                  active
+                    ? 'bg-teal-50 text-teal-900 font-semibold border border-teal-200/70'
+                    : 'text-zinc-600 font-medium hover:bg-stone-100 hover:text-zinc-900 border border-transparent'
+                }`}
+              >
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <Icon
+                    className={`w-4 h-4 shrink-0 ${
+                      active ? 'text-teal-800' : 'text-zinc-500'
+                    }`}
+                  />
+                  <span className="truncate">{item.label}</span>
+                </span>
+                {badgeCount > 0 && (
+                  <span
+                    className={`font-mono text-[11px] tabular-nums rounded-md px-1.5 py-0.5 font-semibold ${
+                      active
+                        ? 'bg-teal-800 text-white'
+                        : 'bg-amber-100 text-amber-800'
+                    }`}
+                  >
+                    {badgeCount}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+      </div>
+
+      {/* Footer Sidebar: Pratinjau Etalase & Profil Keluar */}
+      <div className="p-4 border-t border-zinc-200 space-y-2.5">
+        {onPreviewStorefront && (
+          <button
+            type="button"
+            onClick={() => {
+              if (isMobile) setMobileMenuOpen(false);
+              onPreviewStorefront();
+            }}
+            className="w-full flex items-center justify-between gap-2 rounded-lg border border-teal-800/20 bg-teal-50/70 px-3 py-2 text-xs font-semibold text-teal-800 hover:bg-teal-50 transition-colors min-h-[38px]"
+          >
+            <span>Lihat Toko Pembeli</span>
+            <ExternalLink className="w-3.5 h-3.5 text-teal-800 shrink-0" />
+          </button>
+        )}
+
+        <div className="flex items-center justify-between gap-2 pt-1 px-1">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold text-zinc-900 truncate">
+              {profile.full_name || 'Pemilik Toko'}
+            </p>
+            <p className="text-[11px] text-zinc-500 truncate">
+              {profile.email}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleLogout}
+            aria-label="Keluar dari akun penjual"
+            className="inline-flex items-center gap-1 rounded-lg px-2.5 py-2 text-xs font-semibold text-zinc-600 hover:bg-rose-50 hover:text-rose-700 transition-colors shrink-0"
+          >
+            <LogOut className="w-4 h-4" />
+            <span>Keluar</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="min-h-dvh flex bg-[#F7F7F5] text-zinc-900 overflow-x-clip">
+      {/* Sidebar Desktop Tetap (256px) */}
+      <aside className="hidden lg:block w-64 shrink-0 sticky top-0 h-dvh border-r border-zinc-200 bg-white">
+        {renderSidebarContent(false)}
+      </aside>
+
+      {/* Drawer Sidebar Mobile */}
+      {mobileMenuOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden flex">
+          <div
+            className="fixed inset-0 bg-zinc-950/40 backdrop-blur-[1px]"
+            onClick={() => setMobileMenuOpen(false)}
+          />
+          <aside className="relative z-10 w-72 max-w-[85vw] h-full border-r border-zinc-200 bg-white shadow-xl">
+            {renderSidebarContent(true)}
+          </aside>
+        </div>
+      )}
+
+      {/* Kolom Konten Utama Penjual */}
+      <div className="flex-1 flex flex-col min-w-0">
+        {/* Top Bar Workspace (3-zone contract) */}
+        <header className="sticky top-0 z-30 h-16 bg-white/95 backdrop-blur-md border-b border-zinc-200 px-4 sm:px-6 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label="Buka menu navigasi"
+              className="lg:hidden p-2 -ml-2 rounded-lg text-zinc-600 hover:bg-stone-100"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 text-xs text-zinc-500">
+                <span className="hidden sm:inline">Pusat Penjual</span>
+                <span className="hidden sm:inline" aria-hidden="true">/</span>
+                <span className="font-semibold text-zinc-900 truncate">
+                  {activeNav.label}
+                </span>
+              </div>
+              <p className="hidden sm:block text-[11px] text-zinc-500 truncate">
+                {activeNav.description} · {settings.regency_name}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={loadAdminData}
+              disabled={loading}
+              aria-label="Muat ulang data"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs font-semibold text-zinc-700 hover:bg-stone-50 min-h-[38px]"
+            >
+              <RefreshCcw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+              <span className="hidden sm:inline">Muat Ulang</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setTab('products');
+                setOpenNewProductSignal(true);
+              }}
+              style={{ backgroundColor: accentColor }}
+              className="inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold text-white hover:opacity-95 whitespace-nowrap shrink-0 min-h-[38px]"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Tambah Produk</span>
+            </button>
+          </div>
+        </header>
+
+        {/* Main Viewport */}
+        <main className="flex-1 mx-auto w-full max-w-6xl px-4 sm:px-6 py-6 space-y-5">
+          {feedback && (
+            <div className="rounded-lg bg-emerald-50 border border-emerald-200 px-4 py-3 flex items-center justify-between gap-3 text-xs font-medium text-emerald-900">
+              <span>{feedback}</span>
+              <button
+                type="button"
+                onClick={() => setFeedback(null)}
+                aria-label="Tutup pesan"
+                className="text-emerald-700 hover:text-emerald-950"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+
+          {errorMsg && (
+            <div className="rounded-lg bg-rose-50 border border-rose-200 px-4 py-3 flex items-center justify-between gap-3 text-xs font-medium text-rose-900">
+              <span>{errorMsg}</span>
+              <button
+                type="button"
+                onClick={() => setErrorMsg(null)}
+                aria-label="Tutup error"
+                className="text-rose-700 hover:text-rose-950"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+
+          {loading && orders.length === 0 && products.length === 0 ? (
+            <div className="space-y-5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+                {[0, 1, 2, 3].map((i) => (
+                  <div
+                    key={i}
+                    className="h-28 rounded-xl bg-white border border-zinc-200 animate-pulse"
+                  />
+                ))}
+              </div>
+              <div className="h-72 rounded-xl bg-white border border-zinc-200 animate-pulse" />
+            </div>
+          ) : (
+            <>
+              {tab === 'overview' && (
+                <AdminOverviewView
+                  summary={summary}
+                  orders={orders}
+                  products={products}
+                  accentColor={accentColor}
+                  onNavigateTab={(next) => setTab(next)}
+                  onQuickUpdateOrderStatus={(id, status) =>
+                    handleUpdateOrderStatus(id, status)
+                  }
+                  onQuickRestock={(prod, addQty) =>
+                    handleQuickUpdateProduct(prod, { stock: prod.stock + addQty })
+                  }
+                  onOpenNewProduct={() => {
+                    setTab('products');
+                    setOpenNewProductSignal(true);
+                  }}
+                />
+              )}
+
+              {tab === 'orders' && (
+                <AdminOrdersView
+                  orders={orders}
+                  accentColor={accentColor}
+                  shippingInputs={shippingInputs}
+                  onChangeShippingInput={(orderId, value) =>
+                    setShippingInputs((prev) => ({ ...prev, [orderId]: value }))
+                  }
+                  onSetFinalShipping={handleSetFinalShipping}
+                  onUpdateOrderStatus={handleUpdateOrderStatus}
+                />
+              )}
+
+              {tab === 'products' && (
+                <AdminProductsView
+                  products={products}
+                  categories={adminCategories}
+                  accentColor={accentColor}
+                  showFormExternal={openNewProductSignal}
+                  onCloseFormExternal={() => setOpenNewProductSignal(false)}
+                  onSaveProduct={handleSaveProduct}
+                  onDeleteProduct={handleDeleteProduct}
+                  onQuickUpdateProduct={handleQuickUpdateProduct}
+                />
+              )}
+
+              {tab === 'categories' && (
+                <AdminCategoriesView
+                  categories={adminCategories}
+                  products={products}
+                  accentColor={accentColor}
+                  onSaveCategory={handleSaveCategory}
+                  onDeleteCategory={handleDeleteCategory}
+                />
+              )}
+
+              {tab === 'settings' && (
+                <AdminSettingsView
+                  settings={settings}
+                  onChangeSettings={setSettings}
+                  onSaveSettings={handleSaveSettings}
+                  onNotifyError={setErrorMsg}
+                  onNotifySuccess={setFeedback}
+                />
+              )}
+            </>
+          )}
+        </main>
+      </div>
+    </div>
+  );
+};

@@ -1,6 +1,7 @@
 import React from 'react';
 import { Order } from '../types/marketplace';
 import { PWAInstallButton } from './PWAInstallButton';
+import { StoreLogo } from './StoreLogo';
 import {
   BuyerOrderNotifications,
   getOrderNotificationSignature,
@@ -194,75 +195,66 @@ export const Navbar: React.FC<NavbarProps> = ({
     (ord) => seenOrderSignatures[ord.id] !== getOrderNotificationSignature(ord)
   ).length;
 
-  const navItems: {
+  const desktopItems: {
     id: AppRoute;
     label: string;
     renderIcon: (active: boolean) => React.ReactNode;
   }[] = [
-    {
-      id: 'home',
-      label: 'Beranda',
-      renderIcon: (a) => <NavHomeIcon active={a} className="w-4 h-4" />,
-    },
-    {
-      id: 'categories',
-      label: 'Produk & Kategori',
-      renderIcon: (a) => <NavCategoryIcon active={a} className="w-4 h-4" />,
-    },
-    {
-      id: 'orders',
-      label: 'Pesanan Saya',
-      renderIcon: (a) => <NavOrderIcon active={a} className="w-4 h-4" />,
-    },
-    {
-      id: 'account',
-      label: 'Profil Saya',
-      renderIcon: (a) => <NavAccountIcon active={a} className="w-4 h-4" />,
-    },
+    { id: 'home', label: 'Beranda', renderIcon: (a) => <NavHomeIcon active={a} className="w-[18px] h-[18px]" /> },
+    { id: 'categories', label: 'Produk', renderIcon: (a) => <NavCategoryIcon active={a} className="w-[18px] h-[18px]" /> },
+    { id: 'orders', label: 'Pesanan', renderIcon: (a) => <NavOrderIcon active={a} className="w-[18px] h-[18px]" /> },
+    { id: 'account', label: 'Profil', renderIcon: (a) => <NavAccountIcon active={a} className="w-[18px] h-[18px]" /> },
+  ];
+
+  const mobileTabs: {
+    id: AppRoute;
+    label: string;
+    badge?: number;
+    render: (a: boolean) => React.ReactNode;
+  }[] = [
+    { id: 'home', label: 'Beranda', render: (a) => <NavHomeIcon active={a} className="w-[22px] h-[22px]" /> },
+    { id: 'categories', label: 'Produk', render: (a) => <NavCategoryIcon active={a} className="w-[22px] h-[22px]" /> },
+    { id: 'cart', label: 'Keranjang', badge: cartCount, render: (a) => <NavCartIcon active={a} className="w-[22px] h-[22px]" /> },
+    { id: 'orders', label: 'Pesanan', badge: unreadOrderCount, render: (a) => <NavOrderIcon active={a} className="w-[22px] h-[22px]" /> },
+    { id: 'account', label: 'Profil', render: (a) => <NavAccountIcon active={a} className="w-[22px] h-[22px]" /> },
   ];
 
   return (
     <>
-      {/* Desktop Top Bar — Marketplace-New translucent white 3-zone contract */}
-      <header className="hidden md:block fixed top-0 left-0 right-0 z-50 h-16 bg-white/95 backdrop-blur-md border-b border-zinc-200/90 no-print">
+      {/* ============ Desktop: bilah atas kaca ============ */}
+      <header className="hidden md:block fixed top-0 left-0 right-0 z-50 h-16 bg-white/75 backdrop-blur-xl backdrop-saturate-150 border-b border-black/[0.06] shadow-[0_8px_30px_-18px_rgba(13,36,33,0.35)] no-print">
         <div className="mx-auto flex h-full max-w-7xl items-center justify-between gap-6 px-6">
-          {/* Zone 1: Brand logo & wordmark */}
           <button
             type="button"
             onClick={() => onNavigate('home')}
-            className="inline-flex items-center gap-2.5 font-display text-xl font-bold tracking-tight text-zinc-900 hover:text-teal-800 transition-colors whitespace-nowrap shrink-0 min-h-[44px]"
+            aria-label={`${logoText} — ke Beranda`}
+            className="inline-flex min-h-[44px] shrink-0 items-center gap-2.5 whitespace-nowrap font-display text-lg font-extrabold tracking-tight text-zinc-900 transition-opacity hover:opacity-80"
           >
-            {logoUrl && logoUrl.trim() && (
-              <img
-                src={logoUrl.trim()}
-                alt={logoText}
-                className="w-8 h-8 rounded-lg object-contain border border-zinc-200 bg-white p-0.5 shrink-0"
-              />
-            )}
+            <StoreLogo size="md" logoUrl={logoUrl} logoText={logoText} primaryColor={accent} />
             <span>{logoText}</span>
           </button>
 
-          {/* Zone 2: Concise single-line nav links */}
-          <nav className="flex items-center gap-6 text-sm font-medium text-zinc-600">
-            {navItems.map((item) => {
+          <nav aria-label="Navigasi utama" className="flex items-center gap-1 rounded-full bg-black/[0.04] p-1 text-sm font-semibold text-zinc-600">
+            {desktopItems.map((item) => {
               const active =
-                route === item.id ||
-                (item.id === 'categories' && route === 'product');
+                route === item.id || (item.id === 'categories' && route === 'product');
               const badge = item.id === 'orders' ? unreadOrderCount : 0;
               return (
                 <button
                   key={item.id}
                   type="button"
                   onClick={() => onNavigate(item.id)}
-                  className={`inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 py-1.5 transition-colors hover:text-zinc-900 ${
+                  aria-current={active ? 'page' : undefined}
+                  className={`relative inline-flex items-center gap-2 whitespace-nowrap rounded-full px-4 py-2 transition-all ${
                     active
-                      ? 'text-zinc-900 font-semibold underline underline-offset-8 decoration-teal-800 decoration-2'
-                      : ''
+                      ? 'bg-white text-brand-deep shadow-[0_4px_14px_-6px_rgba(13,36,33,0.35)]'
+                      : 'hover:bg-white/60 hover:text-zinc-900'
                   }`}
                 >
+                  {item.renderIcon(active)}
                   <span>{item.label}</span>
                   {badge > 0 && (
-                    <span className="min-w-[18px] h-[18px] rounded-full bg-rose-700 px-1 text-[10px] font-mono font-semibold text-white flex items-center justify-center tabular-nums">
+                    <span className="flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-rose-600 px-1 font-mono text-[10px] font-semibold text-white tabular-nums">
                       {badge > 99 ? '99+' : badge}
                     </span>
                   )}
@@ -271,8 +263,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             })}
           </nav>
 
-          {/* Zone 3: PWA install + notification bell + Keranjang primary CTA */}
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex shrink-0 items-center gap-2">
             <PWAInstallButton variant="header" />
             <BuyerOrderNotifications
               orders={orders}
@@ -287,54 +278,31 @@ export const Navbar: React.FC<NavbarProps> = ({
             <button
               type="button"
               onClick={() => onNavigate('cart')}
-              style={{ backgroundColor: accent }}
-              className="inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs sm:text-sm font-semibold text-white hover:opacity-95 transition-opacity whitespace-nowrap shrink-0 min-h-[40px]"
+              aria-label={`Keranjang, ${cartCount} barang`}
+              className="btn-brand relative inline-flex min-h-[42px] items-center gap-2 whitespace-nowrap rounded-full py-2 pl-4 pr-3 text-sm font-semibold hover:-translate-y-px hover:brightness-110"
             >
-              <NavCartIcon active className="w-4 h-4 text-white" />
+              <NavCartIcon active className="h-[18px] w-[18px] text-white" />
               <span>Keranjang</span>
-              <span className="tabular-nums font-mono text-xs font-semibold text-white/95">
-                ({cartCount})
+              <span
+                key={cartCount}
+                className={`flex h-6 min-w-[24px] items-center justify-center rounded-full bg-white px-1.5 font-mono text-xs font-bold text-brand-deep tabular-nums ${
+                  cartCount > 0 ? 'animate-bump' : 'opacity-70'
+                }`}
+              >
+                {cartCount}
               </span>
             </button>
           </div>
         </div>
       </header>
 
-      {/* Mobile Fixed Bottom Navigation — Marketplace-New flat 5-col bar with top indicator */}
+      {/* ============ Mobile: bilah bawah melayang ============ */}
       <nav
         aria-label="Navigasi utama"
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 pb-safe fixed-gpu bg-white/95 backdrop-blur-md border-t border-zinc-200/90 shadow-[0_-4px_18px_rgba(0,0,0,0.05)] select-none no-print"
+        className="md:hidden fixed inset-x-0 bottom-0 z-40 px-3 pb-[max(0.55rem,env(safe-area-inset-bottom))] pt-1 select-none no-print pointer-events-none"
       >
-        <div className="grid grid-cols-5 h-[60px] max-w-xl mx-auto">
-          {[
-            {
-              id: 'home' as AppRoute,
-              label: 'Beranda',
-              render: (a: boolean) => <NavHomeIcon active={a} className="w-[21px] h-[21px]" />,
-            },
-            {
-              id: 'categories' as AppRoute,
-              label: 'Produk',
-              render: (a: boolean) => <NavCategoryIcon active={a} className="w-[21px] h-[21px]" />,
-            },
-            {
-              id: 'cart' as AppRoute,
-              label: 'Keranjang',
-              badge: cartCount,
-              render: (a: boolean) => <NavCartIcon active={a} className="w-[21px] h-[21px]" />,
-            },
-            {
-              id: 'orders' as AppRoute,
-              label: 'Pesanan',
-              badge: unreadOrderCount,
-              render: (a: boolean) => <NavOrderIcon active={a} className="w-[21px] h-[21px]" />,
-            },
-            {
-              id: 'account' as AppRoute,
-              label: 'Profil',
-              render: (a: boolean) => <NavAccountIcon active={a} className="w-[21px] h-[21px]" />,
-            },
-          ].map((tab) => {
+        <div className="glass pointer-events-auto mx-auto grid h-[62px] max-w-md grid-cols-5 items-center rounded-[1.4rem] px-1.5 shadow-[0_18px_40px_-14px_rgba(13,36,33,0.45)]">
+          {mobileTabs.map((tab) => {
             const active =
               route === tab.id ||
               (tab.id === 'cart' && route === 'checkout') ||
@@ -344,27 +312,27 @@ export const Navbar: React.FC<NavbarProps> = ({
                 key={tab.id}
                 type="button"
                 onClick={() => onNavigate(tab.id)}
-                className={`relative flex flex-col items-center justify-center gap-0.5 min-h-[44px] px-1 transition-colors ${
-                  active ? 'text-teal-800' : 'text-zinc-500 hover:text-zinc-800'
-                }`}
+                aria-current={active ? 'page' : undefined}
+                className="relative flex h-full flex-col items-center justify-center gap-0.5 rounded-2xl px-1 transition-colors"
               >
-                {active && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute top-0 left-1/2 -translate-x-1/2 w-8 h-[2.5px] rounded-b-full bg-teal-800"
-                  />
-                )}
-                <div className="relative flex items-center justify-center">
+                <span
+                  className={`relative flex h-8 w-12 items-center justify-center rounded-full transition-all duration-300 ${
+                    active ? 'bg-brand-grad text-white shadow-brand' : 'text-zinc-500'
+                  }`}
+                >
                   {tab.render(active)}
                   {typeof tab.badge === 'number' && tab.badge > 0 && (
-                    <span className="absolute -top-1.5 -right-2.5 min-w-[17px] h-[17px] rounded-full bg-rose-700 px-1 text-[10px] font-mono font-semibold text-white ring-2 ring-white flex items-center justify-center tabular-nums">
+                    <span
+                      key={tab.badge}
+                      className="absolute -right-0.5 -top-1 flex h-[17px] min-w-[17px] animate-bump items-center justify-center rounded-full bg-rose-600 px-1 font-mono text-[10px] font-semibold text-white ring-2 ring-white tabular-nums"
+                    >
                       {tab.badge > 99 ? '99+' : tab.badge}
                     </span>
                   )}
-                </div>
+                </span>
                 <span
-                  className={`text-[10.5px] leading-tight tracking-tight truncate max-w-full ${
-                    active ? 'font-bold text-teal-900' : 'font-medium'
+                  className={`max-w-full truncate text-[10.5px] leading-tight tracking-tight ${
+                    active ? 'font-bold text-brand-deep' : 'font-medium text-zinc-500'
                   }`}
                 >
                   {tab.label}

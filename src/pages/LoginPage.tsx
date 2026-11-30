@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Eye, EyeOff, KeyRound, Loader2, X } from 'lucide-react';
+import { Eye, EyeOff, KeyRound, Loader2, MapPinned, Truck, Wallet, X } from 'lucide-react';
 import { IS_DEMO_MODE } from '../config/storeConfig';
 import { PublicStoreConfig } from '../types/marketplace';
 import {
@@ -97,17 +97,21 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   };
 
   return (
-    <div className="min-h-dvh bg-[#F7F7F5] text-zinc-900 flex flex-col justify-between px-5 sm:px-8 pt-[max(2.5rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))]">
+    <div className="relative isolate min-h-dvh overflow-hidden text-zinc-900 flex flex-col justify-between px-5 sm:px-8 pt-[max(2.5rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))]">
+      {/* Latar gradasi merek */}
+      <div aria-hidden="true" className="absolute inset-x-0 top-0 -z-10 h-[46dvh] hero-surface" />
       <div className="w-full max-w-md mx-auto flex-1 flex flex-col justify-center py-6">
-        <div className="rounded-2xl bg-white border border-zinc-200 shadow-sm p-6 sm:p-8 space-y-6">
+        <div className="animate-rise-in rounded-3xl bg-white/95 backdrop-blur border border-white shadow-lift p-6 sm:p-8 space-y-6">
           {/* Logo & Judul */}
           <div className="flex flex-col items-center text-center space-y-3">
-            <StoreLogo
-              size="lg"
-              logoUrl={storeConfig.logo_url}
-              logoText={storeConfig.logo_text}
-              primaryColor={accent}
-            />
+            <div className="rounded-3xl bg-white p-2 shadow-card ring-1 ring-brand/10">
+              <StoreLogo
+                size="lg"
+                logoUrl={storeConfig.logo_url}
+                logoText={storeConfig.logo_text}
+                primaryColor={accent}
+              />
+            </div>
             {adminCodeMode ? (
               <div className="space-y-1 pt-1">
                 <h1 className="font-display text-xl font-bold text-zinc-900 tracking-tight">
@@ -125,6 +129,21 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                 <p className="text-xs text-zinc-500 leading-relaxed max-w-xs">
                   Belanja kebutuhan harian satu kabupaten, bayar tunai di tempat (COD) saat pesanan tiba.
                 </p>
+                <ul className="flex flex-wrap items-center justify-center gap-2 pt-2.5">
+                  {[
+                    { Icon: Wallet, label: 'Bayar COD' },
+                    { Icon: MapPinned, label: 'Antar ke pin rumah' },
+                    { Icon: Truck, label: 'Ongkir sesuai rute' },
+                  ].map(({ Icon, label }) => (
+                    <li
+                      key={label}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-brand-soft px-2.5 py-1 text-[11px] font-semibold text-brand-deep"
+                    >
+                      <Icon className="h-3.5 w-3.5" />
+                      {label}
+                    </li>
+                  ))}
+                </ul>
               </div>
             )}
           </div>
@@ -142,7 +161,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                 type="button"
                 onClick={handleGoogleLogin}
                 disabled={googleLoading}
-                className="relative w-full h-12 rounded-xl border border-zinc-300 bg-white hover:bg-stone-50 hover:border-teal-800/50 active:scale-[0.99] transition-all flex items-center justify-center px-4 text-sm font-semibold text-zinc-900"
+                className="relative w-full h-12 rounded-xl border border-zinc-200 bg-white shadow-card hover:shadow-lift hover:border-brand/40 hover:-translate-y-px active:translate-y-0 transition-all flex items-center justify-center px-4 text-sm font-semibold text-zinc-900"
               >
                 <span className="absolute left-4 flex items-center justify-center">
                   {googleLoading ? (
@@ -164,18 +183,24 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                 <span>Tetap login di perangkat ini</span>
               </label>
 
-              <div className="pt-3 border-t border-zinc-100 text-center">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAdminCodeMode(true);
-                    setErrorMsg(null);
-                  }}
-                  className="text-xs font-semibold text-teal-800 hover:text-teal-900 underline underline-offset-4 py-1"
-                >
-                  Kode Unik
-                </button>
-              </div>
+              {IS_DEMO_MODE ? (
+                <div className="pt-3 border-t border-zinc-100 text-center">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAdminCodeMode(true);
+                      setErrorMsg(null);
+                    }}
+                    className="text-xs font-semibold text-teal-800 hover:text-teal-900 underline underline-offset-4 py-1"
+                  >
+                    Kode Unik (admin demo)
+                  </button>
+                </div>
+              ) : (
+                <p className="pt-3 border-t border-zinc-100 text-center text-[11px] leading-relaxed text-zinc-400">
+                  Pemilik toko masuk memakai akun Google yang terdaftar sebagai admin.
+                </p>
+              )}
             </div>
           ) : (
             /* Masuk Pengelola — Eksklusif Kode Unik */
