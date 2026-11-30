@@ -572,13 +572,14 @@ export function getAccurateGpsCoordinates(): Promise<AccurateGpsPosition> {
     };
 
     // Guard agar promise tidak pernah menggantung selamanya di WebView/browser HP
+    // Beri jeda cukup bagi pengguna mengetuk dialog izin lokasi perangkat & cold-start GPS
     hardGuardTimer = window.setTimeout(() => {
       if (best) {
         finish(best);
       } else {
         fail({ code: 3, message: 'Timeout' });
       }
-    }, 10500);
+    }, 24000);
 
     const toSample = (p: GeolocationPosition): AccurateGpsPosition => ({
       lat: Number(p.coords.latitude.toFixed(6)),
@@ -650,13 +651,13 @@ export function getAccurateGpsCoordinates(): Promise<AccurateGpsPosition> {
               (fallbackErr) => {
                 fail(fallbackErr);
               },
-              { enableHighAccuracy: false, timeout: 4500, maximumAge: 120000 }
+              { enableHighAccuracy: false, timeout: 9000, maximumAge: 120000 }
             );
           } catch (fallbackThrow) {
             fail(fallbackThrow);
           }
         },
-        { enableHighAccuracy: true, timeout: 4500, maximumAge: 15000 }
+        { enableHighAccuracy: true, timeout: 12000, maximumAge: 15000 }
       );
     } catch (syncErr) {
       fail(syncErr);

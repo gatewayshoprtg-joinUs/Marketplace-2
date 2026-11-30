@@ -3,7 +3,6 @@ import L from 'leaflet';
 import {
   AlertCircle,
   CheckCircle2,
-  ExternalLink,
   Loader2,
   LocateFixed,
   MapPin,
@@ -13,6 +12,7 @@ import { defaultStoreConfig } from '../config/storeConfig';
 import {
   GeocodeSearchResult,
   ResolvedIndonesiaAddress,
+  checkGpsPermissionState,
   describeGeolocationError,
   getAccurateGpsCoordinates,
   isGeolocationBlockedByPolicy,
@@ -371,6 +371,23 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
       requestGpsLocation(true);
     }
   }, [autoDetectGps, latitude, longitude, requestGpsLocation]);
+
+  useEffect(() => {
+    if (!gpsError || manualLocating || locating) return;
+    const handleReturnFromSettings = async () => {
+      if (document.visibilityState !== 'visible') return;
+      const perm = await checkGpsPermissionState();
+      if (perm === 'granted') {
+        requestGpsLocation(false);
+      }
+    };
+    document.addEventListener('visibilitychange', handleReturnFromSettings);
+    window.addEventListener('focus', handleReturnFromSettings);
+    return () => {
+      document.removeEventListener('visibilitychange', handleReturnFromSettings);
+      window.removeEventListener('focus', handleReturnFromSettings);
+    };
+  }, [gpsError, manualLocating, locating, requestGpsLocation]);
 
   const busy = locating || fillingAddress;
 
