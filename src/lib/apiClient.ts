@@ -12,6 +12,7 @@ import {
   Profile,
   PublicStoreConfig,
   ReviewEligibilityResponse,
+  ShoppingVenue,
   StoreSettingsAdmin,
 } from '../types/marketplace';
 import {
@@ -23,6 +24,12 @@ import {
   DEMO_REVIEWS,
   DEMO_STORE_SETTINGS,
 } from './demoData';
+import {
+  DEFAULT_VENUES,
+  DEFAULT_VENUE_SLUG,
+  resolveCategoryVenueSlug,
+  resolveProductVenueSlug,
+} from './venues';
 
 export class ApiError extends Error {
   status: number;
@@ -40,7 +47,10 @@ const STORE_BRAND_STORAGE_KEY = 'pasar_lokal_store_brand_v1';
 const STORE_SETTINGS_STORAGE_KEY = 'pasar_lokal_store_settings_v1';
 const PRODUCTS_STORAGE_KEY = 'pasar_lokal_products_v1';
 const CATEGORIES_STORAGE_KEY = 'pasar_lokal_categories_v1';
+const VENUES_STORAGE_KEY = 'pasar_lokal_venues_v1';
 const ORDERS_STORAGE_KEY = 'pasar_lokal_orders_v1';
+const CATALOG_SEED_VERSION_KEY = 'pasar_lokal_catalog_seed_version';
+const CURRENT_CATALOG_SEED_VERSION = '2026-11-30-all-markets-v3';
 
 function readStoredBrandOverride(): Partial<
   Pick<StoreSettingsAdmin, 'store_name' | 'logo_text' | 'logo_url' | 'primary_color'>
@@ -134,6 +144,9 @@ class DemoState {
     ...readStoredBrandOverride(),
     ...readStoredDemoSettings(),
   };
+  venues: ShoppingVenue[] =
+    readStoredArray<ShoppingVenue>(VENUES_STORAGE_KEY) ||
+    DEFAULT_VENUES.map((v) => ({ ...v }));
   categories: Category[] =
     readStoredArray<Category>(CATEGORIES_STORAGE_KEY) ||
     DEMO_CATEGORIES.map((c) => ({ ...c }));
@@ -152,11 +165,125 @@ class DemoState {
 
 const demo = new DemoState();
 
+function normalizeLegacyVenueCatalog(
+  cats: Category[],
+  prods: Product[]
+): { categories: Category[]; products: Product[]; migrated: boolean } {
+  const hasVenueCats = cats.some((c) => Boolean(c.venue_slug));
+  if (hasVenueCats) {
+    return {
+      categories: cats.map((c) => ({
+        ...c,
+        venue_slug: resolveCategoryVenueSlug(c),
+      })),
+      products: prods.map((p) => ({
+        ...p,
+        venue_slug: resolveProductVenueSlug(p, cats),
+      })),
+      migrated: false,
+    };
+  }
+
+  const normalizedCats: Category[] = cats.map((c) => ({
+    ...c,
+    venue_slug: DEFAULT_VENUE_SLUG,
+  }));
+  const existingCatIds = new Set(normalizedCats.map((c) => c.id));
+  DEMO_CATEGORIES.forEach((dc) => {
+    if (!existingCatIds.has(dc.id) && dc.venue_slug !== DEFAULT_VENUE_SLUG) {
+      normalizedCats.push({ ...dc });
+    }
+  });
+
+  const normalizedProds: Product[] = prods.map((p) => ({
+    ...p,
+    venue_slug: resolveProductVenueSlug(p, normalizedCats),
+  }));
+  const existingProdIds = new Set(normalizedProds.map((p) => p.id));
+  DEMO_PRODUCTS.forEach((dp) => {
+    if (!existingProdIds.has(dp.id) && dp.venue_slug !== DEFAULT_VENUE_SLUG) {
+      normalizedProds.push({ ...dp });
+    }
+  });
+
+  return {
+    categories: normalizedCats,
+    products: normalizedProds,
+    migrated: true,
+  };
+}
+
+function ensureLatestDemoCatalogSeed(): void {
+  try {
+    const currentVersion = window.localStorage.getItem(CATALOG_SEED_VERSION_KEY);
+    if (currentVersion === CURRENT_CATALOG_SEED_VERSION) {
+      return;
+    }
+
+    let venuesChanged = false;
+    const venueSlugs = new Set(demo.venues.map((v) => v.slug));
+    DEFAULT_VENUES.forEach((dv) => {
+      if (!venueSlugs.has(dv.slug)) {
+        demo.venues.push({ ...dv });
+        venuesChanged = true;
+      }
+    });
+
+    let catsChanged = false;
+    const catIds = new Set(demo.categories.map((c) => c.id));
+    DEMO_CATEGORIES.forEach((dc) => {
+      if (!catIds.has(dc.id)) {
+        demo.categories.push({ ...dc });
+        catsChanged = true;
+      }
+    });
+
+    let prodsChanged = false;
+    const demoProdById = new Map(DEMO_PRODUCTS.map((dp) => [dp.id, dp]));
+    demo.products = demo.products.map((p) => {
+      const seedMatch = demoProdById.get(p.id);
+      if (seedMatch && !p.image_url && seedMatch.image_url) {
+        prodsChanged = true;
+        return { ...p, image_url: seedMatch.image_url };
+      }
+      return p;
+    });
+
+    const prodIds = new Set(demo.products.map((p) => p.id));
+    DEMO_PRODUCTS.forEach((dp) => {
+      if (!prodIds.has(dp.id)) {
+        demo.products.push({ ...dp });
+        prodsChanged = true;
+      }
+    });
+
+    if (venuesChanged) saveStoredArray(VENUES_STORAGE_KEY, demo.venues);
+    if (catsChanged) saveStoredArray(CATEGORIES_STORAGE_KEY, demo.categories);
+    if (prodsChanged) saveStoredArray(PRODUCTS_STORAGE_KEY, demo.products);
+
+    window.localStorage.setItem(CATALOG_SEED_VERSION_KEY, CURRENT_CATALOG_SEED_VERSION);
+  } catch {
+    // Abaikan jika penyimpanan tidak tersedia
+  }
+}
+
 function syncDemoStateFromStorage(): void {
+  const storedVenues = readStoredArray<ShoppingVenue>(VENUES_STORAGE_KEY);
+  if (storedVenues && storedVenues.length > 0) demo.venues = storedVenues;
   const storedCats = readStoredArray<Category>(CATEGORIES_STORAGE_KEY);
   if (storedCats) demo.categories = storedCats;
   const storedProds = readStoredArray<Product>(PRODUCTS_STORAGE_KEY);
   if (storedProds) demo.products = storedProds;
+  if (storedCats || storedProds) {
+    const res = normalizeLegacyVenueCatalog(demo.categories, demo.products);
+    demo.categories = res.categories;
+    demo.products = res.products;
+    if (res.migrated) {
+      saveStoredArray(CATEGORIES_STORAGE_KEY, demo.categories);
+      saveStoredArray(PRODUCTS_STORAGE_KEY, demo.products);
+    }
+  }
+  ensureLatestDemoCatalogSeed();
   const storedOrders = readStoredArray<Order>(ORDERS_STORAGE_KEY);
   if (storedOrders) demo.orders = storedOrders;
   const storedSettings = readStoredDemoSettings();
@@ -350,21 +477,44 @@ export const apiClient = {
     };
   },
 
+  async listVenues(): Promise<ShoppingVenue[]> {
+    if (IS_DEMO_MODE) {
+      syncDemoStateFromStorage();
+      return [...demo.venues]
+        .filter((v) => v.is_active)
+        .sort((a, b) => a.sort_order - b.sort_order);
+    }
+    const stored = readStoredArray<ShoppingVenue>(VENUES_STORAGE_KEY);
+    if (stored && stored.length > 0) {
+      return stored.filter((v) => v.is_active).sort((a, b) => a.sort_order - b.sort_order);
+    }
+    return DEFAULT_VENUES.filter((v) => v.is_active);
+  },
+
   async listCategories(): Promise<Category[]> {
     if (IS_DEMO_MODE) {
       syncDemoStateFromStorage();
-      return demo.categories.filter((c) => c.is_active);
+      return demo.categories
+        .filter((c) => c.is_active)
+        .map((c) => ({ ...c, venue_slug: resolveCategoryVenueSlug(c) }));
     }
     const res = await request<{ items: Category[] }>('/api/categories');
-    return res.items || [];
+    return (res.items || []).map((c) => ({
+      ...c,
+      venue_slug: resolveCategoryVenueSlug(c),
+    }));
   },
 
-  async listProducts(categorySlug = '', search = ''): Promise<Product[]> {
+  async listProducts(categorySlug = '', search = '', venueSlug = ''): Promise<Product[]> {
     if (IS_DEMO_MODE) {
       syncDemoStateFromStorage();
       return demo.products
         .filter((p) => {
           if (!p.is_active || p.stock <= 0) return false;
+          const resolvedVenue = resolveProductVenueSlug(p, demo.categories);
+          if (venueSlug && resolvedVenue !== venueSlug) {
+            return false;
+          }
           if (categorySlug) {
             const cat = demo.categories.find((c) => c.slug === categorySlug);
             if (!cat || p.category_id !== cat.id) return false;
@@ -373,7 +523,8 @@ export const apiClient = {
             const q = search.toLowerCase();
             return (
               p.name.toLowerCase().includes(q) ||
-              p.description.toLowerCase().includes(q)
+              p.description.toLowerCase().includes(q) ||
+              (p.category_name || '').toLowerCase().includes(q)
             );
           }
           return true;
@@ -388,6 +539,7 @@ export const apiClient = {
               : 0;
           return {
             ...p,
+            venue_slug: resolveProductVenueSlug(p, demo.categories),
             avg_rating: avg,
             review_count: prodReviews.length,
             sold_count: p.sold_count || 0,
@@ -973,6 +1125,7 @@ export const apiClient = {
         ...p,
         id: `prod-${Date.now()}`,
         category_name: cat?.name || '',
+        venue_slug: p.venue_slug || (cat ? resolveCategoryVenueSlug(cat) : DEFAULT_VENUE_SLUG),
         created_at: now,
         updated_at: now,
       };
@@ -1001,6 +1154,7 @@ export const apiClient = {
         ...demo.products[idx],
         ...p,
         category_name: cat?.name || '',
+        venue_slug: p.venue_slug || (cat ? resolveCategoryVenueSlug(cat) : DEFAULT_VENUE_SLUG),
         updated_at: new Date().toISOString(),
       };
       demo.products[idx] = updated;
@@ -1024,13 +1178,74 @@ export const apiClient = {
     await request(`/api/admin/products/${id}`, { method: 'DELETE' }, token);
   },
 
+  async adminListVenues(_token?: string | null): Promise<ShoppingVenue[]> {
+    syncDemoStateFromStorage();
+    return [...demo.venues].sort((a, b) => a.sort_order - b.sort_order);
+  },
+
+  async adminCreateVenue(
+    v: Omit<ShoppingVenue, 'id'>
+  ): Promise<ShoppingVenue> {
+    syncDemoStateFromStorage();
+    const slugClean =
+      v.slug
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '') || `tujuan-${Date.now()}`;
+    const created: ShoppingVenue = {
+      ...v,
+      slug: slugClean,
+      id: `venue-${Date.now()}`,
+    };
+    demo.venues.push(created);
+    saveStoredArray(VENUES_STORAGE_KEY, demo.venues);
+    return created;
+  },
+
+  async adminUpdateVenue(
+    id: string,
+    v: Omit<ShoppingVenue, 'id'>
+  ): Promise<ShoppingVenue> {
+    syncDemoStateFromStorage();
+    const idx = demo.venues.findIndex((x) => x.id === id);
+    if (idx === -1) throw new ApiError(404, 'NOT_FOUND', 'Tujuan belanja tidak ditemukan.');
+    const oldSlug = demo.venues[idx].slug;
+    const updated: ShoppingVenue = { ...v, id };
+    demo.venues[idx] = updated;
+    if (oldSlug !== updated.slug) {
+      demo.categories = demo.categories.map((c) =>
+        c.venue_slug === oldSlug ? { ...c, venue_slug: updated.slug } : c
+      );
+      demo.products = demo.products.map((p) =>
+        p.venue_slug === oldSlug ? { ...p, venue_slug: updated.slug } : p
+      );
+      saveStoredArray(CATEGORIES_STORAGE_KEY, demo.categories);
+      saveStoredArray(PRODUCTS_STORAGE_KEY, demo.products);
+    }
+    saveStoredArray(VENUES_STORAGE_KEY, demo.venues);
+    return updated;
+  },
+
+  async adminDeleteVenue(id: string): Promise<void> {
+    syncDemoStateFromStorage();
+    demo.venues = demo.venues.filter((v) => v.id !== id);
+    saveStoredArray(VENUES_STORAGE_KEY, demo.venues);
+  },
+
   async adminListCategories(token?: string | null): Promise<Category[]> {
     if (IS_DEMO_MODE) {
       syncDemoStateFromStorage();
-      return [...demo.categories];
+      return [...demo.categories].map((c) => ({
+        ...c,
+        venue_slug: resolveCategoryVenueSlug(c),
+      }));
     }
     const res = await request<{ items: Category[] }>('/api/admin/categories', {}, token);
-    return res.items || [];
+    return (res.items || []).map((c) => ({
+      ...c,
+      venue_slug: resolveCategoryVenueSlug(c),
+    }));
   },
 
   async adminCreateCategory(
@@ -1039,7 +1254,11 @@ export const apiClient = {
   ): Promise<Category> {
     if (IS_DEMO_MODE) {
       syncDemoStateFromStorage();
-      const created: Category = { ...c, id: `cat-${Date.now()}` };
+      const created: Category = {
+        ...c,
+        venue_slug: c.venue_slug || DEFAULT_VENUE_SLUG,
+        id: `cat-${Date.now()}`,
+      };
       demo.categories.push(created);
       saveStoredArray(CATEGORIES_STORAGE_KEY, demo.categories);
       return created;
@@ -1060,9 +1279,19 @@ export const apiClient = {
       syncDemoStateFromStorage();
       const idx = demo.categories.findIndex((x) => x.id === id);
       if (idx === -1) throw new ApiError(404, 'NOT_FOUND', 'Kategori tidak ditemukan.');
-      const updated: Category = { ...c, id };
+      const updated: Category = {
+        ...c,
+        venue_slug: c.venue_slug || DEFAULT_VENUE_SLUG,
+        id,
+      };
       demo.categories[idx] = updated;
+      demo.products = demo.products.map((p) =>
+        p.category_id === id
+          ? { ...p, category_name: updated.name, venue_slug: updated.venue_slug }
+          : p
+      );
       saveStoredArray(CATEGORIES_STORAGE_KEY, demo.categories);
+      saveStoredArray(PRODUCTS_STORAGE_KEY, demo.products);
       return updated;
     }
     return request<Category>(

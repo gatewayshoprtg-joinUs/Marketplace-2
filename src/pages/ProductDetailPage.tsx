@@ -25,6 +25,7 @@ import { compressImageFile } from '../lib/imageCompression';
 
 interface ProductDetailPageProps {
   product: Product;
+  venueName?: string;
   storeConfig: PublicStoreConfig;
   currentCartQty: number;
   profile: Profile | null;
@@ -46,6 +47,7 @@ const RATING_LABELS: Record<number, string> = {
 
 export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   product,
+  venueName,
   storeConfig,
   currentCartQty,
   profile,
@@ -248,6 +250,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
           <div className="rounded-2xl bg-white border border-zinc-200 p-4 sm:p-6 space-y-5 min-w-0">
             <div>
               <p className="text-xs font-medium text-zinc-500">
+                {venueName ? `${venueName} · ` : ''}
                 {product.category_name || 'Produk Lokal'} · Satuan {product.unit}
               </p>
               <h1 className="mt-1 font-display text-xl sm:text-2xl font-bold text-zinc-900 leading-snug break-words">

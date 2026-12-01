@@ -11,12 +11,18 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { Category, Product } from '../../types/marketplace';
+import { Category, Product, ShoppingVenue } from '../../types/marketplace';
 import { formatRupiah } from '../../lib/format';
 import { compressImageFile } from '../../lib/imageCompression';
+import {
+  DEFAULT_VENUE_SLUG,
+  resolveCategoryVenueSlug,
+  resolveProductVenueSlug,
+} from '../../lib/venues';
 
 export interface ProductFormPayload {
   category_id: string | null;
+  venue_slug?: string;
   name: string;
   slug: string;
   description: string;
@@ -31,6 +37,7 @@ export interface ProductFormPayload {
 }
 
 interface AdminProductsViewProps {
+  venues: ShoppingVenue[];
   products: Product[];
   categories: Category[];
   accentColor: string;
@@ -50,6 +57,7 @@ interface AdminProductsViewProps {
 type StockFilter = 'all' | 'low' | 'out' | 'inactive';
 
 export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
+  venues,
   products,
   categories,
   accentColor,
@@ -60,6 +68,7 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
   onQuickUpdateProduct,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
+  const [venueFilter, setVenueFilter] = useState('all');
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [stockFilter, setStockFilter] = useState<StockFilter>('all');
   const [viewMode, setViewMode] = useState<'table' | 'grid'>('table');
@@ -150,9 +159,25 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
     onCloseFormExternal?.();
   };
 
+  const venueNameMap = useMemo(() => {
+    const map: Record<string, string> = {};
+    venues.forEach((v) => {
+      map[v.slug] = v.name;
+    });
+    return map;
+  }, [venues]);
+
+  const filterableCategories = useMemo(() => {
+    if (venueFilter === 'all') return categories;
+    return categories.filter((c) => resolveCategoryVenueSlug(c) === venueFilter);
+  }, [categories, venueFilter]);
+
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return products.filter((p) => {
+      if (venueFilter !== 'all' && resolveProductVenueSlug(p, categories) !== venueFilter) {
+        return false;
+      }
       if (categoryFilter !== 'all' && p.category_id !== categoryFilter) {
         return false;
       }
@@ -172,14 +197,18 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
         (p.category_name || '').toLowerCase().includes(q)
       );
     });
-  }, [products, searchQuery, categoryFilter, stockFilter]);
+  }, [products, categories, searchQuery, venueFilter, categoryFilter, stockFilter]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
     try {
+      const selectedCat = categories.find((c) => c.id === catId);
       await onSaveProduct(editingId, {
         category_id: catId || null,
+        venue_slug: selectedCat
+          ? resolveCategoryVenueSlug(selectedCat)
+          : DEFAULT_VENUE_SLUG,
         name: name.trim(),
         slug: name
           .trim()
@@ -232,16 +261,35 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
             </div>
 
             <select
+              value={venueFilter}
+              onChange={(e) => {
+                setVenueFilter(e.target.value);
+                setCategoryFilter('all');
+              }}
+              className="h-10 rounded-lg border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-700 focus:border-teal-800 focus:outline-none"
+            >
+              <option value="all">Semua Tujuan Belanja</option>
+              {venues.map((v) => (
+                <option key={v.id} value={v.slug}>
+                  {v.name}
+                </option>
+              ))}
+            </select>
+
+            <select
               value={categoryFilter}
               onChange={(e) => setCategoryFilter(e.target.value)}
               className="h-10 rounded-lg border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-700 focus:border-teal-800 focus:outline-none"
             >
               <option value="all">Semua Kategori</option>
-              {categories.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
+              {filterableCategories.map((c) => {
+                const vName = venueNameMap[resolveCategoryVenueSlug(c)];
+                return (
+                  <option key={c.id} value={c.id}>
+                    {vName ? `${vName} — ${c.name}` : c.name}
+                  </option>
+                );
+              })}
             </select>
           </div>
 
@@ -418,18 +466,21 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
 
                 <div>
                   <label className="block text-xs font-semibold text-zinc-700 mb-1">
-                    Kategori *
+                    Tujuan &amp; Kategori *
                   </label>
                   <select
                     value={catId}
                     onChange={(e) => setCatId(e.target.value)}
                     className="w-full h-10 rounded-lg border border-zinc-300 px-3 text-sm bg-white text-zinc-900 focus:border-teal-800 focus:outline-none"
                   >
-                    {categories.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
+                    {categories.map((c) => {
+                      const vName = venueNameMap[resolveCategoryVenueSlug(c)];
+                      return (
+                        <option key={c.id} value={c.id}>
+                          {vName ? `${vName} — ${c.name}` : c.name}
+                        </option>
+                      );
+                    })}
                   </select>
                 </div>
 
@@ -671,7 +722,12 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
                         </div>
                       </td>
                       <td className="py-3 px-4 text-zinc-600 whitespace-nowrap">
-                        {p.category_name || '-'}
+                        <div className="font-medium text-zinc-900">
+                          {p.category_name || '-'}
+                        </div>
+                        <div className="text-[11px] text-zinc-500">
+                          {venueNameMap[resolveProductVenueSlug(p, categories)] || 'Pasar Inpres'}
+                        </div>
                       </td>
                       <td className="py-3 px-4 text-right font-mono font-semibold text-zinc-900 tabular-nums whitespace-nowrap">
                         {formatRupiah(p.price_idr)}

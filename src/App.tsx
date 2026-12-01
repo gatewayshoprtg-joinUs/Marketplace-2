@@ -11,8 +11,10 @@ import {
   Product,
   Profile,
   PublicStoreConfig,
+  ShoppingVenue,
 } from './types/marketplace';
 import { apiClient } from './lib/apiClient';
+import { DEFAULT_VENUES, resolveProductVenueSlug } from './lib/venues';
 import { supabase } from './lib/supabase';
 import { AppRoute, Navbar } from './components/Navbar';
 import { getOrderNotificationSignature } from './components/BuyerOrderNotifications';
@@ -52,11 +54,13 @@ export default function App() {
   const [route, setRoute] = useState<AppRoute>('home');
   const [storeConfig, setStoreConfig] =
     useState<PublicStoreConfig>(initialStoreConfig);
+  const [venues, setVenues] = useState<ShoppingVenue[]>(DEFAULT_VENUES);
   const [categories, setCategories] = useState<Category[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [loadingCatalog, setLoadingCatalog] = useState(true);
   const [catalogError, setCatalogError] = useState<string | null>(null);
 
+  const [selectedVenue, setSelectedVenue] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
@@ -83,12 +87,14 @@ export default function App() {
     setLoadingCatalog(true);
     setCatalogError(null);
     try {
-      const [cfg, cats, prods] = await Promise.all([
+      const [cfg, venueList, cats, prods] = await Promise.all([
         apiClient.getPublicStoreConfig(),
+        apiClient.listVenues(),
         apiClient.listCategories(),
-        apiClient.listProducts(selectedCategory, searchQuery),
+        apiClient.listProducts('', ''),
       ]);
       setStoreConfig(cfg);
+      setVenues(venueList.length > 0 ? venueList : DEFAULT_VENUES);
       setCategories(cats);
       setProducts(prods);
     } catch {
@@ -98,7 +104,7 @@ export default function App() {
     } finally {
       setLoadingCatalog(false);
     }
-  }, [selectedCategory, searchQuery]);
+  }, []);
 
   const loadAuthAndProfile = useCallback(async (): Promise<Profile | null> => {
     let token: string | null = null;
@@ -179,6 +185,7 @@ export default function App() {
         if (
           e.key === 'pasar_lokal_products_v1' ||
           e.key === 'pasar_lokal_categories_v1' ||
+          e.key === 'pasar_lokal_venues_v1' ||
           e.key === 'pasar_lokal_store_settings_v1' ||
           e.key === 'pasar_lokal_store_brand_v1'
         ) {
@@ -211,6 +218,7 @@ export default function App() {
           }
         });
         if (event === 'SIGNED_OUT') {
+          setSelectedVenue('');
           setSelectedCategory('');
           setSearchQuery('');
           setSelectedProduct(null);
@@ -273,6 +281,11 @@ export default function App() {
   const handleNavigate = (next: AppRoute) => {
     setRoute(next);
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleVenueChange = (slug: string) => {
+    setSelectedVenue(slug);
+    setSelectedCategory('');
   };
 
   if (!authChecked) {
@@ -347,10 +360,12 @@ export default function App() {
         {route === 'home' && (
           <HomePage
             storeConfig={storeConfig}
+            venues={venues}
             categories={categories}
             products={products}
             loading={loadingCatalog}
             error={catalogError}
+            selectedVenue={selectedVenue}
             selectedCategory={selectedCategory}
             searchQuery={searchQuery}
             cartQuantities={cartQuantities}
@@ -365,6 +380,7 @@ export default function App() {
             }}
             onOpenOrders={() => handleNavigate('orders')}
             onSearchChange={setSearchQuery}
+            onVenueChange={handleVenueChange}
             onCategoryChange={setSelectedCategory}
             onSelectProduct={(p) => {
               setSelectedProduct(p);
@@ -380,10 +396,13 @@ export default function App() {
         {route === 'categories' && (
           <CategoriesPage
             storeConfig={storeConfig}
+            venues={venues}
             categories={categories}
             products={products}
+            selectedVenue={selectedVenue}
             selectedCategory={selectedCategory}
             cartQuantities={cartQuantities}
+            onSelectVenue={handleVenueChange}
             onSelectCategory={setSelectedCategory}
             onSelectProduct={(p) => {
               setSelectedProduct(p);
@@ -398,6 +417,16 @@ export default function App() {
           <ProductDetailPage
             product={
               products.find((p) => p.id === selectedProduct.id) || selectedProduct
+            }
+            venueName={
+              venues.find(
+                (v) =>
+                  v.slug ===
+                  resolveProductVenueSlug(
+                    products.find((p) => p.id === selectedProduct.id) || selectedProduct,
+                    categories
+                  )
+              )?.name
             }
             storeConfig={storeConfig}
             currentCartQty={cartQuantities[selectedProduct.id] || 0}
@@ -470,6 +499,7 @@ export default function App() {
               await loadCatalogAndConfig();
             }}
             onLoggedOut={() => {
+              setSelectedVenue('');
               setSelectedCategory('');
               setSearchQuery('');
               setSelectedProduct(null);
@@ -484,6 +514,7 @@ export default function App() {
           <AdminDashboardPage
             profile={profile}
             accessToken={accessToken}
+            venues={venues}
             categories={categories}
             storeSettings={{
               store_name: storeConfig.store_name,
@@ -507,6 +538,7 @@ export default function App() {
             onDataUpdated={loadCatalogAndConfig}
             onPreviewStorefront={() => handleNavigate('home')}
             onLoggedOut={async () => {
+              setSelectedVenue('');
               setSelectedCategory('');
               setSearchQuery('');
               setSelectedProduct(null);

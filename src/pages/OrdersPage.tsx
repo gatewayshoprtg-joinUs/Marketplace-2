@@ -202,6 +202,9 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
         setReloadNotice(null);
       }
       try {
+        const minSpinPromise = manual
+          ? new Promise<void>((resolve) => window.setTimeout(resolve, 650))
+          : Promise.resolve();
         const activeToken = await resolveActiveToken();
         const list = await apiClient.listMyOrders(activeToken);
         if (seq !== listSeq.current) return;
@@ -215,6 +218,8 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
         const targetId = preferId || keepId || list[0]?.id || null;
 
         if (!targetId) {
+          await minSpinPromise;
+          if (seq !== listSeq.current) return;
           applySelected(null);
           setLastUpdated(new Date());
           if (manual) {
@@ -224,12 +229,13 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
         }
         const fallback = list.find((o) => o.id === targetId) || list[0] || null;
         let detailFailed = false;
-        const detail = await apiClient
-          .getMyOrder(targetId, activeToken)
-          .catch(() => {
+        const [detail] = await Promise.all([
+          apiClient.getMyOrder(targetId, activeToken).catch(() => {
             detailFailed = true;
             return null;
-          });
+          }),
+          minSpinPromise,
+        ]);
         if (seq !== listSeq.current) return;
 
         if (detail) {
@@ -427,7 +433,10 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
             aria-busy={loading}
             className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-white/15 px-4 py-2.5 text-xs font-semibold backdrop-blur ring-1 ring-white/25 transition hover:bg-white/25 disabled:opacity-60 disabled:cursor-wait min-h-[42px] motion-reduce:transition-none"
           >
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+            <RefreshCw
+              className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`}
+              style={loading ? { animationDuration: '650ms' } : undefined}
+            />
             <span>{loading ? 'Memuat...' : 'Muat Ulang'}</span>
           </button>
         </div>

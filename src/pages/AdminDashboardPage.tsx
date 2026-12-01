@@ -7,7 +7,7 @@ import {
   Menu,
   Package,
   Plus,
-  RefreshCcw,
+  RefreshCw,
   Settings,
   ShieldCheck,
   ShoppingBag,
@@ -20,9 +20,11 @@ import {
   OrderStatus,
   Product,
   Profile,
+  ShoppingVenue,
   StoreSettingsAdmin,
 } from '../types/marketplace';
 import { ApiError, apiClient, setDemoRole } from '../lib/apiClient';
+import { DEFAULT_VENUES } from '../lib/venues';
 import { ORDER_STATUS_META } from '../lib/format';
 import { supabase } from '../lib/supabase';
 import { IS_DEMO_MODE } from '../config/storeConfig';
@@ -39,6 +41,7 @@ import { AdminSettingsView } from '../components/admin/AdminSettingsView';
 interface AdminDashboardPageProps {
   profile: Profile | null;
   accessToken: string | null;
+  venues?: ShoppingVenue[];
   categories: Category[];
   storeSettings: StoreSettingsAdmin;
   onDataUpdated: () => Promise<void>;
@@ -89,6 +92,7 @@ const NAV_ITEMS: {
 export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
   profile,
   accessToken,
+  venues: initialVenues = DEFAULT_VENUES,
   categories,
   storeSettings: initialStoreSettings,
   onDataUpdated,
@@ -102,6 +106,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
   const [summary, setSummary] = useState<AdminDashboardSummary | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
+  const [adminVenues, setAdminVenues] = useState<ShoppingVenue[]>(initialVenues);
   const [adminCategories, setAdminCategories] = useState<Category[]>(categories);
   const [settings, setSettings] = useState<StoreSettingsAdmin>(initialStoreSettings);
 
@@ -135,18 +140,25 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
           }
         }
 
-        const [sumRes, ordRes, prodRes, catRes, setRes] = await Promise.all([
+        const minSpinPromise = manual
+          ? new Promise<void>((resolve) => window.setTimeout(resolve, 650))
+          : Promise.resolve();
+
+        const [sumRes, ordRes, prodRes, venueRes, catRes, setRes] = await Promise.all([
           apiClient.adminDashboard(activeToken),
           apiClient.adminListOrders(activeToken),
           apiClient.adminListProducts(activeToken),
+          apiClient.adminListVenues(activeToken),
           apiClient.adminListCategories(activeToken),
           apiClient.adminGetStoreSettings(activeToken),
+          minSpinPromise,
         ]);
         if (seq !== loadSeqRef.current) return;
 
         setSummary(sumRes);
         setOrders(ordRes);
         setProducts(prodRes);
+        setAdminVenues(venueRes);
         setAdminCategories(catRes);
         setSettings(setRes);
         setLastUpdated(new Date());
@@ -342,6 +354,49 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
     } catch (err) {
       setErrorMsg(
         err instanceof ApiError ? err.message : 'Gagal menghapus kategori.'
+      );
+    }
+  };
+
+  const handleSaveVenue = async (
+    editingId: string | null,
+    payload: Omit<ShoppingVenue, 'id'>
+  ) => {
+    setFeedback(null);
+    setErrorMsg(null);
+    try {
+      if (editingId) {
+        await apiClient.adminUpdateVenue(editingId, payload);
+        setFeedback(`Tujuan belanja "${payload.name}" berhasil diperbarui.`);
+      } else {
+        await apiClient.adminCreateVenue(payload);
+        setFeedback(`Tujuan belanja "${payload.name}" berhasil ditambahkan.`);
+      }
+      await loadAdminData();
+      await onDataUpdated();
+    } catch (err) {
+      setErrorMsg(
+        err instanceof ApiError
+          ? err.message
+          : 'Gagal menyimpan tujuan belanja.'
+      );
+      throw err;
+    }
+  };
+
+  const handleDeleteVenue = async (id: string) => {
+    setFeedback(null);
+    setErrorMsg(null);
+    try {
+      await apiClient.adminDeleteVenue(id);
+      setFeedback('Tujuan belanja berhasil dihapus.');
+      await loadAdminData();
+      await onDataUpdated();
+    } catch (err) {
+      setErrorMsg(
+        err instanceof ApiError
+          ? err.message
+          : 'Gagal menghapus tujuan belanja.'
       );
     }
   };
@@ -584,7 +639,10 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
               title="Muat ulang data dashboard"
               className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs font-semibold text-zinc-700 hover:bg-stone-50 disabled:opacity-60 disabled:cursor-wait min-h-[38px]"
             >
-              <RefreshCcw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`}
+                style={loading ? { animationDuration: '650ms' } : undefined}
+              />
               <span className="hidden sm:inline">
                 {loading ? 'Memuat...' : 'Muat Ulang'}
               </span>
@@ -679,6 +737,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
 
               {tab === 'products' && (
                 <AdminProductsView
+                  venues={adminVenues}
                   products={products}
                   categories={adminCategories}
                   accentColor={accentColor}
@@ -692,11 +751,14 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
 
               {tab === 'categories' && (
                 <AdminCategoriesView
+                  venues={adminVenues}
                   categories={adminCategories}
                   products={products}
                   accentColor={accentColor}
                   onSaveCategory={handleSaveCategory}
                   onDeleteCategory={handleDeleteCategory}
+                  onSaveVenue={handleSaveVenue}
+                  onDeleteVenue={handleDeleteVenue}
                 />
               )}
 

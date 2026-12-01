@@ -54,11 +54,22 @@ export interface StoreSettingsAdmin {
   updated_at?: string;
 }
 
+export interface ShoppingVenue {
+  id: string;
+  slug: string;
+  name: string;
+  subtitle: string;
+  icon_name: string;
+  sort_order: number;
+  is_active: boolean;
+}
+
 export interface Category {
   id: string;
   name: string;
   slug: string;
   icon_name: string;
+  venue_slug?: string;
   sort_order: number;
   is_active: boolean;
 }
@@ -67,6 +78,7 @@ export interface Product {
   id: string;
   category_id: string | null;
   category_name?: string;
+  venue_slug?: string;
   name: string;
   slug: string;
   description: string;
