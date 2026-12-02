@@ -1,9 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
+  CheckCircle2,
   ChevronRight,
   Clock,
   ExternalLink,
+  Inbox,
   MapPin,
   MessageCircle,
   Package,
@@ -18,8 +20,11 @@ import { IS_DEMO_MODE } from '../config/storeConfig';
 import { ApiError, apiClient } from '../lib/apiClient';
 import { supabase } from '../lib/supabase';
 import {
+  getOrderThreadUnreadCount,
+  subscribeChatUpdates,
+} from '../lib/chatStore';
+import {
   ORDER_STATUS_META,
-  buildWhatsAppLink,
   formatRupiah,
   formatTanggalID,
 } from '../lib/format';
@@ -29,10 +34,13 @@ interface OrdersPageProps {
   accessToken: string | null;
   storeConfig: PublicStoreConfig;
   initialSelectedOrderId?: string | null;
+  unreadChatCount?: number;
   onRequireLogin: () => void;
   onProductsChanged?: () => void;
   onOrdersUpdated?: (orders: Order[]) => void;
   onReviewProduct?: (productId: string) => void;
+  onOpenOrderChat?: (order: Order) => void;
+  onOpenInbox?: () => void;
   /** Opsional: ambil URL gambar produk dari daftar produk di aplikasi Anda. */
   getProductImage?: (productId: string) => string | null | undefined;
 }
@@ -146,10 +154,13 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
   accessToken,
   storeConfig,
   initialSelectedOrderId,
+  unreadChatCount = 0,
   onRequireLogin,
   onProductsChanged,
   onOrdersUpdated,
   onReviewProduct,
+  onOpenOrderChat,
+  onOpenInbox,
   getProductImage,
 }) => {
   const [orders, setOrders] = useState<Order[]>([]);
@@ -163,6 +174,12 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
   const [actionErr, setActionErr] = useState<string | null>(null);
   const [reloadNotice, setReloadNotice] = useState<string | null>(null);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+  const [reviewedProductIds, setReviewedProductIds] = useState<string[]>([]);
+  const [, setChatRevision] = useState(0);
+
+  useEffect(() => {
+    return subscribeChatUpdates(() => setChatRevision((n) => n + 1));
+  }, []);
 
   // Mencegah respons lama menimpa respons baru (race condition).
   const listSeq = useRef(0);
@@ -283,6 +300,29 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
     };
   }, [loadOrders, initialSelectedOrderId]);
 
+  useEffect(() => {
+    let cancelled = false;
+    if (!selectedOrder || selectedOrder.status !== 'selesai' || !profile) {
+      setReviewedProductIds([]);
+      return;
+    }
+    void (async () => {
+      try {
+        const activeToken = await resolveActiveToken();
+        const reviewed = await apiClient.getOrderReviewedProductIds(
+          selectedOrder,
+          activeToken
+        );
+        if (!cancelled) setReviewedProductIds(reviewed);
+      } catch {
+        if (!cancelled) setReviewedProductIds([]);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedOrder, profile, resolveActiveToken]);
+
   const handleSelectOrder = async (orderId: string) => {
     setActionErr(null);
     setActionMsg(null);
@@ -389,10 +429,10 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
     Number.isFinite(lng);
 
   return (
-    <div className="mx-auto max-w-6xl px-4 md:px-6 py-6 pb-28 md:pb-12 space-y-6">
+    <div className="mx-auto max-w-6xl px-3.5 sm:px-4 md:px-6 pt-[max(1rem,env(safe-area-inset-top))] md:pt-6 pb-28 md:pb-12 space-y-5 sm:space-y-6">
       {/* Hero */}
       <div
-        className="relative overflow-hidden rounded-3xl p-5 sm:p-7 text-white shadow-[0_20px_40px_-18px_rgba(0,0,0,0.45)]"
+        className="relative overflow-hidden rounded-3xl p-4 sm:p-7 text-white shadow-[0_20px_40px_-18px_rgba(0,0,0,0.45)]"
         style={{ background: gradient }}
       >
         <div
@@ -403,13 +443,13 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
           aria-hidden
           className="pointer-events-none absolute -bottom-20 left-1/3 h-44 w-44 rounded-full bg-black/10 blur-2xl"
         />
-        <div className="relative flex items-center justify-between gap-4">
+        <div className="relative flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 sm:gap-4">
           <div className="min-w-0">
-            <h1 className="font-display text-2xl font-bold">Pesanan Saya</h1>
-            <p className="mt-1 text-sm text-white/75">
+            <h1 className="font-display text-xl sm:text-2xl font-bold">Pesanan Saya</h1>
+            <p className="mt-1 text-xs sm:text-sm text-white/75">
               Pantau status pesanan COD Anda secara langsung.
               {lastUpdated && (
-                <span className="block text-xs text-white/60 mt-0.5">
+                <span className="block text-[11px] sm:text-xs text-white/60 mt-0.5 tabular-nums">
                   Diperbarui{' '}
                   {lastUpdated.toLocaleTimeString('id-ID', {
                     hour: '2-digit',
@@ -420,25 +460,46 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
               )}
             </p>
             {orders.length > 0 && (
-              <span className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold backdrop-blur ring-1 ring-white/20">
+              <span className="mt-2.5 sm:mt-3 inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold backdrop-blur ring-1 ring-white/20">
                 <PackageOpen className="w-3.5 h-3.5" />
                 {orders.length} pesanan
               </span>
             )}
           </div>
-          <button
-            type="button"
-            onClick={() => void loadOrders(null, true)}
-            disabled={loading}
-            aria-busy={loading}
-            className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-white/15 px-4 py-2.5 text-xs font-semibold backdrop-blur ring-1 ring-white/25 transition hover:bg-white/25 disabled:opacity-60 disabled:cursor-wait min-h-[42px] motion-reduce:transition-none"
+          <div
+            className={`w-full sm:w-auto shrink-0 gap-2 ${
+              onOpenInbox ? 'grid grid-cols-2 sm:flex sm:flex-wrap sm:items-center sm:justify-end' : 'flex sm:justify-end'
+            }`}
           >
-            <RefreshCw
-              className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`}
-              style={loading ? { animationDuration: '650ms' } : undefined}
-            />
-            <span>{loading ? 'Memuat...' : 'Muat Ulang'}</span>
-          </button>
+            {onOpenInbox && (
+              <button
+                type="button"
+                onClick={onOpenInbox}
+                className="relative inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-white/15 px-3.5 py-2.5 text-xs font-semibold backdrop-blur ring-1 ring-white/25 transition hover:bg-white/25 min-h-[44px] whitespace-nowrap"
+              >
+                <Inbox className="w-4 h-4 shrink-0" />
+                <span>Inbox Pesan</span>
+                {unreadChatCount > 0 && (
+                  <span className="flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-rose-600 px-1 font-mono text-[10px] font-bold text-white tabular-nums">
+                    {unreadChatCount > 99 ? '99+' : unreadChatCount}
+                  </span>
+                )}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => void loadOrders(null, true)}
+              disabled={loading}
+              aria-busy={loading}
+              className="flex-1 sm:flex-initial inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-white/15 px-4 py-2.5 text-xs font-semibold backdrop-blur ring-1 ring-white/25 transition hover:bg-white/25 disabled:opacity-60 disabled:cursor-wait min-h-[44px] whitespace-nowrap motion-reduce:transition-none"
+            >
+              <RefreshCw
+                className={`w-4 h-4 shrink-0 ${loading ? 'animate-spin' : ''}`}
+                style={loading ? { animationDuration: '650ms' } : undefined}
+              />
+              <span>{loading ? 'Memuat...' : 'Muat Ulang'}</span>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -677,16 +738,23 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
                           <span className="font-bold text-zinc-900 font-mono tabular-nums">
                             {formatRupiah(it.subtotal_idr)}
                           </span>
-                          {selectedOrder.status === 'selesai' && onReviewProduct && (
-                            <button
-                              type="button"
-                              onClick={() => onReviewProduct(it.product_id)}
-                              className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-amber-400 to-orange-400 px-3 py-1.5 text-[11px] font-bold text-amber-950 shadow-md shadow-amber-500/30 transition hover:brightness-105 active:scale-[0.98] min-h-[36px] motion-reduce:transition-none"
-                            >
-                              <Star className="w-3.5 h-3.5 fill-amber-950 text-amber-950" />
-                              <span>Beri Rating &amp; Ulasan</span>
-                            </button>
-                          )}
+                          {selectedOrder.status === 'selesai' &&
+                            onReviewProduct &&
+                            (reviewedProductIds.includes(it.product_id) ? (
+                              <span className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-800">
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                <span>Sudah Diulas</span>
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => onReviewProduct(it.product_id)}
+                                className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-amber-400 to-orange-400 px-3 py-1.5 text-[11px] font-bold text-amber-950 shadow-md shadow-amber-500/30 transition hover:brightness-105 active:scale-[0.98] min-h-[36px] motion-reduce:transition-none"
+                              >
+                                <Star className="w-3.5 h-3.5 fill-amber-950 text-amber-950" />
+                                <span>Beri Rating &amp; Ulasan</span>
+                              </button>
+                            ))}
                         </div>
                       </div>
                     ))}
@@ -715,11 +783,6 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
                         {formatRupiah(selectedOrder.shipping_fee_idr)}
                       </span>
                     </div>
-                    {selectedOrder.shipping_note && (
-                      <p className="text-xs text-zinc-500 pt-1">
-                        {selectedOrder.shipping_note}
-                      </p>
-                    )}
                   </div>
                   <div
                     className="flex items-center justify-between gap-3 px-4 py-3.5 text-white"
@@ -770,27 +833,28 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
                   )}
                 </div>
 
-                {/* Aksi Pembeli: WhatsApp & Pembatalan */}
-                <div className="flex flex-wrap items-center gap-3">
+                {/* Aksi Pembeli: Chat Penjual & Pembatalan */}
+                <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2.5 sm:gap-3">
                   {(() => {
-                    const waUrl = buildWhatsAppLink(
-                      storeConfig.whatsapp_number,
-                      `Halo ${storeConfig.store_name}, saya ingin menanyakan pesanan COD ${selectedOrder.order_number} (Total ${formatRupiah(selectedOrder.total_cod_idr)}).`
+                    const orderUnread = getOrderThreadUnreadCount(
+                      selectedOrder.id,
+                      'buyer'
                     );
-                    return waUrl ? (
-                      <a
-                        href={waUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-emerald-500 to-emerald-700 px-4 py-2.5 text-xs font-semibold text-white shadow-lg shadow-emerald-600/30 transition hover:brightness-110 hover:shadow-xl active:scale-[0.98] min-h-[44px] motion-reduce:transition-none"
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => onOpenOrderChat?.(selectedOrder)}
+                        style={{ background: gradient }}
+                        className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold text-white shadow-lg transition hover:brightness-110 hover:shadow-xl active:scale-[0.98] min-h-[44px] motion-reduce:transition-none"
                       >
-                        <MessageCircle className="w-4 h-4" />
-                        <span>Hubungi Toko via WhatsApp</span>
-                      </a>
-                    ) : (
-                      <span className="text-xs text-zinc-500">
-                        Nomor WhatsApp toko belum diatur admin.
-                      </span>
+                        <MessageCircle className="w-4 h-4 shrink-0" />
+                        <span>Chat Penjual</span>
+                        {orderUnread > 0 && (
+                          <span className="flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-rose-600 px-1 font-mono text-[10px] font-bold text-white tabular-nums">
+                            {orderUnread > 99 ? '99+' : orderUnread}
+                          </span>
+                        )}
+                      </button>
                     );
                   })()}
 
@@ -798,9 +862,9 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
                     <button
                       type="button"
                       onClick={() => setCancelTargetId(selectedOrder.id)}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-gradient-to-b from-white to-rose-50 px-4 py-2.5 text-xs font-semibold text-rose-700 shadow-sm transition hover:to-rose-100 hover:shadow-md min-h-[44px] motion-reduce:transition-none"
+                      className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-gradient-to-b from-white to-rose-50 px-4 py-2.5 text-xs font-semibold text-rose-700 shadow-sm transition hover:to-rose-100 hover:shadow-md min-h-[44px] motion-reduce:transition-none"
                     >
-                      <XCircle className="w-4 h-4" />
+                      <XCircle className="w-4 h-4 shrink-0" />
                       <span>Batalkan Pesanan</span>
                     </button>
                   ) : selectedOrder.status !== 'dibatalkan' &&
@@ -826,22 +890,22 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
                       placeholder="Alasan pembatalan (opsional)"
                       className="w-full h-11 rounded-xl border border-rose-200 bg-white px-3 text-xs shadow-inner focus:border-rose-500 focus:outline-none focus:ring-2 focus:ring-rose-200"
                     />
-                    <div className="flex gap-2">
+                    <div className="grid grid-cols-2 sm:flex gap-2">
                       <button
                         type="button"
                         disabled={cancelling}
                         onClick={() => handleCancelOrder(selectedOrder.id)}
-                        className="rounded-xl bg-gradient-to-r from-rose-600 to-rose-800 px-4 py-2 text-xs font-semibold text-white shadow-md shadow-rose-700/30 transition hover:brightness-110 disabled:opacity-60 min-h-[42px]"
+                        className="rounded-xl bg-gradient-to-r from-rose-600 to-rose-800 px-4 py-2 text-xs font-semibold text-white shadow-md shadow-rose-700/30 transition hover:brightness-110 disabled:opacity-60 min-h-[44px]"
                       >
-                        {cancelling ? 'Membatalkan...' : 'Ya, Batalkan Pesanan'}
+                        {cancelling ? 'Membatalkan...' : 'Ya, Batalkan'}
                       </button>
                       <button
                         type="button"
                         disabled={cancelling}
                         onClick={() => setCancelTargetId(null)}
-                        className="rounded-xl bg-white border border-zinc-300 px-4 py-2 text-xs font-semibold text-zinc-700 hover:bg-stone-50 disabled:opacity-60 min-h-[42px]"
+                        className="rounded-xl bg-white border border-zinc-300 px-4 py-2 text-xs font-semibold text-zinc-700 hover:bg-stone-50 disabled:opacity-60 min-h-[44px]"
                       >
-                        Batal
+                        Tutup
                       </button>
                     </div>
                   </div>

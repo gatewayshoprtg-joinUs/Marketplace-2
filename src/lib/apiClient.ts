@@ -49,6 +49,7 @@ const PRODUCTS_STORAGE_KEY = 'pasar_lokal_products_v1';
 const CATEGORIES_STORAGE_KEY = 'pasar_lokal_categories_v1';
 const VENUES_STORAGE_KEY = 'pasar_lokal_venues_v1';
 const ORDERS_STORAGE_KEY = 'pasar_lokal_orders_v1';
+const REVIEWS_STORAGE_KEY = 'pasar_lokal_reviews_v1';
 const CATALOG_SEED_VERSION_KEY = 'pasar_lokal_catalog_seed_version';
 const CURRENT_CATALOG_SEED_VERSION = '2026-11-30-all-markets-v3';
 
@@ -157,7 +158,9 @@ class DemoState {
   orders: Order[] =
     readStoredArray<Order>(ORDERS_STORAGE_KEY) ||
     DEMO_ORDERS.map((o) => ({ ...o }));
-  reviews: (ProductReview & { user_id: string })[] = DEMO_REVIEWS.map((r) => ({ ...r }));
+  reviews: (ProductReview & { user_id: string })[] =
+    readStoredArray<ProductReview & { user_id: string }>(REVIEWS_STORAGE_KEY) ||
+    DEMO_REVIEWS.map((r) => ({ ...r }));
   buyerProfile: Profile = readInitialBuyerProfile();
   demoRole: 'guest' | 'buyer' | 'admin' = readInitialDemoRole();
   demoRoutingSimulated = true;
@@ -286,6 +289,10 @@ function syncDemoStateFromStorage(): void {
   ensureLatestDemoCatalogSeed();
   const storedOrders = readStoredArray<Order>(ORDERS_STORAGE_KEY);
   if (storedOrders) demo.orders = storedOrders;
+  const storedReviews = readStoredArray<ProductReview & { user_id: string }>(
+    REVIEWS_STORAGE_KEY
+  );
+  if (storedReviews) demo.reviews = storedReviews;
   const storedSettings = readStoredDemoSettings();
   const storedBrand = readStoredBrandOverride();
   if (Object.keys(storedSettings).length > 0 || Object.keys(storedBrand).length > 0) {
@@ -295,6 +302,46 @@ function syncDemoStateFromStorage(): void {
       ...storedSettings,
     };
   }
+}
+
+function getDemoReviewQuotaForProduct(productId: string, userId: string) {
+  const completedOrders = demo.orders
+    .filter(
+      (o) =>
+        o.user_id === userId &&
+        o.status === 'selesai' &&
+        (o.items || []).some((it) => it.product_id === productId)
+    )
+    .sort(
+      (a, b) =>
+        new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+    );
+
+  const userReviews = demo.reviews
+    .filter((r) => r.product_id === productId && r.user_id === userId)
+    .sort(
+      (a, b) =>
+        new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+    );
+
+  const reviewedOrderIds = new Set(
+    userReviews
+      .map((r) => r.order_id)
+      .filter((id): id is string => typeof id === 'string' && id.length > 0)
+  );
+  const unreviewedById = completedOrders.filter((o) => !reviewedOrderIds.has(o.id));
+  const legacyCount = userReviews.filter((r) => !r.order_id).length;
+  const remainingOrders =
+    legacyCount > 0 ? unreviewedById.slice(legacyCount) : unreviewedById;
+  const latestReview = userReviews[0];
+
+  return {
+    completedOrders,
+    userReviews,
+    reviewedOrderIds,
+    remainingOrders,
+    latestReview,
+  };
 }
 
 export function getDemoRole(): 'guest' | 'buyer' | 'admin' {
@@ -556,9 +603,10 @@ export const apiClient = {
 
   async listProductReviews(productId: string): Promise<ProductReviewListResponse> {
     if (IS_DEMO_MODE) {
+      syncDemoStateFromStorage();
       const items = demo.reviews
         .filter((r) => r.product_id === productId)
-        .sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime())
+        .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
         .map(({ user_id: _uid, ...rest }) => rest);
       const counts: Record<string, number> = { '5': 0, '4': 0, '3': 0, '2': 0, '1': 0 };
       let sum = 0;
@@ -585,6 +633,7 @@ export const apiClient = {
     token?: string | null
   ): Promise<ReviewEligibilityResponse> {
     if (IS_DEMO_MODE) {
+      syncDemoStateFromStorage();
       if (demo.demoRole === 'guest') {
         return {
           can_review: false,
@@ -593,13 +642,10 @@ export const apiClient = {
         };
       }
       const userId = demo.buyerProfile.id;
-      const hasCompleted = demo.orders.some(
-        (o) =>
-          o.user_id === userId &&
-          o.status === 'selesai' &&
-          (o.items || []).some((it) => it.product_id === productId)
-      );
-      if (!hasCompleted) {
+      const { completedOrders, userReviews, remainingOrders, latestReview } =
+        getDemoReviewQuotaForProduct(productId, userId);
+
+      if (completedOrders.length === 0) {
         return {
           can_review: false,
           has_completed_order: false,
@@ -607,18 +653,32 @@ export const apiClient = {
             'Testimoni hanya dapat ditulis setelah Anda menerima pesanan yang berisi produk ini (status Selesai).',
         };
       }
-      const existing = demo.reviews.find(
-        (r) => r.product_id === productId && r.user_id === userId
-      );
+
+      const strippedLatest = latestReview
+        ? (() => {
+            const { user_id: _uid, ...rest } = latestReview;
+            return rest;
+          })()
+        : undefined;
+
+      if (remainingOrders.length === 0) {
+        return {
+          can_review: false,
+          has_completed_order: true,
+          already_reviewed: true,
+          remaining_review_quota: 0,
+          existing_review: strippedLatest,
+          reason:
+            'Anda sudah memberikan ulasan untuk pembelian produk ini. Ulasan tidak dapat diedit, kecuali Anda membeli produk ini lagi dan pesanan selesai.',
+        };
+      }
+
       return {
         can_review: true,
         has_completed_order: true,
-        existing_review: existing
-          ? (() => {
-              const { user_id: _uid, ...rest } = existing;
-              return rest;
-            })()
-          : undefined,
+        already_reviewed: userReviews.length > 0,
+        remaining_review_quota: remainingOrders.length,
+        existing_review: strippedLatest,
       };
     }
     return request<ReviewEligibilityResponse>(
@@ -628,12 +688,54 @@ export const apiClient = {
     );
   },
 
+  async getOrderReviewedProductIds(
+    order: Order,
+    token?: string | null
+  ): Promise<string[]> {
+    const productIds = Array.from(
+      new Set((order.items || []).map((it) => it.product_id).filter(Boolean))
+    );
+    if (productIds.length === 0) return [];
+
+    if (IS_DEMO_MODE) {
+      syncDemoStateFromStorage();
+      if (demo.demoRole === 'guest') return [];
+      const userId = demo.buyerProfile.id;
+      return productIds.filter((pid) => {
+        const { remainingOrders, reviewedOrderIds, userReviews } =
+          getDemoReviewQuotaForProduct(pid, userId);
+        if (reviewedOrderIds.has(order.id)) return true;
+        // Jika seluruh pesanan selesai untuk produk ini sudah terulas (termasuk ulasan lama)
+        return (
+          order.status === 'selesai' &&
+          userReviews.length > 0 &&
+          remainingOrders.length === 0
+        );
+      });
+    }
+
+    const checks = await Promise.all(
+      productIds.map(async (pid) => {
+        try {
+          const elig = await this.getProductReviewEligibility(pid, token);
+          return !elig.can_review && (elig.already_reviewed || Boolean(elig.existing_review))
+            ? pid
+            : null;
+        } catch {
+          return null;
+        }
+      })
+    );
+    return checks.filter((pid): pid is string => Boolean(pid));
+  },
+
   async submitProductReview(
     productId: string,
     payload: { rating: number; comment: string; photos?: string[] },
     token?: string | null
   ): Promise<ProductReview> {
     if (IS_DEMO_MODE) {
+      syncDemoStateFromStorage();
       if (demo.demoRole === 'guest') {
         throw new ApiError(401, 'UNAUTHORIZED', 'Silakan login dengan Google terlebih dahulu.');
       }
@@ -649,43 +751,33 @@ export const apiClient = {
         );
       }
       const userId = demo.buyerProfile.id;
-      const hasCompleted = demo.orders.some(
-        (o) =>
-          o.user_id === userId &&
-          o.status === 'selesai' &&
-          (o.items || []).some((it) => it.product_id === productId)
-      );
-      if (!hasCompleted) {
+      const { completedOrders, remainingOrders } =
+        getDemoReviewQuotaForProduct(productId, userId);
+      if (completedOrders.length === 0) {
         throw new ApiError(
           403,
           'REVIEW_NOT_ELIGIBLE',
           'Ulasan hanya dapat diberikan setelah pesanan berisi produk ini berstatus selesai.'
         );
       }
+      if (remainingOrders.length === 0) {
+        throw new ApiError(
+          409,
+          'REVIEW_ALREADY_SUBMITTED',
+          'Anda sudah memberikan ulasan untuk pembelian produk ini. Ulasan tidak dapat diedit, kecuali Anda membeli produk ini lagi dan pesanan selesai.'
+        );
+      }
+
       const now = new Date().toISOString();
-      const idx = demo.reviews.findIndex(
-        (r) => r.product_id === productId && r.user_id === userId
-      );
       const reviewerName =
         demo.demoRole === 'admin'
           ? 'Pemilik Toko'
           : demo.buyerProfile.full_name || 'Pembeli Lokal';
       const photosArr = (payload.photos || []).slice(0, 3);
-      if (idx >= 0) {
-        demo.reviews[idx] = {
-          ...demo.reviews[idx],
-          reviewer_name: reviewerName,
-          rating: payload.rating,
-          comment: trimmed,
-          photos: photosArr.length > 0 ? photosArr : demo.reviews[idx].photos,
-          updated_at: now,
-        };
-        const { user_id: _uid, ...rest } = demo.reviews[idx];
-        return rest;
-      }
       const created = {
         id: `rev-${Date.now()}`,
         product_id: productId,
+        order_id: remainingOrders[0].id,
         user_id: userId,
         reviewer_name: reviewerName,
         rating: payload.rating,
@@ -696,6 +788,7 @@ export const apiClient = {
         updated_at: now,
       };
       demo.reviews.unshift(created);
+      saveStoredArray(REVIEWS_STORAGE_KEY, demo.reviews);
       const { user_id: _uid, ...rest } = created;
       return rest;
     }
@@ -939,6 +1032,7 @@ export const apiClient = {
           order_id: '',
           product_id: p.id,
           product_name_snapshot: p.name,
+          product_image_snapshot: p.image_url || '',
           unit_snapshot: p.unit,
           price_idr_snapshot: p.price_idr,
           cost_price_idr_snapshot: p.cost_price_idr ?? 0,

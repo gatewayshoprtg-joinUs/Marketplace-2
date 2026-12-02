@@ -21,7 +21,8 @@ var (
 	ErrForbidden         = errors.New("akses ditolak")
 	ErrInsufficientStock = errors.New("stok produk tidak mencukupi")
 	ErrInvalidTransition = errors.New("perubahan status tidak diizinkan")
-	ErrReviewNotEligible = errors.New("ulasan hanya dapat diberikan setelah pesanan berisi produk ini berstatus selesai")
+	ErrReviewNotEligible      = errors.New("ulasan hanya dapat diberikan setelah pesanan berisi produk ini berstatus selesai")
+	ErrReviewAlreadySubmitted = errors.New("anda sudah memberikan ulasan untuk pembelian produk ini; ulasan tidak dapat diedit, beli produk ini lagi untuk memberi ulasan baru")
 )
 
 type Store interface {
@@ -904,8 +905,11 @@ func (s *PostgresStore) GetAdminDashboardSummary(ctx context.Context) (models.Ad
 
 func (s *PostgresStore) hydrateOrderDetails(ctx context.Context, o models.Order) (models.Order, error) {
 	itemRows, err := s.pool.Query(ctx, `
-		SELECT id, order_id, product_id, product_name_snapshot, unit_snapshot, price_idr_snapshot, quantity, subtotal_idr
-		FROM order_items WHERE order_id = $1 ORDER BY id ASC
+		SELECT oi.id, oi.order_id, oi.product_id, oi.product_name_snapshot,
+		       COALESCE(p.image_url, ''), oi.unit_snapshot, oi.price_idr_snapshot, oi.quantity, oi.subtotal_idr
+		FROM order_items oi
+		LEFT JOIN products p ON p.id = oi.product_id
+		WHERE oi.order_id = $1 ORDER BY oi.id ASC
 	`, o.ID)
 	if err != nil {
 		return o, err
@@ -913,7 +917,7 @@ func (s *PostgresStore) hydrateOrderDetails(ctx context.Context, o models.Order)
 	defer itemRows.Close()
 	for itemRows.Next() {
 		var it models.OrderItem
-		if err := itemRows.Scan(&it.ID, &it.OrderID, &it.ProductID, &it.ProductNameSnapshot, &it.UnitSnapshot, &it.PriceIDRSnapshot, &it.Quantity, &it.SubtotalIDR); err != nil {
+		if err := itemRows.Scan(&it.ID, &it.OrderID, &it.ProductID, &it.ProductNameSnapshot, &it.ProductImageSnapshot, &it.UnitSnapshot, &it.PriceIDRSnapshot, &it.Quantity, &it.SubtotalIDR); err != nil {
 			return o, err
 		}
 		o.Items = append(o.Items, it)
@@ -1006,13 +1010,13 @@ func (s *PostgresStore) ListProductReviews(ctx context.Context, productID uuid.U
 	}
 
 	rows, err := s.pool.Query(ctx, `
-		SELECT r.id, r.product_id,
+		SELECT r.id, r.product_id, r.order_id,
 		       COALESCE(NULLIF(TRIM(pr.full_name), ''), 'Pelanggan Lokal'),
 		       r.rating, r.comment, r.created_at, r.updated_at
 		FROM product_reviews r
 		JOIN profiles pr ON pr.id = r.user_id
 		WHERE r.product_id = $1
-		ORDER BY r.updated_at DESC
+		ORDER BY r.created_at DESC
 	`, productID)
 	if err != nil {
 		return resp, err
@@ -1022,7 +1026,7 @@ func (s *PostgresStore) ListProductReviews(ctx context.Context, productID uuid.U
 	var sum int
 	for rows.Next() {
 		var rev models.ProductReview
-		if err := rows.Scan(&rev.ID, &rev.ProductID, &rev.ReviewerName, &rev.Rating, &rev.Comment, &rev.CreatedAt, &rev.UpdatedAt); err != nil {
+		if err := rows.Scan(&rev.ID, &rev.ProductID, &rev.OrderID, &rev.ReviewerName, &rev.Rating, &rev.Comment, &rev.CreatedAt, &rev.UpdatedAt); err != nil {
 			return resp, err
 		}
 		rev.VerifiedPurchase = true
@@ -1044,7 +1048,7 @@ func (s *PostgresStore) ListProductReviews(ctx context.Context, productID uuid.U
 
 func (s *PostgresStore) GetProductReviewEligibility(ctx context.Context, productID, userID uuid.UUID) (models.ReviewEligibilityResponse, error) {
 	var resp models.ReviewEligibilityResponse
-	var orderID uuid.UUID
+	var anyCompletedOrderID uuid.UUID
 	err := s.pool.QueryRow(ctx, `
 		SELECT o.id
 		FROM orders o
@@ -1052,7 +1056,7 @@ func (s *PostgresStore) GetProductReviewEligibility(ctx context.Context, product
 		WHERE o.user_id = $1 AND o.status = 'selesai' AND oi.product_id = $2
 		ORDER BY o.updated_at DESC
 		LIMIT 1
-	`, userID, productID).Scan(&orderID)
+	`, userID, productID).Scan(&anyCompletedOrderID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		resp.CanReview = false
 		resp.HasCompletedOrder = false
@@ -1063,24 +1067,52 @@ func (s *PostgresStore) GetProductReviewEligibility(ctx context.Context, product
 		return resp, err
 	}
 
-	resp.CanReview = true
 	resp.HasCompletedOrder = true
 
 	var rev models.ProductReview
 	err = s.pool.QueryRow(ctx, `
-		SELECT r.id, r.product_id,
+		SELECT r.id, r.product_id, r.order_id,
 		       COALESCE(NULLIF(TRIM(pr.full_name), ''), 'Pelanggan Lokal'),
 		       r.rating, r.comment, r.created_at, r.updated_at
 		FROM product_reviews r
 		JOIN profiles pr ON pr.id = r.user_id
 		WHERE r.product_id = $1 AND r.user_id = $2
-	`, productID, userID).Scan(&rev.ID, &rev.ProductID, &rev.ReviewerName, &rev.Rating, &rev.Comment, &rev.CreatedAt, &rev.UpdatedAt)
+		ORDER BY r.created_at DESC
+		LIMIT 1
+	`, productID, userID).Scan(&rev.ID, &rev.ProductID, &rev.OrderID, &rev.ReviewerName, &rev.Rating, &rev.Comment, &rev.CreatedAt, &rev.UpdatedAt)
 	if err == nil {
 		rev.VerifiedPurchase = true
 		resp.ExistingReview = &rev
+		resp.AlreadyReviewed = true
 	} else if !errors.Is(err, pgx.ErrNoRows) {
 		return resp, err
 	}
+
+	var unreviewedOrderID uuid.UUID
+	err = s.pool.QueryRow(ctx, `
+		SELECT o.id
+		FROM orders o
+		JOIN order_items oi ON oi.order_id = o.id
+		WHERE o.user_id = $1
+		  AND o.status = 'selesai'
+		  AND oi.product_id = $2
+		  AND NOT EXISTS (
+			  SELECT 1 FROM product_reviews r2
+			  WHERE r2.product_id = $2 AND r2.user_id = $1 AND r2.order_id = o.id
+		  )
+		ORDER BY o.created_at ASC
+		LIMIT 1
+	`, userID, productID).Scan(&unreviewedOrderID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		resp.CanReview = false
+		resp.Reason = "Anda sudah memberikan ulasan untuk pembelian produk ini. Ulasan tidak dapat diedit, kecuali Anda membeli produk ini lagi dan pesanan selesai."
+		return resp, nil
+	}
+	if err != nil {
+		return resp, err
+	}
+
+	resp.CanReview = true
 	return resp, nil
 }
 
@@ -1095,36 +1127,49 @@ func (s *PostgresStore) UpsertProductReview(ctx context.Context, productID, user
 		return rev, false, ErrNotFound
 	}
 
-	var completedOrderID uuid.UUID
+	var hasCompleted bool
+	if err := s.pool.QueryRow(ctx, `
+		SELECT EXISTS(
+			SELECT 1
+			FROM orders o
+			JOIN order_items oi ON oi.order_id = o.id
+			WHERE o.user_id = $1 AND o.status = 'selesai' AND oi.product_id = $2
+		)
+	`, userID, productID).Scan(&hasCompleted); err != nil {
+		return rev, false, err
+	}
+	if !hasCompleted {
+		return rev, false, ErrReviewNotEligible
+	}
+
+	var unreviewedOrderID uuid.UUID
 	err := s.pool.QueryRow(ctx, `
 		SELECT o.id
 		FROM orders o
 		JOIN order_items oi ON oi.order_id = o.id
-		WHERE o.user_id = $1 AND o.status = 'selesai' AND oi.product_id = $2
-		ORDER BY o.updated_at DESC
+		WHERE o.user_id = $1
+		  AND o.status = 'selesai'
+		  AND oi.product_id = $2
+		  AND NOT EXISTS (
+			  SELECT 1 FROM product_reviews r2
+			  WHERE r2.product_id = $2 AND r2.user_id = $1 AND r2.order_id = o.id
+		  )
+		ORDER BY o.created_at ASC
 		LIMIT 1
-	`, userID, productID).Scan(&completedOrderID)
+	`, userID, productID).Scan(&unreviewedOrderID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return rev, false, ErrReviewNotEligible
+		return rev, false, ErrReviewAlreadySubmitted
 	}
 	if err != nil {
 		return rev, false, err
 	}
 
-	var existingID uuid.UUID
-	wasExisting := s.pool.QueryRow(ctx, `SELECT id FROM product_reviews WHERE product_id = $1 AND user_id = $2`, productID, userID).Scan(&existingID) == nil
-
 	err = s.pool.QueryRow(ctx, `
 		INSERT INTO product_reviews (product_id, user_id, order_id, rating, comment)
 		VALUES ($1, $2, $3, $4, $5)
-		ON CONFLICT (product_id, user_id) DO UPDATE SET
-			order_id = EXCLUDED.order_id,
-			rating = EXCLUDED.rating,
-			comment = EXCLUDED.comment,
-			updated_at = NOW()
-		RETURNING id, product_id, rating, comment, created_at, updated_at
-	`, productID, userID, completedOrderID, rating, strings.TrimSpace(comment)).
-		Scan(&rev.ID, &rev.ProductID, &rev.Rating, &rev.Comment, &rev.CreatedAt, &rev.UpdatedAt)
+		RETURNING id, product_id, order_id, rating, comment, created_at, updated_at
+	`, productID, userID, unreviewedOrderID, rating, strings.TrimSpace(comment)).
+		Scan(&rev.ID, &rev.ProductID, &rev.OrderID, &rev.Rating, &rev.Comment, &rev.CreatedAt, &rev.UpdatedAt)
 	if err != nil {
 		return rev, false, err
 	}
@@ -1134,5 +1179,5 @@ func (s *PostgresStore) UpsertProductReview(ctx context.Context, productID, user
 		FROM profiles WHERE id = $1
 	`, userID).Scan(&rev.ReviewerName)
 	rev.VerifiedPurchase = true
-	return rev, !wasExisting, nil
+	return rev, true, nil
 }

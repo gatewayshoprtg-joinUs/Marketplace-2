@@ -3,7 +3,6 @@ import {
   AlertCircle,
   CheckCircle2,
   Clock,
-  ExternalLink,
   Loader2,
   LocateFixed,
   MapPin,
@@ -18,7 +17,6 @@ import {
   ResolvedIndonesiaAddress,
   describeGeolocationError,
   getAccurateGpsCoordinates,
-  isGeolocationBlockedByPolicy,
   reverseGeocodeIndonesia,
 } from '../../lib/indonesiaRegions';
 import { compressImageFile } from '../../lib/imageCompression';
@@ -58,7 +56,6 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
   const [simDistanceKm, setSimDistanceKm] = useState(4.2);
   const [saving, setSaving] = useState(false);
   const [quickGpsBusy, setQuickGpsBusy] = useState(false);
-  const [quickGpsBlockedByFrame, setQuickGpsBlockedByFrame] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -92,9 +89,8 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
       return;
     }
     setQuickGpsBusy(true);
-    setQuickGpsBlockedByFrame(false);
     try {
-      const { lat, lng } = await getAccurateGpsCoordinates();
+      const { lat, lng } = await getAccurateGpsCoordinates({ fresh: true });
       onChangeSettings((prev) => ({ ...prev, latitude: lat, longitude: lng }));
       setStorePinConfirmed(true);
 
@@ -113,7 +109,6 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
         onNotifySuccess('Titik GPS toko berhasil diperbarui. Klik Simpan Pengaturan Toko untuk menerapkan.');
       }
     } catch (err) {
-      setQuickGpsBlockedByFrame(isGeolocationBlockedByPolicy(err));
       onNotifyError(describeGeolocationError(err));
     } finally {
       setQuickGpsBusy(false);
@@ -181,7 +176,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
   return (
     <form onSubmit={handleFormSubmit} noValidate className="space-y-6">
       {/* Bagian 1: Identitas & Branding Toko */}
-      <section className="rounded-xl bg-white border border-slate-200 p-5 sm:p-6 space-y-5">
+      <section className="rounded-xl bg-white border border-slate-200 p-4 sm:p-6 space-y-5">
         <div className="flex items-center gap-2.5 border-b border-slate-100 pb-3.5">
           <Palette className="w-4 h-4 text-slate-700" />
           <div>
@@ -255,7 +250,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
                 onChangeSettings((prev) => ({ ...prev, logo_url: e.target.value }))
               }
               placeholder="Atau tempel URL logo (https://...)"
-              className="w-full h-9 rounded-lg border border-slate-200 px-3 text-xs"
+              className="w-full h-10 rounded-lg border border-slate-200 px-3 text-sm"
             />
           </div>
 
@@ -307,7 +302,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
               <label className="block text-xs font-semibold text-slate-700 mb-1">
                 Warna Utama Toko
               </label>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <input
                   type="color"
                   value={settings.primary_color || '#EA580C'}
@@ -322,9 +317,9 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
                   onChange={(e) =>
                     onChangeSettings((prev) => ({ ...prev, primary_color: e.target.value }))
                   }
-                  className="flex-1 min-w-0 h-10 rounded-lg border border-slate-300 px-3 text-sm font-mono uppercase"
+                  className="flex-1 min-w-[110px] h-10 rounded-lg border border-slate-300 px-3 text-sm font-mono uppercase"
                 />
-                <div className="hidden sm:flex items-center gap-1 shrink-0">
+                <div className="flex items-center gap-1.5 shrink-0">
                   {COLOR_PRESETS.map((hex) => (
                     <button
                       key={hex}
@@ -333,7 +328,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
                         onChangeSettings((prev) => ({ ...prev, primary_color: hex }))
                       }
                       aria-label={`Pilih warna ${hex}`}
-                      className="w-6 h-6 rounded-md border border-slate-200"
+                      className="w-7 h-7 sm:w-6 sm:h-6 rounded-md border border-slate-200"
                       style={{ backgroundColor: hex }}
                     />
                   ))}
@@ -345,7 +340,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
       </section>
 
       {/* Bagian 2: Hari & Jam Operasional Toko */}
-      <section className="rounded-xl bg-white border border-slate-200 p-5 sm:p-6 space-y-5">
+      <section className="rounded-xl bg-white border border-slate-200 p-4 sm:p-6 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3.5">
           <div className="flex items-center gap-2.5">
             <Clock className="w-4 h-4 text-slate-700" />
@@ -517,7 +512,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
       </section>
 
       {/* Bagian 3: Formula Tarif Ongkir COD & Simulator */}
-      <section className="rounded-xl bg-white border border-slate-200 p-5 sm:p-6 space-y-5">
+      <section className="rounded-xl bg-white border border-slate-200 p-4 sm:p-6 space-y-5">
         <div className="flex items-center gap-2.5 border-b border-slate-100 pb-3.5">
           <Truck className="w-4 h-4 text-slate-700" />
           <div>
@@ -673,7 +668,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
       </section>
 
       {/* Bagian 3: Alamat & Titik GPS Toko */}
-      <section className="rounded-xl bg-white border border-slate-200 p-5 sm:p-6 space-y-4">
+      <section className="rounded-xl bg-white border border-slate-200 p-4 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3.5">
           <div className="flex items-center gap-2.5">
             <MapPin className="w-4 h-4 text-slate-700" />
@@ -767,7 +762,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
           type="submit"
           disabled={saving}
           style={{ backgroundColor: settings.primary_color || '#EA580C' }}
-          className="inline-flex items-center gap-2 rounded-lg px-6 py-3 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-50 min-h-[44px]"
+          className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl sm:rounded-lg px-6 py-3 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-50 min-h-[46px]"
         >
           <CheckCircle2 className="w-4 h-4" />
           <span>{saving ? 'Menyimpan...' : 'Simpan Pengaturan Toko'}</span>

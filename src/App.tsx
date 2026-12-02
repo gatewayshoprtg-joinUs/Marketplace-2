@@ -18,8 +18,14 @@ import { DEFAULT_VENUES, resolveProductVenueSlug } from './lib/venues';
 import { supabase } from './lib/supabase';
 import { AppRoute, Navbar } from './components/Navbar';
 import { getOrderNotificationSignature } from './components/BuyerOrderNotifications';
+import { ChatPopupModal } from './components/ChatPopupModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { StoreLogo } from './components/StoreLogo';
+import {
+  getOrCreateOrderThread,
+  getUnreadChatCount,
+  subscribeChatUpdates,
+} from './lib/chatStore';
 import { DetectedGpsLocation } from './lib/indonesiaRegions';
 import { LoginPage } from './pages/LoginPage';
 import { HomePage } from './pages/HomePage';
@@ -82,6 +88,18 @@ export default function App() {
   const [authChecked, setAuthChecked] = useState(false);
   const [detectedLocation, setDetectedLocation] =
     useState<DetectedGpsLocation | null>(null);
+  const [unreadBuyerChats, setUnreadBuyerChats] = useState<number>(0);
+  const [buyerChatOpen, setBuyerChatOpen] = useState(false);
+  const [buyerChatMode, setBuyerChatMode] = useState<'inbox' | 'thread'>('inbox');
+  const [buyerChatThreadId, setBuyerChatThreadId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const sync = () => {
+      setUnreadBuyerChats(getUnreadChatCount('buyer', profile?.id));
+    };
+    sync();
+    return subscribeChatUpdates(sync);
+  }, [profile?.id]);
 
   const loadCatalogAndConfig = useCallback(async () => {
     setLoadingCatalog(true);
@@ -288,6 +306,18 @@ export default function App() {
     setSelectedCategory('');
   };
 
+  const handleOpenBuyerInbox = () => {
+    setBuyerChatMode('inbox');
+    setBuyerChatOpen(true);
+  };
+
+  const handleOpenOrderChat = (order: Order) => {
+    const thread = getOrCreateOrderThread(order);
+    setBuyerChatThreadId(thread.id);
+    setBuyerChatMode('thread');
+    setBuyerChatOpen(true);
+  };
+
   if (!authChecked) {
     return (
       <div className="min-h-dvh bg-[#F7F7F5] flex items-center justify-center">
@@ -344,6 +374,7 @@ export default function App() {
           logoUrl={storeConfig.logo_url}
           primaryColor={storeConfig.primary_color}
           cartCount={cartCount}
+          unreadChatCount={unreadBuyerChats}
           orders={buyerOrders}
           seenOrderSignatures={seenOrderSignatures}
           onMarkOrderNotifRead={handleMarkOrderNotifRead}
@@ -352,6 +383,7 @@ export default function App() {
             setSelectedOrderId(ord.id);
             handleNavigate('orders');
           }}
+          onOpenInbox={handleOpenBuyerInbox}
           onNavigate={handleNavigate}
         />
       )}
@@ -370,6 +402,7 @@ export default function App() {
             searchQuery={searchQuery}
             cartQuantities={cartQuantities}
             cartCount={cartCount}
+            unreadChatCount={unreadBuyerChats}
             orders={buyerOrders}
             seenOrderSignatures={seenOrderSignatures}
             onMarkOrderNotifRead={handleMarkOrderNotifRead}
@@ -378,6 +411,7 @@ export default function App() {
               setSelectedOrderId(ord.id);
               handleNavigate('orders');
             }}
+            onOpenInbox={handleOpenBuyerInbox}
             onOpenOrders={() => handleNavigate('orders')}
             onSearchChange={setSearchQuery}
             onVenueChange={handleVenueChange}
@@ -471,9 +505,12 @@ export default function App() {
             accessToken={accessToken}
             storeConfig={storeConfig}
             initialSelectedOrderId={selectedOrderId}
+            unreadChatCount={unreadBuyerChats}
             onRequireLogin={() => handleNavigate('account')}
             onProductsChanged={loadCatalogAndConfig}
             onOrdersUpdated={setBuyerOrders}
+            onOpenOrderChat={handleOpenOrderChat}
+            onOpenInbox={handleOpenBuyerInbox}
             getProductImage={(productId) => products.find((p) => p.id === productId)?.image_url}
             onReviewProduct={(productId) => {
               const found = products.find((p) => p.id === productId);
@@ -562,6 +599,28 @@ export default function App() {
             </span>
           </div>
         </footer>
+      )}
+
+      {!isDedicatedAdminView && (
+        <ChatPopupModal
+          isOpen={buyerChatOpen}
+          mode={buyerChatMode}
+          onChangeMode={setBuyerChatMode}
+          viewerRole="buyer"
+          viewerName={profile.full_name || 'Pembeli'}
+          buyerId={profile.id}
+          buyerProfile={profile}
+          storeName={storeConfig.store_name}
+          accentColor={storeConfig.primary_color}
+          activeThreadId={buyerChatThreadId}
+          onSelectThread={setBuyerChatThreadId}
+          onOpenOrder={(orderId) => {
+            setSelectedOrderId(orderId);
+            setBuyerChatOpen(false);
+            handleNavigate('orders');
+          }}
+          onClose={() => setBuyerChatOpen(false)}
+        />
       )}
 
       <OfflineIndicator />

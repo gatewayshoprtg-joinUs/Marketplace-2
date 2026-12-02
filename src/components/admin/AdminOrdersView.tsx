@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Check,
   ChevronDown,
@@ -7,28 +7,64 @@ import {
   History,
   MapPin,
   MessageCircle,
+  Package,
   Search,
   Truck,
   XCircle,
 } from 'lucide-react';
-import { Order, OrderStatus } from '../../types/marketplace';
+import { Order, OrderStatus, Product } from '../../types/marketplace';
+import {
+  getOrderThreadUnreadCount,
+  subscribeChatUpdates,
+} from '../../lib/chatStore';
 import {
   ORDER_STATUS_META,
   SHIPPING_STATUS_META,
-  buildWhatsAppLink,
   formatRupiah,
   formatTanggalID,
 } from '../../lib/format';
 
 interface AdminOrdersViewProps {
   orders: Order[];
+  products?: Product[];
   accentColor: string;
   onUpdateOrderStatus: (
     orderId: string,
     status: OrderStatus,
     note?: string
   ) => Promise<void>;
+  onOpenOrderChat?: (order: Order) => void;
 }
+
+const OrderProductThumb: React.FC<{
+  src?: string | null;
+  alt: string;
+  sizeClass?: string;
+}> = ({ src, alt, sizeClass = 'h-11 w-11' }) => {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
+
+  return (
+    <div
+      className={`${sizeClass} shrink-0 overflow-hidden rounded-lg border border-zinc-200 bg-stone-100 flex items-center justify-center text-zinc-400`}
+    >
+      {src && !failed ? (
+        <img
+          src={src}
+          alt={alt}
+          loading="lazy"
+          referrerPolicy="no-referrer"
+          onError={() => setFailed(true)}
+          className="h-full w-full object-cover"
+        />
+      ) : (
+        <Package className="w-4 h-4" />
+      )}
+    </div>
+  );
+};
 
 const STATUS_FILTERS: { id: 'all' | OrderStatus; label: string }[] = [
   { id: 'all', label: 'Semua' },
@@ -51,8 +87,10 @@ const NEXT_STAGE_CTA: Partial<
 
 export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
   orders,
+  products = [],
   accentColor,
   onUpdateOrderStatus,
+  onOpenOrderChat,
 }) => {
   const [statusFilter, setStatusFilter] = useState<'all' | OrderStatus>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -62,6 +100,19 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
   const [cancelingOrderId, setCancelingOrderId] = useState<string | null>(null);
   const [cancelReason, setCancelReason] = useState('');
   const [busyOrderId, setBusyOrderId] = useState<string | null>(null);
+  const [, setChatRevision] = useState(0);
+
+  useEffect(() => {
+    return subscribeChatUpdates(() => setChatRevision((n) => n + 1));
+  }, []);
+
+  const productImageMap = useMemo(() => {
+    const map = new Map<string, string>();
+    products.forEach((p) => {
+      if (p.image_url) map.set(p.id, p.image_url);
+    });
+    return map;
+  }, [products]);
 
   const statusCounts = useMemo(() => {
     const counts: Record<string, number> = { all: orders.length };
@@ -115,7 +166,7 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Cari no. pesanan, nama pembeli, HP, atau kecamatan..."
-              className="w-full h-10 rounded-lg border border-zinc-200 bg-stone-50 pl-9 pr-3 text-xs text-zinc-900 placeholder:text-zinc-400 focus:bg-white focus:border-teal-800 focus:outline-none"
+              className="w-full h-10 rounded-lg border border-zinc-200 bg-stone-50 pl-9 pr-3 text-sm text-zinc-900 placeholder:text-zinc-400 focus:bg-white focus:border-teal-800 focus:outline-none"
             />
           </div>
           <p className="text-xs text-zinc-500 tabular-nums">
@@ -184,12 +235,7 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
               colorClass: 'text-zinc-700 bg-stone-100 border-zinc-200',
             };
             const nextCta = NEXT_STAGE_CTA[ord.status];
-            const waUrl = buildWhatsAppLink(
-              ord.recipient_phone,
-              `Halo ${ord.recipient_name}, ini admin toko terkait pesanan ${ord.order_number} (Total COD ${formatRupiah(
-                ord.total_cod_idr
-              )}).`
-            );
+            const orderUnread = getOrderThreadUnreadCount(ord.id, 'admin');
             const hasValidCoords =
               Number.isFinite(ord.latitude) && Number.isFinite(ord.longitude);
             const mapsUrl = hasValidCoords
@@ -204,9 +250,9 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                 className="rounded-xl bg-white border border-zinc-200 overflow-hidden"
               >
                 {/* Header Pesanan */}
-                <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b border-zinc-100 bg-stone-50/70">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 sm:px-5 py-3.5 sm:py-4 border-b border-zinc-100 bg-stone-50/70">
                   <div className="space-y-1 min-w-0">
-                    <div className="flex flex-wrap items-center gap-2.5">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="font-mono text-sm font-bold text-zinc-900">
                         {ord.order_number}
                       </span>
@@ -221,29 +267,33 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                         {shipMeta.label}
                       </span>
                     </div>
-                    <p className="text-xs text-zinc-500">
+                    <p className="text-xs text-zinc-500 break-words">
                       {formatTanggalID(ord.created_at)} · Pembeli:{' '}
                       <strong className="text-zinc-800">{ord.recipient_name}</strong>{' '}
                       <span className="font-mono">({ord.recipient_phone})</span>
                     </p>
                   </div>
 
-                  <div className="flex items-center gap-4">
-                    {waUrl && (
-                      <a
-                        href={waUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 whitespace-nowrap shrink-0"
+                  <div className="flex items-center justify-between sm:justify-end gap-3 w-full sm:w-auto pt-2 sm:pt-0 border-t border-zinc-200/70 sm:border-t-0">
+                    {onOpenOrderChat && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenOrderChat(ord)}
+                        className="relative inline-flex items-center gap-1.5 rounded-lg border border-teal-200 bg-teal-50 px-3 py-2 text-xs font-semibold text-teal-900 hover:bg-teal-100 whitespace-nowrap shrink-0 min-h-[40px]"
                       >
                         <MessageCircle className="w-3.5 h-3.5" />
                         <span>Chat Pembeli</span>
-                      </a>
+                        {orderUnread > 0 && (
+                          <span className="flex h-[17px] min-w-[17px] items-center justify-center rounded-full bg-rose-600 px-1 font-mono text-[10px] font-bold text-white tabular-nums">
+                            {orderUnread > 99 ? '99+' : orderUnread}
+                          </span>
+                        )}
+                      </button>
                     )}
-                    <div className="text-right">
+                    <div className="text-right ml-auto sm:ml-0">
                       <p className="text-[11px] text-zinc-500">Total Tagihan COD</p>
                       <p
-                        className="font-display text-lg font-bold font-mono tabular-nums"
+                        className="font-display text-base sm:text-lg font-bold font-mono tabular-nums"
                         style={{ color: accentColor || '#0F4C46' }}
                       >
                         {formatRupiah(ord.total_cod_idr)}
@@ -253,7 +303,7 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                 </div>
 
                 {/* Isi Detail 2 Kolom: Alamat + Rute/Ongkir */}
-                <div className="p-5 space-y-5">
+                <div className="p-4 sm:p-5 space-y-4 sm:space-y-5">
                   <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
                     {/* Kolom Kiri: Alamat & Item */}
                     <div className="lg:col-span-7 space-y-4">
@@ -296,8 +346,42 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                         )}
                       </div>
 
-                      {/* Tabel Item */}
-                      <div className="rounded-lg border border-zinc-200 overflow-hidden">
+                      {/* Daftar Item Mobile */}
+                      <div className="sm:hidden rounded-lg border border-zinc-200 divide-y divide-zinc-100 overflow-hidden bg-white">
+                        {(ord.items || []).map((it) => {
+                          const itemImage =
+                            it.product_image_snapshot || productImageMap.get(it.product_id) || '';
+                          return (
+                            <div
+                              key={it.id}
+                              className="px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs"
+                            >
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <OrderProductThumb
+                                  src={itemImage}
+                                  alt={it.product_name_snapshot}
+                                  sizeClass="h-12 w-12"
+                                />
+                                <div className="min-w-0">
+                                  <p className="font-semibold text-zinc-900 truncate">
+                                    {it.product_name_snapshot}
+                                  </p>
+                                  <p className="text-[11px] font-mono tabular-nums text-zinc-500">
+                                    {it.quantity} {it.unit_snapshot} ×{' '}
+                                    {formatRupiah(it.price_idr_snapshot)}
+                                  </p>
+                                </div>
+                              </div>
+                              <span className="font-mono font-bold text-zinc-900 tabular-nums shrink-0">
+                                {formatRupiah(it.subtotal_idr)}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      {/* Tabel Item Desktop */}
+                      <div className="hidden sm:block rounded-lg border border-zinc-200 overflow-hidden">
                         <table className="w-full text-left border-collapse text-xs">
                           <thead>
                             <tr className="bg-stone-50 border-b border-zinc-200 text-[11px] font-semibold text-zinc-500">
@@ -308,22 +392,35 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-zinc-100">
-                            {(ord.items || []).map((it) => (
-                              <tr key={it.id}>
-                                <td className="py-2.5 px-3 font-medium text-zinc-900">
-                                  {it.product_name_snapshot}
-                                </td>
-                                <td className="py-2.5 px-3 text-right font-mono tabular-nums text-zinc-600 whitespace-nowrap">
-                                  {it.quantity} {it.unit_snapshot}
-                                </td>
-                                <td className="py-2.5 px-3 text-right font-mono tabular-nums text-zinc-600 whitespace-nowrap">
-                                  {formatRupiah(it.price_idr_snapshot)}
-                                </td>
-                                <td className="py-2.5 px-3 text-right font-mono font-semibold text-zinc-900 tabular-nums whitespace-nowrap">
-                                  {formatRupiah(it.subtotal_idr)}
-                                </td>
-                              </tr>
-                            ))}
+                            {(ord.items || []).map((it) => {
+                              const itemImage =
+                                it.product_image_snapshot || productImageMap.get(it.product_id) || '';
+                              return (
+                                <tr key={it.id}>
+                                  <td className="py-2.5 px-3 font-medium text-zinc-900">
+                                    <div className="flex items-center gap-2.5 min-w-0">
+                                      <OrderProductThumb
+                                        src={itemImage}
+                                        alt={it.product_name_snapshot}
+                                        sizeClass="h-10 w-10"
+                                      />
+                                      <span className="min-w-0 break-words">
+                                        {it.product_name_snapshot}
+                                      </span>
+                                    </div>
+                                  </td>
+                                  <td className="py-2.5 px-3 text-right font-mono tabular-nums text-zinc-600 whitespace-nowrap">
+                                    {it.quantity} {it.unit_snapshot}
+                                  </td>
+                                  <td className="py-2.5 px-3 text-right font-mono tabular-nums text-zinc-600 whitespace-nowrap">
+                                    {formatRupiah(it.price_idr_snapshot)}
+                                  </td>
+                                  <td className="py-2.5 px-3 text-right font-mono font-semibold text-zinc-900 tabular-nums whitespace-nowrap">
+                                    {formatRupiah(it.subtotal_idr)}
+                                  </td>
+                                </tr>
+                              );
+                            })}
                           </tbody>
                         </table>
                       </div>
@@ -374,7 +471,7 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
 
                   {/* Toolbar Aksi Status & Riwayat */}
                   <div className="pt-4 border-t border-zinc-100 flex flex-col gap-3">
-                    <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div className="flex flex-wrap items-center gap-2">
                         {nextCta && (
                           <button
@@ -382,7 +479,7 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                             disabled={isBusy}
                             onClick={() => handleStatusChange(ord.id, nextCta.next)}
                             style={{ backgroundColor: accentColor || '#0F4C46' }}
-                            className="inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold text-white hover:opacity-95 disabled:opacity-50 whitespace-nowrap shrink-0 min-h-[38px]"
+                            className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold text-white hover:opacity-95 disabled:opacity-50 whitespace-nowrap shrink-0 min-h-[42px] sm:min-h-[38px]"
                           >
                             <Check className="w-3.5 h-3.5" />
                             <span>{nextCta.label}</span>
@@ -390,7 +487,7 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                         )}
 
                         {ord.status !== 'selesai' && ord.status !== 'dibatalkan' && (
-                          <div className="flex items-center gap-1.5 flex-wrap">
+                          <div className="flex items-center gap-1.5 flex-wrap w-full sm:w-auto">
                             {(
                               [
                                 'dikonfirmasi',
@@ -406,7 +503,7 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                                   type="button"
                                   disabled={isBusy}
                                   onClick={() => handleStatusChange(ord.id, st)}
-                                  className="rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-stone-50 disabled:opacity-50 whitespace-nowrap shrink-0 min-h-[36px]"
+                                  className="rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-stone-50 disabled:opacity-50 whitespace-nowrap shrink-0 min-h-[38px]"
                                 >
                                   {ORDER_STATUS_META[st].label}
                                 </button>
@@ -420,7 +517,7 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                                   cancelingOrderId === ord.id ? null : ord.id
                                 )
                               }
-                              className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100 whitespace-nowrap shrink-0 min-h-[36px]"
+                              className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100 whitespace-nowrap shrink-0 min-h-[38px]"
                             >
                               <XCircle className="w-3.5 h-3.5" />
                               <span>Batalkan</span>
@@ -438,7 +535,7 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                               [ord.id]: !prev[ord.id],
                             }))
                           }
-                          className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-600 hover:text-zinc-900 whitespace-nowrap shrink-0"
+                          className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-600 hover:text-zinc-900 whitespace-nowrap shrink-0 min-h-[36px] self-start sm:self-auto"
                         >
                           <History className="w-3.5 h-3.5" />
                           <span>Riwayat ({ord.history.length})</span>
@@ -452,15 +549,15 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                     </div>
 
                     {cancelingOrderId === ord.id && (
-                      <div className="rounded-lg bg-rose-50 border border-rose-200 p-3 flex flex-col sm:flex-row sm:items-center gap-2">
+                      <div className="rounded-lg bg-rose-50 border border-rose-200 p-3 flex flex-col sm:flex-row sm:items-center gap-2.5">
                         <input
                           type="text"
                           value={cancelReason}
                           onChange={(e) => setCancelReason(e.target.value)}
                           placeholder="Alasan pembatalan (stok kosong / di luar jangkauan)..."
-                          className="flex-1 h-9 rounded-lg border border-rose-200 bg-white px-3 text-xs text-zinc-900 focus:border-rose-500 focus:outline-none"
+                          className="flex-1 h-10 rounded-lg border border-rose-200 bg-white px-3 text-sm text-zinc-900 focus:border-rose-500 focus:outline-none"
                         />
-                        <div className="flex items-center gap-2 shrink-0">
+                        <div className="grid grid-cols-2 sm:flex items-center gap-2 shrink-0">
                           <button
                             type="button"
                             disabled={isBusy}
@@ -471,7 +568,7 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                                 cancelReason.trim() || 'Dibatalkan oleh penjual'
                               )
                             }
-                            className="rounded-lg bg-rose-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-rose-800 min-h-[36px]"
+                            className="rounded-lg bg-rose-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-rose-800 min-h-[40px]"
                           >
                             Konfirmasi Batal
                           </button>
@@ -481,7 +578,7 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                               setCancelingOrderId(null);
                               setCancelReason('');
                             }}
-                            className="rounded-lg border border-zinc-300 bg-white px-3 py-2 text-xs font-medium text-zinc-700 min-h-[36px]"
+                            className="rounded-lg border border-zinc-300 bg-white px-3 py-2 text-xs font-medium text-zinc-700 min-h-[40px]"
                           >
                             Tutup
                           </button>

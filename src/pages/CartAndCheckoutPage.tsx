@@ -3,7 +3,6 @@ import {
   AlertTriangle,
   ArrowLeft,
   CheckCircle2,
-  ExternalLink,
   Loader2,
   LocateFixed,
   MapPin,
@@ -26,13 +25,16 @@ import { ApiError, apiClient } from '../lib/apiClient';
 import { formatRupiah } from '../lib/format';
 import { MapPinPicker } from '../components/MapPinPicker';
 import { IndonesiaAddressFields } from '../components/IndonesiaAddressFields';
+import { GpsActivationModal } from '../components/GpsActivationModal';
 import {
   DetectedGpsLocation,
+  GeolocationErrorInfo,
   ResolvedIndonesiaAddress,
-  describeGeolocationError,
+  analyzeGeolocationError,
   getAccurateGpsCoordinates,
-  isGeolocationBlockedByPolicy,
+  normalizeRegionText,
   reverseGeocodeIndonesia,
+  tryTriggerNativeGpsBridge,
 } from '../lib/indonesiaRegions';
 
 interface CartAndCheckoutPageProps {
@@ -115,8 +117,11 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
 
   const [gpsFilling, setGpsFilling] = useState(false);
   const [gpsFillMsg, setGpsFillMsg] = useState<string | null>(null);
-  const [gpsBlockedByFrame, setGpsBlockedByFrame] = useState(false);
+  const [gpsFillStatus, setGpsFillStatus] = useState<'success' | 'warning' | null>(null);
+  const [gpsAlertInfo, setGpsAlertInfo] = useState<GeolocationErrorInfo | null>(null);
+  const [gpsModalInfo, setGpsModalInfo] = useState<GeolocationErrorInfo | null>(null);
   const hasAppliedDetectedRef = useRef(false);
+  const lastAutoRetryRef = useRef(0);
 
   // Sinkronkan hanya nama & nomor HP dari akun Google apabila masih kosong
   // (alamat tetap kosong di awal)
@@ -149,15 +154,28 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
     setLongitude(addr.longitude ?? null);
     setPinConfirmed(addr.latitude != null && addr.longitude != null);
     setGpsFillMsg(null);
+    setGpsFillStatus(null);
+    setGpsAlertInfo(null);
+    setGpsModalInfo(null);
     setQuote(null);
     setQuoteError(null);
   };
 
   const applyResolvedGpsAddress = (resolved: ResolvedIndonesiaAddress) => {
+    const regencyChanged =
+      Boolean(resolved.regency) &&
+      Boolean(regency.trim()) &&
+      normalizeRegionText(resolved.regency) !== normalizeRegionText(regency);
+
     if (resolved.province) setProvince(resolved.province);
     if (resolved.regency) setRegency(resolved.regency);
-    if (resolved.district) setDistrict(resolved.district);
-    if (resolved.village) setVillage(resolved.village);
+    if (regencyChanged) {
+      setDistrict(resolved.district || '');
+      setVillage(resolved.village || '');
+    } else {
+      if (resolved.district) setDistrict(resolved.district);
+      if (resolved.village) setVillage(resolved.village);
+    }
     if (resolved.streetAddress) setStreetAddress(resolved.streetAddress);
     const hint = resolved.landmarkHint;
     if (hint) {
@@ -183,6 +201,7 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
     setPinConfirmed(true);
     if (detectedLocation.address) {
       applyResolvedGpsAddress(detectedLocation.address);
+      setGpsFillStatus('success');
       setGpsFillMsg(
         'Alamat dan titik peta terisi otomatis dari izin lokasi GPS Anda.'
       );
@@ -193,22 +212,32 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
   const handleQuickGpsFill = async () => {
     if (gpsFilling) return;
     if (typeof window !== 'undefined' && window.isSecureContext === false) {
-      setGpsFillMsg(describeGeolocationError(new Error('secure origin')));
+      const info = analyzeGeolocationError(new Error('secure origin'));
+      setGpsFillStatus('warning');
+      setGpsFillMsg(info.message);
+      setGpsAlertInfo(info);
+      setGpsModalInfo(info);
       return;
     }
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      setGpsFillMsg('Perangkat atau browser Anda tidak mendukung deteksi GPS.');
+      const info = analyzeGeolocationError(new Error('UNSUPPORTED'));
+      setGpsFillStatus('warning');
+      setGpsFillMsg(info.message);
+      setGpsAlertInfo(info);
+      setGpsModalInfo(info);
       return;
     }
     hasAppliedDetectedRef.current = true;
     setGpsFilling(true);
     setGpsFillMsg(null);
-    setGpsBlockedByFrame(false);
+    setGpsFillStatus(null);
     try {
-      const { lat, lng } = await getAccurateGpsCoordinates();
+      const { lat, lng } = await getAccurateGpsCoordinates({ fresh: true });
       setLatitude(lat);
       setLongitude(lng);
       setPinConfirmed(true);
+      setGpsAlertInfo(null);
+      setGpsModalInfo(null);
       setQuote(null);
       setQuoteError(null);
 
@@ -220,21 +249,59 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
       }
       if (resolved) {
         applyResolvedGpsAddress(resolved);
+        setGpsFillStatus('success');
         setGpsFillMsg(
           'Semua baris alamat & titik peta berhasil diisi otomatis dari GPS.'
         );
       } else {
+        setGpsFillStatus('success');
         setGpsFillMsg(
           'Titik GPS ditemukan. Silakan lengkapi baris alamat secara manual.'
         );
       }
     } catch (err) {
-      setGpsBlockedByFrame(isGeolocationBlockedByPolicy(err));
-      setGpsFillMsg(describeGeolocationError(err));
+      const info = analyzeGeolocationError(err);
+      if (info.kind === 'gps_off' || info.kind === 'permission_denied') {
+        tryTriggerNativeGpsBridge();
+      }
+      setGpsFillStatus('warning');
+      setGpsFillMsg(info.message);
+      setGpsAlertInfo(info);
+      setGpsModalInfo(info);
     } finally {
       setGpsFilling(false);
     }
   };
+
+  // Deteksi otomatis saat pengguna kembali dari menyalakan GPS di setelan HP
+  useEffect(() => {
+    if (
+      mode !== 'checkout' ||
+      gpsFilling ||
+      !gpsAlertInfo ||
+      (gpsAlertInfo.kind !== 'gps_off' &&
+        gpsAlertInfo.kind !== 'permission_denied' &&
+        gpsAlertInfo.kind !== 'timeout')
+    ) {
+      return;
+    }
+
+    const handleReturnToApp = () => {
+      if (document.visibilityState !== 'visible') return;
+      const now = Date.now();
+      if (now - lastAutoRetryRef.current < 1800) return;
+      lastAutoRetryRef.current = now;
+      void handleQuickGpsFill();
+    };
+
+    document.addEventListener('visibilitychange', handleReturnToApp);
+    window.addEventListener('focus', handleReturnToApp);
+    return () => {
+      document.removeEventListener('visibilitychange', handleReturnToApp);
+      window.removeEventListener('focus', handleReturnToApp);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, gpsFilling, gpsAlertInfo]);
 
   const clearAddressForm = () => {
     hasAppliedDetectedRef.current = true; // jangan diisi ulang otomatis
@@ -249,7 +316,9 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
     setLongitude(null);
     setPinConfirmed(false);
     setGpsFillMsg(null);
-    setGpsBlockedByFrame(false);
+    setGpsFillStatus(null);
+    setGpsAlertInfo(null);
+    setGpsModalInfo(null);
     setQuote(null);
     setQuoteError(null);
   };
@@ -475,11 +544,11 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
             type="button"
             onClick={onBackToHome}
             aria-label="Kembali ke beranda"
-            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-700 hover:bg-stone-50"
+            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-700 hover:bg-stone-50"
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
-          <h1 className="font-display text-xl font-bold text-zinc-900">
+          <h1 className="font-display text-lg sm:text-xl font-bold text-zinc-900">
             Keranjang Belanja ({cart.reduce((s, i) => s + i.quantity, 0)}{' '}
             barang)
           </h1>
@@ -661,53 +730,76 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
 
             {/* Form Alamat Lengkap */}
             <div className="rounded-2xl bg-white border border-zinc-200 p-4 sm:p-6 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                 <h2 className="font-display text-base font-bold text-zinc-900">
                   1. Data Penerima &amp; Alamat Lengkap
                 </h2>
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full sm:w-auto">
                   <button
                     type="button"
                     onClick={handleQuickGpsFill}
                     disabled={gpsFilling}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-teal-800/30 bg-teal-50 hover:bg-teal-100 px-3 py-1.5 text-xs font-semibold text-teal-900 min-h-[38px] disabled:opacity-70 transition-colors"
+                    className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-teal-800/30 bg-teal-50 hover:bg-teal-100 px-3 py-2 text-xs font-semibold text-teal-900 min-h-[42px] disabled:opacity-70 transition-colors whitespace-nowrap"
                   >
                     {gpsFilling ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
                     ) : (
-                      <LocateFixed className="w-3.5 h-3.5" />
+                      <LocateFixed className="w-3.5 h-3.5 shrink-0" />
                     )}
-                    <span>
-                      {gpsFilling ? 'Mendeteksi GPS...' : 'Isi Otomatis via GPS'}
+                    <span className="truncate">
+                      {gpsFilling ? 'Mendeteksi...' : 'Isi via GPS'}
                     </span>
                   </button>
                   <button
                     type="button"
                     onClick={clearAddressForm}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-stone-50 hover:bg-stone-100 px-3 py-1.5 text-xs font-semibold text-zinc-700 min-h-[38px]"
+                    className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-zinc-200 bg-stone-50 hover:bg-stone-100 px-3 py-2 text-xs font-semibold text-zinc-700 min-h-[42px] whitespace-nowrap"
                   >
-                    <Trash2 className="w-3.5 h-3.5 text-zinc-500" />
-                    <span>Kosongkan Alamat</span>
+                    <Trash2 className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                    <span className="truncate">Kosongkan</span>
                   </button>
                 </div>
               </div>
 
               {gpsFillMsg && (
-                <div className="rounded-xl border border-zinc-200 bg-stone-50 px-3.5 py-2.5 text-xs text-zinc-700">
-                  <p>{gpsFillMsg}</p>
-                </div>
-              )}
-
-              {gpsBlockedByFrame && (
-                <a
-                  href={typeof window !== 'undefined' ? window.location.href : '#'}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900 min-h-[38px]"
+                <div
+                  role={gpsFillStatus === 'warning' ? 'alert' : 'status'}
+                  className={`rounded-xl border px-3.5 py-3 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
+                    gpsFillStatus === 'warning'
+                      ? 'border-amber-200 bg-amber-50 text-amber-950'
+                      : 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                  }`}
                 >
-                  <ExternalLink className="w-3.5 h-3.5" />
-                  <span>Buka di tab baru untuk mengaktifkan GPS</span>
-                </a>
+                  <div className="flex items-start gap-2 min-w-0">
+                    {gpsFillStatus === 'warning' ? (
+                      <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                    ) : (
+                      <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+                    )}
+                    <div className="min-w-0 space-y-0.5">
+                      {gpsFillStatus === 'warning' && gpsAlertInfo?.title && (
+                        <p className="font-bold text-amber-950">
+                          {gpsAlertInfo.title}
+                        </p>
+                      )}
+                      <p className="leading-relaxed break-words">{gpsFillMsg}</p>
+                    </div>
+                  </div>
+                  {gpsFillStatus === 'warning' && gpsAlertInfo?.canRetry && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        tryTriggerNativeGpsBridge();
+                        void handleQuickGpsFill();
+                      }}
+                      disabled={gpsFilling}
+                      className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 px-3 py-2 text-xs font-semibold text-white whitespace-nowrap shrink-0 min-h-[38px] disabled:opacity-60"
+                    >
+                      <LocateFixed className="w-3.5 h-3.5" />
+                      <span>Aktifkan &amp; Coba GPS</span>
+                    </button>
+                  )}
+                </div>
               )}
               
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -960,6 +1052,16 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
           </div>
         </form>
       )}
+
+      <GpsActivationModal
+        info={gpsModalInfo}
+        busy={gpsFilling}
+        primaryColor={storeConfig.primary_color}
+        onRetry={() => {
+          void handleQuickGpsFill();
+        }}
+        onClose={() => setGpsModalInfo(null)}
+      />
     </div>
   );
 };

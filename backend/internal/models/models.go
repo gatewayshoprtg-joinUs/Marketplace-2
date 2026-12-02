@@ -179,14 +179,15 @@ type CreateOrderRequest struct {
 }
 
 type OrderItem struct {
-	ID                  uuid.UUID `json:"id"`
-	OrderID             uuid.UUID `json:"order_id"`
-	ProductID           uuid.UUID `json:"product_id"`
-	ProductNameSnapshot string    `json:"product_name_snapshot"`
-	UnitSnapshot        string    `json:"unit_snapshot"`
-	PriceIDRSnapshot    int64     `json:"price_idr_snapshot"`
-	Quantity            int       `json:"quantity"`
-	SubtotalIDR         int64     `json:"subtotal_idr"`
+	ID                   uuid.UUID `json:"id"`
+	OrderID              uuid.UUID `json:"order_id"`
+	ProductID            uuid.UUID `json:"product_id"`
+	ProductNameSnapshot  string    `json:"product_name_snapshot"`
+	ProductImageSnapshot string    `json:"product_image_snapshot,omitempty"`
+	UnitSnapshot         string    `json:"unit_snapshot"`
+	PriceIDRSnapshot     int64     `json:"price_idr_snapshot"`
+	Quantity             int       `json:"quantity"`
+	SubtotalIDR          int64     `json:"subtotal_idr"`
 }
 
 type OrderStatusHistory struct {
@@ -241,6 +242,7 @@ type AdminDashboardSummary struct {
 type ProductReview struct {
 	ID               uuid.UUID `json:"id"`
 	ProductID        uuid.UUID `json:"product_id"`
+	OrderID          uuid.UUID `json:"order_id,omitempty"`
 	ReviewerName     string    `json:"reviewer_name"`
 	Rating           int       `json:"rating"`
 	Comment          string    `json:"comment"`
@@ -263,6 +265,7 @@ type ProductReviewListResponse struct {
 type ReviewEligibilityResponse struct {
 	CanReview         bool           `json:"can_review"`
 	HasCompletedOrder bool           `json:"has_completed_order"`
+	AlreadyReviewed   bool           `json:"already_reviewed,omitempty"`
 	ExistingReview    *ProductReview `json:"existing_review,omitempty"`
 	Reason            string         `json:"reason,omitempty"`
 }

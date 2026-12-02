@@ -178,8 +178,8 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
   return (
     <div className="space-y-6">
       {/* Baris 1: Strip 4 KPI Utama */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        <div className="rounded-xl bg-white border border-zinc-200 p-4 flex flex-col justify-between gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
+        <div className="rounded-xl bg-white border border-zinc-200 p-4 flex flex-col justify-between gap-2.5 sm:gap-3">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-zinc-500">
               Omset &amp; Profit COD Selesai
@@ -187,7 +187,7 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
             <TrendingUp className="w-4 h-4 text-teal-800 shrink-0" />
           </div>
           <div>
-            <p className="font-display text-2xl font-bold text-zinc-900 tabular-nums tracking-tight">
+            <p className="font-display text-xl sm:text-2xl font-bold text-zinc-900 tabular-nums tracking-tight break-words">
               {formatRupiah(metrics.totalSales)}
             </p>
             <p className="text-xs font-semibold text-teal-800 mt-1 font-mono tabular-nums">
@@ -275,8 +275,8 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
       {/* Baris 2: Grafik Analitik + Antrean Tindakan Prioritas */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
         {/* Kiri (7 kol): Grafik Distribusi Pesanan & Komposisi Pendapatan */}
-        <section className="lg:col-span-7 rounded-xl bg-white border border-zinc-200 p-5 flex flex-col justify-between gap-5">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-100 pb-4">
+        <section className="lg:col-span-7 rounded-xl bg-white border border-zinc-200 p-4 sm:p-5 flex flex-col justify-between gap-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-zinc-100 pb-4">
             <div>
               <h2 className="font-display text-base font-bold text-zinc-900">
                 Analitik Alur Pesanan &amp; Pendapatan COD
@@ -285,11 +285,11 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
                 Ringkasan volume transaksi dan nilai barang vs ongkir rute
               </p>
             </div>
-            <div className="inline-flex items-center gap-1 rounded-lg bg-stone-200/70 p-1">
+            <div className="grid grid-cols-2 sm:inline-flex items-center gap-1 rounded-lg bg-stone-200/70 p-1 w-full sm:w-auto">
               <button
                 type="button"
                 onClick={() => setChartMode('pipeline')}
-                className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 min-h-[38px] sm:min-h-0 ${
                   chartMode === 'pipeline'
                     ? 'bg-white text-zinc-900 shadow-xs'
                     : 'text-zinc-600 hover:text-zinc-900'
@@ -300,7 +300,7 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
               <button
                 type="button"
                 onClick={() => setChartMode('revenue')}
-                className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 min-h-[38px] sm:min-h-0 ${
                   chartMode === 'revenue'
                     ? 'bg-white text-zinc-900 shadow-xs'
                     : 'text-zinc-600 hover:text-zinc-900'
@@ -466,7 +466,7 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
         </section>
 
         {/* Kanan (5 kol): Antrean Tindakan Cepat (Pesanan Menunggu & Restok Stok Menipis) */}
-        <section className="lg:col-span-5 rounded-xl bg-white border border-zinc-200 p-5 flex flex-col justify-between gap-4">
+        <section className="lg:col-span-5 rounded-xl bg-white border border-zinc-200 p-4 sm:p-5 flex flex-col justify-between gap-4">
           <div className="space-y-4">
             <div className="flex items-center justify-between gap-2 border-b border-zinc-100 pb-3">
               <div>
@@ -603,8 +603,8 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
       {/* Baris 3: Tabel Pesanan Terbaru + Produk Terlaris */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         <section className="lg:col-span-7 rounded-xl bg-white border border-zinc-200 overflow-hidden">
-          <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-zinc-200">
-            <div>
+          <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3.5 sm:py-4 border-b border-zinc-200">
+            <div className="min-w-0">
               <h2 className="font-display text-base font-bold text-zinc-900">
                 Transaksi COD Terbaru
               </h2>
@@ -615,10 +615,11 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
             <button
               type="button"
               onClick={() => onNavigateTab('orders')}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-semibold text-zinc-700 hover:bg-stone-50 whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs font-semibold text-zinc-700 hover:bg-stone-50 whitespace-nowrap shrink-0 min-h-[38px]"
             >
               <ShoppingBag className="w-3.5 h-3.5" />
-              <span>Semua Pesanan</span>
+              <span className="hidden sm:inline">Semua Pesanan</span>
+              <span className="sm:hidden">Semua</span>
             </button>
           </div>
 
@@ -627,58 +628,101 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
               Belum ada pesanan masuk. Pesanan baru akan langsung tampil di tabel ini.
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="border-b border-zinc-200 bg-stone-50 text-[11px] font-semibold text-zinc-500">
-                    <th className="py-2.5 px-4">No. Pesanan</th>
-                    <th className="py-2.5 px-4">Pembeli &amp; Wilayah</th>
-                    <th className="py-2.5 px-4">Status</th>
-                    <th className="py-2.5 px-4 text-right">Total COD</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-zinc-100 text-xs">
-                  {metrics.recentOrders.map((ord) => {
-                    const meta = ORDER_STATUS_META[ord.status] || {
-                      label: ord.status,
-                      colorClass: 'text-zinc-700 bg-stone-100 border-zinc-200',
-                    };
-                    return (
-                      <tr
-                        key={ord.id}
-                        onClick={() => onNavigateTab('orders')}
-                        className="hover:bg-stone-50 cursor-pointer transition-colors"
-                      >
-                        <td className="py-3 px-4 font-mono font-semibold text-zinc-900 whitespace-nowrap">
-                          <div>{ord.order_number}</div>
-                          <div className="text-[11px] font-sans font-normal text-zinc-400">
-                            {formatTanggalID(ord.created_at)}
-                          </div>
-                        </td>
-                        <td className="py-3 px-4">
-                          <div className="font-semibold text-zinc-900 truncate max-w-[180px]">
-                            {ord.recipient_name}
-                          </div>
-                          <div className="text-[11px] text-zinc-500 truncate max-w-[180px]">
-                            Kec. {ord.district}
-                          </div>
-                        </td>
-                        <td className="py-3 px-4 whitespace-nowrap">
-                          <span
-                            className={`inline-block rounded-md border px-2 py-0.5 text-[11px] font-semibold ${meta.colorClass}`}
-                          >
-                            {meta.label}
-                          </span>
-                        </td>
-                        <td className="py-3 px-4 text-right font-mono font-bold text-zinc-900 tabular-nums whitespace-nowrap">
+            <>
+              {/* Daftar Kartu Mobile */}
+              <div className="md:hidden divide-y divide-zinc-100">
+                {metrics.recentOrders.map((ord) => {
+                  const meta = ORDER_STATUS_META[ord.status] || {
+                    label: ord.status,
+                    colorClass: 'text-zinc-700 bg-stone-100 border-zinc-200',
+                  };
+                  return (
+                    <button
+                      key={ord.id}
+                      type="button"
+                      onClick={() => onNavigateTab('orders')}
+                      className="w-full text-left px-4 py-3.5 hover:bg-stone-50 transition-colors space-y-1.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono text-xs font-bold text-zinc-900 truncate">
+                          {ord.order_number}
+                        </span>
+                        <span
+                          className={`inline-block rounded-md border px-2 py-0.5 text-[10px] font-semibold shrink-0 ${meta.colorClass}`}
+                        >
+                          {meta.label}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="font-semibold text-zinc-800 truncate">
+                          {ord.recipient_name} · Kec. {ord.district}
+                        </span>
+                        <span className="font-mono font-bold text-zinc-900 tabular-nums shrink-0">
                           {formatRupiah(ord.total_cod_idr)}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-zinc-400">
+                        {formatTanggalID(ord.created_at)}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Tabel Desktop */}
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-zinc-200 bg-stone-50 text-[11px] font-semibold text-zinc-500">
+                      <th className="py-2.5 px-4">No. Pesanan</th>
+                      <th className="py-2.5 px-4">Pembeli &amp; Wilayah</th>
+                      <th className="py-2.5 px-4">Status</th>
+                      <th className="py-2.5 px-4 text-right">Total COD</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-zinc-100 text-xs">
+                    {metrics.recentOrders.map((ord) => {
+                      const meta = ORDER_STATUS_META[ord.status] || {
+                        label: ord.status,
+                        colorClass: 'text-zinc-700 bg-stone-100 border-zinc-200',
+                      };
+                      return (
+                        <tr
+                          key={ord.id}
+                          onClick={() => onNavigateTab('orders')}
+                          className="hover:bg-stone-50 cursor-pointer transition-colors"
+                        >
+                          <td className="py-3 px-4 font-mono font-semibold text-zinc-900 whitespace-nowrap">
+                            <div>{ord.order_number}</div>
+                            <div className="text-[11px] font-sans font-normal text-zinc-400">
+                              {formatTanggalID(ord.created_at)}
+                            </div>
+                          </td>
+                          <td className="py-3 px-4">
+                            <div className="font-semibold text-zinc-900 truncate max-w-[180px]">
+                              {ord.recipient_name}
+                            </div>
+                            <div className="text-[11px] text-zinc-500 truncate max-w-[180px]">
+                              Kec. {ord.district}
+                            </div>
+                          </td>
+                          <td className="py-3 px-4 whitespace-nowrap">
+                            <span
+                              className={`inline-block rounded-md border px-2 py-0.5 text-[11px] font-semibold ${meta.colorClass}`}
+                            >
+                              {meta.label}
+                            </span>
+                          </td>
+                          <td className="py-3 px-4 text-right font-mono font-bold text-zinc-900 tabular-nums whitespace-nowrap">
+                            {formatRupiah(ord.total_cod_idr)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
         </section>
 

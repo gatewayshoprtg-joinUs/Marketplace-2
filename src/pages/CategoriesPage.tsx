@@ -90,7 +90,7 @@ export const CategoriesPage: React.FC<CategoriesPageProps> = ({
       {/* Layer 1: Filter Tujuan Belanja */}
       <div className="space-y-2">
         <p className="text-xs font-semibold text-zinc-700">1. Tujuan Belanja</p>
-        <div className="flex flex-wrap gap-2">
+        <div className="-mx-4 px-4 sm:mx-0 sm:px-0 flex flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap gap-2 pb-1">
           <button
             type="button"
             onClick={() => onSelectVenue('')}
@@ -137,7 +137,7 @@ export const CategoriesPage: React.FC<CategoriesPageProps> = ({
         <p className="text-xs font-semibold text-zinc-700">
           2. {activeVenue ? `Kategori di ${activeVenue.name}` : 'Semua Kategori'}
         </p>
-        <div className="flex flex-wrap gap-2">
+        <div className="-mx-4 px-4 sm:mx-0 sm:px-0 flex flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap gap-2 pb-1">
           <button
             type="button"
             onClick={() => onSelectCategory('')}
@@ -192,7 +192,7 @@ export const CategoriesPage: React.FC<CategoriesPageProps> = ({
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3.5 sm:gap-5">
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5">
           {filtered.map((p) => (
             <ProductCard
               key={p.id}

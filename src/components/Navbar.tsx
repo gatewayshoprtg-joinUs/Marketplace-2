@@ -1,4 +1,5 @@
 import React from 'react';
+import { MessageCircle } from 'lucide-react';
 import { Order } from '../types/marketplace';
 import { PWAInstallButton } from './PWAInstallButton';
 import { StoreLogo } from './StoreLogo';
@@ -23,11 +24,13 @@ interface NavbarProps {
   logoUrl?: string;
   primaryColor: string;
   cartCount: number;
+  unreadChatCount?: number;
   orders?: Order[];
   seenOrderSignatures?: Record<string, string>;
   onMarkOrderNotifRead?: (order: Order) => void;
   onMarkAllOrderNotifsRead?: () => void;
   onSelectOrderNotif?: (order: Order) => void;
+  onOpenInbox?: () => void;
   onNavigate: (route: AppRoute) => void;
 }
 
@@ -183,11 +186,13 @@ export const Navbar: React.FC<NavbarProps> = ({
   logoUrl,
   primaryColor,
   cartCount,
+  unreadChatCount = 0,
   orders = [],
   seenOrderSignatures = {},
   onMarkOrderNotifRead = () => {},
   onMarkAllOrderNotifsRead = () => {},
   onSelectOrderNotif = () => {},
+  onOpenInbox,
   onNavigate,
 }) => {
   const accent = primaryColor || '#0F4C46';
@@ -265,6 +270,22 @@ export const Navbar: React.FC<NavbarProps> = ({
 
           <div className="flex shrink-0 items-center gap-2">
             <PWAInstallButton variant="header" />
+            {onOpenInbox && (
+              <button
+                type="button"
+                onClick={onOpenInbox}
+                aria-label={`Inbox Pesan${unreadChatCount > 0 ? `, ${unreadChatCount} pesan baru` : ''}`}
+                title="Inbox Pesan Penjual"
+                className="relative flex h-10 w-10 items-center justify-center rounded-xl border border-zinc-200 bg-white text-zinc-700 hover:bg-stone-100 transition-colors"
+              >
+                <MessageCircle className="w-5 h-5" />
+                {unreadChatCount > 0 && (
+                  <span className="absolute -top-1 -right-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-rose-600 px-1 font-mono text-[10px] font-bold text-white ring-2 ring-white tabular-nums">
+                    {unreadChatCount > 99 ? '99+' : unreadChatCount}
+                  </span>
+                )}
+              </button>
+            )}
             <BuyerOrderNotifications
               orders={orders}
               seenSignatures={seenOrderSignatures}

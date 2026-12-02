@@ -314,9 +314,9 @@ export const AdminCategoriesView: React.FC<AdminCategoriesViewProps> = ({
           </div>
         </form>
 
-        {/* Kanan: Tabel Daftar Kategori */}
+        {/* Kanan: Tabel / Kartu Daftar Kategori */}
         <div className="lg:col-span-7 rounded-xl bg-white border border-slate-200 overflow-hidden">
-          <div className="px-5 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="px-4 sm:px-5 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h2 className="font-display text-base font-bold text-slate-900">
                 Daftar Kategori ({filteredCategories.length})
@@ -328,7 +328,7 @@ export const AdminCategoriesView: React.FC<AdminCategoriesViewProps> = ({
             <select
               value={filterVenueSlug}
               onChange={(e) => setFilterVenueSlug(e.target.value)}
-              className="h-9 rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-700"
+              className="w-full sm:w-auto max-w-full h-10 rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-700"
             >
               <option value="all">Semua Tujuan ({categories.length})</option>
               {venues.map((v) => (
@@ -344,114 +344,216 @@ export const AdminCategoriesView: React.FC<AdminCategoriesViewProps> = ({
               Belum ada kategori pada tujuan ini. Tambahkan kategori baru di sebelah kiri.
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-semibold text-slate-500">
-                    <th className="py-2.5 px-4">Kategori</th>
-                    <th className="py-2.5 px-4">Tujuan Belanja</th>
-                    <th className="py-2.5 px-4 text-center">Produk</th>
-                    <th className="py-2.5 px-4">Status</th>
-                    <th className="py-2.5 px-4 text-right">Aksi</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {filteredCategories.map((c) => {
-                    const matchedIcon =
-                      ICON_OPTIONS.find((i) => i.id === c.icon_name) ||
-                      ICON_OPTIONS[ICON_OPTIONS.length - 1];
-                    const CatIcon = matchedIcon.Icon;
-                    const count = productCountMap[c.id] || 0;
-                    const cVenueSlug = resolveCategoryVenueSlug(c);
-                    return (
-                      <tr key={c.id} className="hover:bg-slate-50/60">
-                        <td className="py-3 px-4">
-                          <div className="flex items-center gap-2.5">
-                            <div className="h-8 w-8 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
-                              <CatIcon className="w-4 h-4" />
-                            </div>
-                            <div className="min-w-0">
-                              <p className="font-semibold text-slate-900 truncate">
-                                {c.name}
-                              </p>
-                              <p className="text-[11px] font-mono text-slate-400 truncate">
-                                /{c.slug}
-                              </p>
-                            </div>
+            <>
+              {/* Daftar Kartu Mobile */}
+              <div className="md:hidden divide-y divide-slate-100">
+                {filteredCategories.map((c) => {
+                  const matchedIcon =
+                    ICON_OPTIONS.find((i) => i.id === c.icon_name) ||
+                    ICON_OPTIONS[ICON_OPTIONS.length - 1];
+                  const CatIcon = matchedIcon.Icon;
+                  const count = productCountMap[c.id] || 0;
+                  const cVenueSlug = resolveCategoryVenueSlug(c);
+                  return (
+                    <div key={c.id} className="p-4 space-y-2.5 text-xs">
+                      <div className="flex items-start justify-between gap-2.5">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="h-9 w-9 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
+                            <CatIcon className="w-4 h-4" />
                           </div>
-                        </td>
-                        <td className="py-3 px-4 text-slate-700 font-medium whitespace-nowrap">
-                          {venueNameMap[cVenueSlug] || cVenueSlug}
-                        </td>
-                        <td className="py-3 px-4 text-center font-mono font-semibold text-slate-700 tabular-nums">
-                          {count}
-                        </td>
-                        <td className="py-3 px-4">
-                          <span
-                            className={`inline-block rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
-                              c.is_active
-                                ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                                : 'border-slate-200 bg-slate-100 text-slate-500'
-                            }`}
-                          >
-                            {c.is_active ? 'Aktif' : 'Nonaktif'}
+                          <div className="min-w-0">
+                            <p className="text-sm font-bold text-slate-900 truncate">
+                              {c.name}
+                            </p>
+                            <p className="text-[11px] font-mono text-slate-400 truncate">
+                              /{c.slug}
+                            </p>
+                          </div>
+                        </div>
+                        <span
+                          className={`inline-block rounded-md border px-2 py-0.5 text-[10px] font-semibold shrink-0 ${
+                            c.is_active
+                              ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                              : 'border-slate-200 bg-slate-100 text-slate-500'
+                          }`}
+                        >
+                          {c.is_active ? 'Aktif' : 'Nonaktif'}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 pt-1">
+                        <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-600">
+                          <span className="rounded bg-slate-100 px-2 py-0.5 font-semibold text-slate-700">
+                            {venueNameMap[cVenueSlug] || cVenueSlug}
                           </span>
-                        </td>
-                        <td className="py-3 px-4 text-right whitespace-nowrap">
-                          {confirmDeleteId === c.id ? (
-                            <div className="inline-flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={async () => {
-                                  await onDeleteCategory(c.id);
-                                  setConfirmDeleteId(null);
-                                }}
-                                className="rounded-md bg-rose-600 px-2.5 py-1 text-[11px] font-semibold text-white"
-                              >
-                                Hapus
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setConfirmDeleteId(null)}
-                                className="rounded-md border border-slate-300 px-2 py-1 text-[11px]"
-                              >
-                                Batal
-                              </button>
+                          <span className="font-mono font-semibold tabular-nums text-slate-600">
+                            · {count} produk
+                          </span>
+                        </div>
+
+                        {confirmDeleteId === c.id ? (
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await onDeleteCategory(c.id);
+                                setConfirmDeleteId(null);
+                              }}
+                              className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white min-h-[38px]"
+                            >
+                              Hapus
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(null)}
+                              className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs min-h-[38px]"
+                            >
+                              Batal
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingId(c.id);
+                                setName(c.name);
+                                setVenueSlug(resolveCategoryVenueSlug(c));
+                                setIconName(c.icon_name || 'package');
+                                setSortOrder(c.sort_order || 1);
+                                setIsActive(c.is_active);
+                              }}
+                              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-50 min-h-[38px]"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                              <span>Ubah</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(c.id)}
+                              aria-label={`Hapus ${c.name}`}
+                              className="inline-flex h-[38px] w-[38px] items-center justify-center rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Tabel Desktop */}
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-semibold text-slate-500">
+                      <th className="py-2.5 px-4">Kategori</th>
+                      <th className="py-2.5 px-4">Tujuan Belanja</th>
+                      <th className="py-2.5 px-4 text-center">Produk</th>
+                      <th className="py-2.5 px-4">Status</th>
+                      <th className="py-2.5 px-4 text-right">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {filteredCategories.map((c) => {
+                      const matchedIcon =
+                        ICON_OPTIONS.find((i) => i.id === c.icon_name) ||
+                        ICON_OPTIONS[ICON_OPTIONS.length - 1];
+                      const CatIcon = matchedIcon.Icon;
+                      const count = productCountMap[c.id] || 0;
+                      const cVenueSlug = resolveCategoryVenueSlug(c);
+                      return (
+                        <tr key={c.id} className="hover:bg-slate-50/60">
+                          <td className="py-3 px-4">
+                            <div className="flex items-center gap-2.5">
+                              <div className="h-8 w-8 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
+                                <CatIcon className="w-4 h-4" />
+                              </div>
+                              <div className="min-w-0">
+                                <p className="font-semibold text-slate-900 truncate">
+                                  {c.name}
+                                </p>
+                                <p className="text-[11px] font-mono text-slate-400 truncate">
+                                  /{c.slug}
+                                </p>
+                              </div>
                             </div>
-                          ) : (
-                            <div className="inline-flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setEditingId(c.id);
-                                  setName(c.name);
-                                  setVenueSlug(resolveCategoryVenueSlug(c));
-                                  setIconName(c.icon_name || 'package');
-                                  setSortOrder(c.sort_order || 1);
-                                  setIsActive(c.is_active);
-                                }}
-                                className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2.5 py-1.5 font-semibold text-slate-700 hover:bg-slate-50"
-                              >
-                                <Edit3 className="w-3.5 h-3.5" />
-                                <span>Ubah</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setConfirmDeleteId(c.id)}
-                                aria-label={`Hapus ${c.name}`}
-                                className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-rose-200 text-rose-600 hover:bg-rose-50"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+                          </td>
+                          <td className="py-3 px-4 text-slate-700 font-medium whitespace-nowrap">
+                            {venueNameMap[cVenueSlug] || cVenueSlug}
+                          </td>
+                          <td className="py-3 px-4 text-center font-mono font-semibold text-slate-700 tabular-nums">
+                            {count}
+                          </td>
+                          <td className="py-3 px-4">
+                            <span
+                              className={`inline-block rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
+                                c.is_active
+                                  ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                                  : 'border-slate-200 bg-slate-100 text-slate-500'
+                              }`}
+                            >
+                              {c.is_active ? 'Aktif' : 'Nonaktif'}
+                            </span>
+                          </td>
+                          <td className="py-3 px-4 text-right whitespace-nowrap">
+                            {confirmDeleteId === c.id ? (
+                              <div className="inline-flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    await onDeleteCategory(c.id);
+                                    setConfirmDeleteId(null);
+                                  }}
+                                  className="rounded-md bg-rose-600 px-2.5 py-1 text-[11px] font-semibold text-white"
+                                >
+                                  Hapus
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteId(null)}
+                                  className="rounded-md border border-slate-300 px-2 py-1 text-[11px]"
+                                >
+                                  Batal
+                                </button>
+                              </div>
+                            ) : (
+                              <div className="inline-flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingId(c.id);
+                                    setName(c.name);
+                                    setVenueSlug(resolveCategoryVenueSlug(c));
+                                    setIconName(c.icon_name || 'package');
+                                    setSortOrder(c.sort_order || 1);
+                                    setIsActive(c.is_active);
+                                  }}
+                                  className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2.5 py-1.5 font-semibold text-slate-700 hover:bg-slate-50"
+                                >
+                                  <Edit3 className="w-3.5 h-3.5" />
+                                  <span>Ubah</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteId(c.id)}
+                                  aria-label={`Hapus ${c.name}`}
+                                  className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-rose-200 text-rose-600 hover:bg-rose-50"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
         </div>
       </div>
@@ -482,7 +584,7 @@ export const AdminCategoriesView: React.FC<AdminCategoriesViewProps> = ({
         </button>
 
         {showVenueManager && (
-          <div className="p-5 border-t border-slate-200 grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <div className="p-4 sm:p-5 border-t border-slate-200 grid grid-cols-1 lg:grid-cols-12 gap-5">
             <form
               onSubmit={handleVenueSubmit}
               className="lg:col-span-5 space-y-3"
@@ -500,7 +602,7 @@ export const AdminCategoriesView: React.FC<AdminCategoriesViewProps> = ({
                   value={venueName}
                   onChange={(e) => setVenueName(e.target.value)}
                   placeholder="Contoh: Pasar Malam, Apotek, atau Toko Bangunan"
-                  className="w-full h-9 rounded-lg border border-slate-300 px-3 text-xs"
+                  className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
                 />
               </div>
               <div>
@@ -511,7 +613,7 @@ export const AdminCategoriesView: React.FC<AdminCategoriesViewProps> = ({
                   value={venueSubtitle}
                   onChange={(e) => setVenueSubtitle(e.target.value)}
                   placeholder="Contoh: Obat-obatan, vitamin & alat kesehatan"
-                  className="w-full h-9 rounded-lg border border-slate-300 px-3 text-xs"
+                  className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
                 />
               </div>
               <div className="grid grid-cols-2 gap-2">
@@ -522,7 +624,7 @@ export const AdminCategoriesView: React.FC<AdminCategoriesViewProps> = ({
                   <select
                     value={venueIcon}
                     onChange={(e) => setVenueIcon(e.target.value)}
-                    className="w-full h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs"
+                    className="w-full h-10 rounded-lg border border-slate-300 bg-white px-2.5 text-sm"
                   >
                     {VENUE_ICON_OPTIONS.map((opt) => (
                       <option key={opt.id} value={opt.id}>
@@ -540,7 +642,7 @@ export const AdminCategoriesView: React.FC<AdminCategoriesViewProps> = ({
                     min="1"
                     value={venueSort}
                     onChange={(e) => setVenueSort(Number(e.target.value))}
-                    className="w-full h-9 rounded-lg border border-slate-300 px-2.5 text-xs font-mono tabular-nums"
+                    className="w-full h-10 rounded-lg border border-slate-300 px-2.5 text-sm font-mono tabular-nums"
                   />
                 </div>
               </div>
@@ -585,22 +687,22 @@ export const AdminCategoriesView: React.FC<AdminCategoriesViewProps> = ({
               {venues.map((v) => (
                 <div
                   key={v.id}
-                  className="flex items-center justify-between gap-3 px-4 py-3 text-xs bg-white hover:bg-slate-50/60"
+                  className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 px-4 py-3 text-xs bg-white hover:bg-slate-50/60"
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-8 h-8 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
+                    <div className="w-9 h-9 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
                       <VenueIcon iconName={v.icon_name} className="w-4 h-4" />
                     </div>
                     <div className="min-w-0">
                       <p className="font-bold text-slate-900 truncate">
                         {v.name} {!v.is_active && '(Nonaktif)'}
                       </p>
-                      <p className="text-[11px] text-slate-500 truncate">
+                      <p className="text-[11px] text-slate-500 line-clamp-2 sm:truncate">
                         {v.subtitle}
                       </p>
                     </div>
                   </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
+                  <div className="flex items-center justify-end gap-1.5 shrink-0">
                     {confirmDeleteVenueId === v.id ? (
                       <>
                         <button
@@ -609,14 +711,14 @@ export const AdminCategoriesView: React.FC<AdminCategoriesViewProps> = ({
                             await onDeleteVenue(v.id);
                             setConfirmDeleteVenueId(null);
                           }}
-                          className="rounded-md bg-rose-600 px-2.5 py-1 text-[11px] font-semibold text-white"
+                          className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white min-h-[36px]"
                         >
                           Hapus
                         </button>
                         <button
                           type="button"
                           onClick={() => setConfirmDeleteVenueId(null)}
-                          className="rounded-md border border-slate-300 px-2 py-1 text-[11px]"
+                          className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs min-h-[36px]"
                         >
                           Batal
                         </button>
@@ -633,7 +735,7 @@ export const AdminCategoriesView: React.FC<AdminCategoriesViewProps> = ({
                             setVenueSort(v.sort_order);
                             setVenueActive(v.is_active);
                           }}
-                          className="rounded-md border border-slate-200 px-2.5 py-1 font-semibold text-slate-700 hover:bg-slate-50"
+                          className="rounded-lg border border-slate-200 px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-50 min-h-[36px]"
                         >
                           Ubah
                         </button>
@@ -641,9 +743,9 @@ export const AdminCategoriesView: React.FC<AdminCategoriesViewProps> = ({
                           type="button"
                           onClick={() => setConfirmDeleteVenueId(v.id)}
                           aria-label={`Hapus ${v.name}`}
-                          className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-rose-200 text-rose-600 hover:bg-rose-50"
+                          className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50"
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
+                          <Trash2 className="w-4 h-4" />
                         </button>
                       </>
                     )}

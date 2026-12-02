@@ -494,10 +494,84 @@ export function isGeolocationBlockedByPolicy(err?: unknown): boolean {
   return false;
 }
 
-export function describeGeolocationError(err: unknown): string {
-  if (typeof window !== 'undefined' && !window.isSecureContext) {
-    return 'Deteksi GPS membutuhkan koneksi HTTPS (atau localhost). Buka aplikasi lewat tautan HTTPS untuk memakai GPS.';
+export type GpsErrorKind =
+  | 'gps_off'
+  | 'permission_denied'
+  | 'timeout'
+  | 'insecure'
+  | 'unsupported'
+  | 'unknown';
+
+export interface GeolocationErrorInfo {
+  kind: GpsErrorKind;
+  title: string;
+  message: string;
+  steps: string[];
+  canRetry: boolean;
+}
+
+export function tryTriggerNativeGpsBridge(): boolean {
+  if (typeof window === 'undefined') return false;
+  const win = window as unknown as {
+    Android?: {
+      openLocationSettings?: () => void;
+      requestEnableGps?: () => void;
+      enableGps?: () => void;
+      requestLocationPermission?: () => void;
+    };
+    Capacitor?: {
+      Plugins?: {
+        Geolocation?: {
+          requestPermissions?: () => Promise<unknown>;
+        };
+      };
+    };
+  };
+
+  let triggered = false;
+  try {
+    if (typeof win.Android?.requestEnableGps === 'function') {
+      win.Android.requestEnableGps();
+      triggered = true;
+    } else if (typeof win.Android?.enableGps === 'function') {
+      win.Android.enableGps();
+      triggered = true;
+    } else if (typeof win.Android?.requestLocationPermission === 'function') {
+      win.Android.requestLocationPermission();
+      triggered = true;
+    } else if (typeof win.Android?.openLocationSettings === 'function') {
+      win.Android.openLocationSettings();
+      triggered = true;
+    }
+  } catch {
+    // Abaikan jika bridge native tidak tersedia
   }
+
+  try {
+    const capGeo = win.Capacitor?.Plugins?.Geolocation;
+    if (typeof capGeo?.requestPermissions === 'function') {
+      void capGeo.requestPermissions();
+      triggered = true;
+    }
+  } catch {
+    // Abaikan jika Capacitor tidak tersedia
+  }
+
+  return triggered;
+}
+
+export function analyzeGeolocationError(err: unknown): GeolocationErrorInfo {
+  if (typeof window !== 'undefined' && !window.isSecureContext) {
+    return {
+      kind: 'insecure',
+      title: 'Koneksi Harus Menggunakan HTTPS',
+      message:
+        'Deteksi GPS membutuhkan koneksi HTTPS (atau localhost). Buka aplikasi lewat tautan HTTPS untuk memakai GPS.',
+      steps: ['Buka aplikasi melalui alamat HTTPS yang aman lalu ketuk Isi via GPS lagi.'],
+      canRetry: false,
+    };
+  }
+
   const msg =
     err && typeof err === 'object' && 'message' in err
       ? String((err as { message?: unknown }).message || '').toLowerCase()
@@ -507,25 +581,98 @@ export function describeGeolocationError(err: unknown): string {
       ? Number((err as GeolocationPositionError).code)
       : 0;
 
-  if (isGeolocationBlockedByPolicy(err)) {
-    return 'Akses GPS diblokir oleh frame preview. Buka aplikasi langsung di tab browser baru untuk memakai GPS, atau cari nama jalan/desa pada kolom pencarian peta.';
+  if (msg === 'unsupported' || (typeof navigator !== 'undefined' && !navigator.geolocation)) {
+    return {
+      kind: 'unsupported',
+      title: 'Perangkat Tidak Mendukung GPS Browser',
+      message: 'Perangkat atau browser Anda tidak mendukung deteksi lokasi GPS.',
+      steps: [
+        'Gunakan kolom pencarian nama jalan/desa pada peta di bawah atau pilih wilayah secara manual.',
+      ],
+      canRetry: false,
+    };
   }
+
   if (msg.includes('secure origin')) {
-    return 'Deteksi GPS membutuhkan koneksi HTTPS agar izin lokasi browser dapat bekerja.';
+    return {
+      kind: 'insecure',
+      title: 'Koneksi Harus Menggunakan HTTPS',
+      message: 'Deteksi GPS membutuhkan koneksi HTTPS agar izin lokasi browser dapat bekerja.',
+      steps: ['Buka aplikasi lewat alamat HTTPS lalu coba deteksi GPS lagi.'],
+      canRetry: false,
+    };
   }
+
   if (code === 1) {
-    return 'Izin lokasi ditolak. Ketuk ikon gembok/setelan di bilah alamat browser → Izin Lokasi → Izinkan, lalu ketuk ikon GPS lagi.';
+    return {
+      kind: 'permission_denied',
+      title: 'Izin Lokasi / GPS Perangkat Belum Aktif',
+      message:
+        'Akses lokasi GPS ditolak atau Lokasi HP sedang mati. Aktifkan Lokasi (GPS) perangkat dan izinkan akses lokasi agar alamat terisi otomatis.',
+      steps: [
+        'Pastikan sakelar Lokasi (GPS) di panel cepat HP Anda dalam keadaan ON / Nyala.',
+        'Jika memakai aplikasi HP: buka Setelan HP → Aplikasi → Izin → Lokasi → Izinkan.',
+        'Jika memakai browser: ketuk ikon gembok/setelan di bilah alamat → Izin Lokasi → Izinkan, lalu ketuk "Aktifkan & Deteksi GPS".',
+      ],
+      canRetry: true,
+    };
   }
+
   if (code === 2) {
-    return 'Lokasi GPS HP belum aktif atau tidak terbaca. Nyalakan sakelar Lokasi/GPS di HP Anda lalu ketuk ikon GPS lagi.';
+    return {
+      kind: 'gps_off',
+      title: 'GPS Perangkat Anda Masih Nonaktif (OFF)',
+      message:
+        'Lokasi GPS HP belum aktif atau tidak terbaca oleh sistem perangkat. Nyalakan sakelar Lokasi/GPS di HP Anda lalu coba lagi.',
+      steps: [
+        'Usap layar HP dari atas ke bawah untuk membuka Panel Cepat, lalu nyalakan ikon Lokasi / GPS.',
+        'Atau buka Setelan HP → Lokasi → aktifkan Layanan Lokasi (mode Akurasi Tinggi).',
+        'Setelah GPS menyala, kembali ke layar ini — atau ketuk "Aktifkan & Deteksi GPS" di bawah.',
+      ],
+      canRetry: true,
+    };
   }
+
   if (code === 3) {
-    return 'Waktu deteksi GPS habis. Pastikan Lokasi/GPS HP menyala lalu ketuk ikon GPS lagi atau cari lokasi di peta.';
+    return {
+      kind: 'timeout',
+      title: 'Sinyal GPS Belum Merespons',
+      message:
+        'Waktu deteksi GPS habis. Pastikan Lokasi/GPS HP sudah menyala (ON) lalu ketuk tombol di bawah untuk mencoba lagi.',
+      steps: [
+        'Periksa panel cepat HP dan pastikan sakelar Lokasi (GPS) sudah menyala.',
+        'Jika berada di dalam ruangan tertutup, dekati jendela/area terbuka lalu ketuk "Aktifkan & Deteksi GPS".',
+      ],
+      canRetry: true,
+    };
   }
-  return 'Gagal mendeteksi lokasi GPS. Pastikan Lokasi/GPS HP aktif, atau cari nama jalan/desa di peta.';
+
+  return {
+    kind: 'unknown',
+    title: 'Gagal Mendeteksi Lokasi GPS',
+    message:
+      'Gagal mendeteksi lokasi GPS. Pastikan Lokasi/GPS HP aktif, atau cari nama jalan/desa di peta.',
+    steps: [
+      'Pastikan Lokasi/GPS perangkat menyala (ON) dan izin lokasi sudah diberikan.',
+      'Ketuk "Aktifkan & Deteksi GPS" untuk meminta akses lokasi ke sistem perangkat.',
+    ],
+    canRetry: true,
+  };
 }
 
-export function getAccurateGpsCoordinates(): Promise<AccurateGpsPosition> {
+export function describeGeolocationError(err: unknown): string {
+  return analyzeGeolocationError(err).message;
+}
+
+export interface GetGpsOptions {
+  fresh?: boolean;
+}
+
+export function getAccurateGpsCoordinates(
+  options: GetGpsOptions = {}
+): Promise<AccurateGpsPosition> {
+  const { fresh = false } = options;
+
   return new Promise((resolve, reject) => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
       reject(new Error('UNSUPPORTED'));
@@ -572,14 +719,14 @@ export function getAccurateGpsCoordinates(): Promise<AccurateGpsPosition> {
     };
 
     // Guard agar promise tidak pernah menggantung selamanya di WebView/browser HP
-    // Beri jeda cukup bagi pengguna mengetuk dialog izin lokasi perangkat & cold-start GPS
+    // Beri jeda cukup bagi pengguna mengetuk dialog izin/aktivasi lokasi perangkat
     hardGuardTimer = window.setTimeout(() => {
       if (best) {
         finish(best);
       } else {
         fail({ code: 3, message: 'Timeout' });
       }
-    }, 24000);
+    }, fresh ? 18000 : 24000);
 
     const toSample = (p: GeolocationPosition): AccurateGpsPosition => ({
       lat: Number(p.coords.latitude.toFixed(6)),
@@ -649,15 +796,28 @@ export function getAccurateGpsCoordinates(): Promise<AccurateGpsPosition> {
                 finish(toSample(fallbackPos));
               },
               (fallbackErr) => {
-                fail(fallbackErr);
+                // Pertahankan error asli (mis. code=2 GPS OFF) jika fallback hanya timeout
+                if (err && err.code === 2) {
+                  fail(err);
+                } else {
+                  fail(fallbackErr || err);
+                }
               },
-              { enableHighAccuracy: false, timeout: 9000, maximumAge: 120000 }
+              {
+                enableHighAccuracy: false,
+                timeout: fresh ? 5500 : 9000,
+                maximumAge: fresh ? 0 : 120000,
+              }
             );
           } catch (fallbackThrow) {
-            fail(fallbackThrow);
+            fail(err || fallbackThrow);
           }
         },
-        { enableHighAccuracy: true, timeout: 12000, maximumAge: 15000 }
+        {
+          enableHighAccuracy: true,
+          timeout: fresh ? 10000 : 12000,
+          maximumAge: fresh ? 0 : 15000,
+        }
       );
     } catch (syncErr) {
       fail(syncErr);

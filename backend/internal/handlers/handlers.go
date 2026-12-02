@@ -173,6 +173,10 @@ func (a *API) UpsertProductReview(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "REVIEW_NOT_ELIGIBLE", err.Error())
 		return
 	}
+	if errors.Is(err, repository.ErrReviewAlreadySubmitted) {
+		writeError(w, http.StatusConflict, "REVIEW_ALREADY_SUBMITTED", err.Error())
+		return
+	}
 	if err != nil {
 		a.handleInternalErr(w, "upsert_product_review", err)
 		return

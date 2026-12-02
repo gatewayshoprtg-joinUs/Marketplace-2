@@ -5,6 +5,7 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  MessageCircle,
   Package,
   Plus,
   RefreshCw,
@@ -24,11 +25,18 @@ import {
   StoreSettingsAdmin,
 } from '../types/marketplace';
 import { ApiError, apiClient, setDemoRole } from '../lib/apiClient';
+import {
+  getOrCreateOrderThread,
+  getUnreadChatCount,
+  subscribeChatUpdates,
+} from '../lib/chatStore';
 import { DEFAULT_VENUES } from '../lib/venues';
 import { ORDER_STATUS_META } from '../lib/format';
 import { supabase } from '../lib/supabase';
 import { IS_DEMO_MODE } from '../config/storeConfig';
 import { StoreLogo } from '../components/StoreLogo';
+import { ChatInboxPanel } from '../components/ChatInboxPanel';
+import { ChatPopupModal } from '../components/ChatPopupModal';
 import { AdminOverviewView } from '../components/admin/AdminOverviewView';
 import { AdminOrdersView } from '../components/admin/AdminOrdersView';
 import {
@@ -49,7 +57,13 @@ interface AdminDashboardPageProps {
   onLoggedOut: () => void;
 }
 
-type AdminTab = 'overview' | 'orders' | 'products' | 'categories' | 'settings';
+type AdminTab =
+  | 'overview'
+  | 'orders'
+  | 'chat'
+  | 'products'
+  | 'categories'
+  | 'settings';
 
 const NAV_ITEMS: {
   id: AdminTab;
@@ -68,6 +82,12 @@ const NAV_ITEMS: {
     label: 'Pesanan & COD',
     description: 'Antrean pesanan, ongkir & kurir',
     Icon: ShoppingBag,
+  },
+  {
+    id: 'chat',
+    label: 'Chat & Inbox',
+    description: 'Pesan langsung dengan pembeli',
+    Icon: MessageCircle,
   },
   {
     id: 'products',
@@ -114,6 +134,19 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const [unreadAdminChats, setUnreadAdminChats] = useState<number>(() =>
+    getUnreadChatCount('admin')
+  );
+  const [chatPopupOpen, setChatPopupOpen] = useState(false);
+  const [chatPopupMode, setChatPopupMode] = useState<'thread' | 'inbox'>('thread');
+  const [activeChatThreadId, setActiveChatThreadId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const sync = () => setUnreadAdminChats(getUnreadChatCount('admin'));
+    sync();
+    return subscribeChatUpdates(sync);
+  }, []);
 
   const loadSeqRef = useRef(0);
   const onDataUpdatedRef = useRef(onDataUpdated);
@@ -490,6 +523,8 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
             const badgeCount =
               item.id === 'orders'
                 ? pendingCount
+                : item.id === 'chat'
+                ? unreadAdminChats
                 : item.id === 'products'
                 ? lowStockCount
                 : 0;
@@ -594,13 +629,13 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
       {/* Kolom Konten Utama Penjual */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Top Bar Workspace (3-zone contract) */}
-        <header className="sticky top-0 z-30 h-16 bg-white/95 backdrop-blur-md border-b border-zinc-200 px-4 sm:px-6 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
+        <header className="sticky top-0 z-30 min-h-[3.75rem] sm:min-h-16 pt-[env(safe-area-inset-top)] bg-white/95 backdrop-blur-md border-b border-zinc-200 px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-4">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
               aria-label="Buka menu navigasi"
-              className="lg:hidden p-2 -ml-2 rounded-lg text-zinc-600 hover:bg-stone-100"
+              className="lg:hidden inline-flex h-10 w-10 items-center justify-center -ml-1.5 rounded-lg text-zinc-600 hover:bg-stone-100 shrink-0"
             >
               <Menu className="w-5 h-5" />
             </button>
@@ -629,7 +664,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => void loadAdminData(true)}
@@ -637,10 +672,10 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
               aria-busy={loading}
               aria-label="Muat ulang data"
               title="Muat ulang data dashboard"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs font-semibold text-zinc-700 hover:bg-stone-50 disabled:opacity-60 disabled:cursor-wait min-h-[38px]"
+              className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 sm:px-3 py-2 text-xs font-semibold text-zinc-700 hover:bg-stone-50 disabled:opacity-60 disabled:cursor-wait min-h-[40px] min-w-[40px]"
             >
               <RefreshCw
-                className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`}
+                className={`w-4 h-4 sm:w-3.5 sm:h-3.5 ${loading ? 'animate-spin' : ''}`}
                 style={loading ? { animationDuration: '650ms' } : undefined}
               />
               <span className="hidden sm:inline">
@@ -655,16 +690,17 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                 setOpenNewProductSignal(true);
               }}
               style={{ backgroundColor: accentColor }}
-              className="inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold text-white hover:opacity-95 whitespace-nowrap shrink-0 min-h-[38px]"
+              className="inline-flex items-center gap-1.5 rounded-lg px-3 sm:px-3.5 py-2 text-xs font-semibold text-white hover:opacity-95 whitespace-nowrap shrink-0 min-h-[40px]"
             >
-              <Plus className="w-4 h-4" />
-              <span>Tambah Produk</span>
+              <Plus className="w-4 h-4 shrink-0" />
+              <span className="sm:hidden">Produk</span>
+              <span className="hidden sm:inline">Tambah Produk</span>
             </button>
           </div>
         </header>
 
         {/* Main Viewport */}
-        <main className="flex-1 mx-auto w-full max-w-6xl px-4 sm:px-6 py-6 space-y-5">
+        <main className="flex-1 mx-auto w-full max-w-6xl px-3.5 sm:px-6 py-4 sm:py-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] space-y-4 sm:space-y-5">
           {feedback && (
             <div className="rounded-lg bg-emerald-50 border border-emerald-200 px-4 py-3 flex items-center justify-between gap-3 text-xs font-medium text-emerald-900">
               <span>{feedback}</span>
@@ -730,9 +766,30 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
               {tab === 'orders' && (
                 <AdminOrdersView
                   orders={orders}
+                  products={products}
                   accentColor={accentColor}
                   onUpdateOrderStatus={handleUpdateOrderStatus}
+                  onOpenOrderChat={(ord) => {
+                    const thread = getOrCreateOrderThread(ord);
+                    setActiveChatThreadId(thread.id);
+                    setChatPopupMode('thread');
+                    setChatPopupOpen(true);
+                  }}
                 />
+              )}
+
+              {tab === 'chat' && (
+                <div className="rounded-xl border border-zinc-200 bg-white overflow-hidden shadow-xs h-[min(680px,calc(100dvh-7.5rem))] sm:h-[min(680px,calc(100dvh-10rem))]">
+                  <ChatInboxPanel
+                    viewerRole="admin"
+                    viewerName={profile.full_name || 'Admin Toko'}
+                    storeName={settings.store_name || 'Pasar Lokal'}
+                    accentColor={accentColor}
+                    activeThreadId={activeChatThreadId}
+                    onSelectThread={setActiveChatThreadId}
+                    onOpenOrder={() => setTab('orders')}
+                  />
+                </div>
               )}
 
               {tab === 'products' && (
@@ -775,6 +832,30 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
           )}
         </main>
       </div>
+
+      <ChatPopupModal
+        isOpen={chatPopupOpen}
+        mode={chatPopupMode}
+        onChangeMode={(nextMode) => {
+          if (nextMode === 'inbox') {
+            setChatPopupOpen(false);
+            setTab('chat');
+          } else {
+            setChatPopupMode(nextMode);
+          }
+        }}
+        viewerRole="admin"
+        viewerName={profile.full_name || 'Admin Toko'}
+        storeName={settings.store_name || 'Pasar Lokal'}
+        accentColor={accentColor}
+        activeThreadId={activeChatThreadId}
+        onSelectThread={setActiveChatThreadId}
+        onOpenOrder={() => {
+          setChatPopupOpen(false);
+          setTab('orders');
+        }}
+        onClose={() => setChatPopupOpen(false)}
+      />
     </div>
   );
 };

@@ -1,5 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
+  AlertTriangle,
+  CheckCircle2,
+  Loader2,
+  LocateFixed,
   LogIn,
   LogOut,
   MapPin,
@@ -16,9 +20,19 @@ import {
 } from '../types/marketplace';
 import { ApiError, apiClient, setDemoRole } from '../lib/apiClient';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
-import { DetectedGpsLocation } from '../lib/indonesiaRegions';
+import {
+  DetectedGpsLocation,
+  GeolocationErrorInfo,
+  ResolvedIndonesiaAddress,
+  analyzeGeolocationError,
+  getAccurateGpsCoordinates,
+  normalizeRegionText,
+  reverseGeocodeIndonesia,
+  tryTriggerNativeGpsBridge,
+} from '../lib/indonesiaRegions';
 import { MapPinPicker } from '../components/MapPinPicker';
 import { IndonesiaAddressFields } from '../components/IndonesiaAddressFields';
+import { GpsActivationModal } from '../components/GpsActivationModal';
 
 interface AccountPageProps {
   profile: Profile | null;
@@ -59,6 +73,12 @@ export const AccountPage: React.FC<AccountPageProps> = ({
   const [addrLat, setAddrLat] = useState<number | null>(null);
   const [addrLng, setAddrLng] = useState<number | null>(null);
   const [addrPinConfirmed, setAddrPinConfirmed] = useState(false);
+  const [gpsFilling, setGpsFilling] = useState(false);
+  const [gpsFillMsg, setGpsFillMsg] = useState<string | null>(null);
+  const [gpsFillStatus, setGpsFillStatus] = useState<'success' | 'warning' | null>(null);
+  const [gpsAlertInfo, setGpsAlertInfo] = useState<GeolocationErrorInfo | null>(null);
+  const [gpsModalInfo, setGpsModalInfo] = useState<GeolocationErrorInfo | null>(null);
+  const lastAutoRetryRef = useRef(0);
 
   const [confirmDeleteAccount, setConfirmDeleteAccount] = useState(false);
 
@@ -124,6 +144,117 @@ export const AccountPage: React.FC<AccountPageProps> = ({
     }
   };
 
+  const applyResolvedAddress = (resolved: ResolvedIndonesiaAddress) => {
+    const regencyChanged =
+      Boolean(resolved.regency) &&
+      Boolean(addrRegency.trim()) &&
+      normalizeRegionText(resolved.regency) !== normalizeRegionText(addrRegency);
+
+    if (resolved.province) setAddrProvince(resolved.province);
+    if (resolved.regency) setAddrRegency(resolved.regency);
+    if (regencyChanged) {
+      setAddrDistrict(resolved.district || '');
+      setAddrVillage(resolved.village || '');
+    } else {
+      if (resolved.district) setAddrDistrict(resolved.district);
+      if (resolved.village) setAddrVillage(resolved.village);
+    }
+    if (resolved.streetAddress) setAddrStreet(resolved.streetAddress);
+    if (resolved.landmarkHint) {
+      setAddrLandmark((prev) =>
+        !prev.trim() || prev.trim().startsWith('Dekat ')
+          ? resolved.landmarkHint
+          : prev
+      );
+    }
+  };
+
+  const handleQuickGpsFill = async () => {
+    if (gpsFilling) return;
+    if (typeof window !== 'undefined' && window.isSecureContext === false) {
+      const info = analyzeGeolocationError(new Error('secure origin'));
+      setGpsFillStatus('warning');
+      setGpsFillMsg(info.message);
+      setGpsAlertInfo(info);
+      setGpsModalInfo(info);
+      return;
+    }
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      const info = analyzeGeolocationError(new Error('UNSUPPORTED'));
+      setGpsFillStatus('warning');
+      setGpsFillMsg(info.message);
+      setGpsAlertInfo(info);
+      setGpsModalInfo(info);
+      return;
+    }
+    setGpsFilling(true);
+    setGpsFillMsg(null);
+    setGpsFillStatus(null);
+    try {
+      const { lat, lng } = await getAccurateGpsCoordinates({ fresh: true });
+      setAddrLat(lat);
+      setAddrLng(lng);
+      setAddrPinConfirmed(true);
+      setGpsAlertInfo(null);
+      setGpsModalInfo(null);
+
+      let resolved: ResolvedIndonesiaAddress | null = null;
+      try {
+        resolved = await reverseGeocodeIndonesia(lat, lng);
+      } catch {
+        resolved = null;
+      }
+      if (resolved) {
+        applyResolvedAddress(resolved);
+        setGpsFillStatus('success');
+        setGpsFillMsg('Alamat dan titik peta berhasil diisi otomatis dari GPS.');
+      } else {
+        setGpsFillStatus('success');
+        setGpsFillMsg('Titik GPS ditemukan. Silakan lengkapi baris alamat secara manual.');
+      }
+    } catch (err) {
+      const info = analyzeGeolocationError(err);
+      if (info.kind === 'gps_off' || info.kind === 'permission_denied') {
+        tryTriggerNativeGpsBridge();
+      }
+      setGpsFillStatus('warning');
+      setGpsFillMsg(info.message);
+      setGpsAlertInfo(info);
+      setGpsModalInfo(info);
+    } finally {
+      setGpsFilling(false);
+    }
+  };
+
+  useEffect(() => {
+    if (
+      !showAddAddr ||
+      gpsFilling ||
+      !gpsAlertInfo ||
+      (gpsAlertInfo.kind !== 'gps_off' &&
+        gpsAlertInfo.kind !== 'permission_denied' &&
+        gpsAlertInfo.kind !== 'timeout')
+    ) {
+      return;
+    }
+
+    const handleReturnToApp = () => {
+      if (document.visibilityState !== 'visible') return;
+      const now = Date.now();
+      if (now - lastAutoRetryRef.current < 1800) return;
+      lastAutoRetryRef.current = now;
+      void handleQuickGpsFill();
+    };
+
+    document.addEventListener('visibilitychange', handleReturnToApp);
+    window.addEventListener('focus', handleReturnToApp);
+    return () => {
+      document.removeEventListener('visibilitychange', handleReturnToApp);
+      window.removeEventListener('focus', handleReturnToApp);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showAddAddr, gpsFilling, gpsAlertInfo]);
+
   const openNewAddressForm = () => {
     setEditingAddrId(null);
     setAddrLabel('Rumah');
@@ -138,6 +269,10 @@ export const AccountPage: React.FC<AccountPageProps> = ({
     setAddrLat(detectedLocation ? detectedLocation.lat : null);
     setAddrLng(detectedLocation ? detectedLocation.lng : null);
     setAddrPinConfirmed(Boolean(detectedLocation));
+    setGpsFillMsg(null);
+    setGpsFillStatus(null);
+    setGpsAlertInfo(null);
+    setGpsModalInfo(null);
     setShowAddAddr(true);
   };
 
@@ -155,6 +290,10 @@ export const AccountPage: React.FC<AccountPageProps> = ({
     setAddrLat(a.latitude);
     setAddrLng(a.longitude);
     setAddrPinConfirmed(true);
+    setGpsFillMsg(null);
+    setGpsFillStatus(null);
+    setGpsAlertInfo(null);
+    setGpsModalInfo(null);
     setShowAddAddr(true);
   };
 
@@ -318,7 +457,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                   type="submit"
                   disabled={savingProfile}
                   style={{ backgroundColor: storeConfig.primary_color || '#0F4C46' }}
-                  className="rounded-lg px-5 py-2.5 text-xs font-semibold text-white hover:opacity-95 min-h-[40px]"
+                  className="w-full sm:w-auto rounded-lg px-5 py-2.5 text-xs font-semibold text-white hover:opacity-95 min-h-[44px]"
                 >
                   {savingProfile ? 'Menyimpan...' : 'Simpan Profil'}
                 </button>
@@ -345,8 +484,61 @@ export const AccountPage: React.FC<AccountPageProps> = ({
             {showAddAddr && (
               <form
                 onSubmit={handleSaveAddress}
-                className="rounded-xl border border-zinc-200 bg-stone-50 p-4 space-y-3"
+                className="rounded-xl border border-zinc-200 bg-stone-50 p-4 space-y-3.5"
               >
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-1">
+                  <p className="text-xs font-bold text-zinc-900">
+                    {editingAddrId ? 'Ubah Alamat Tersimpan' : 'Tambah Alamat Pengiriman'}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleQuickGpsFill}
+                    disabled={gpsFilling}
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-lg border border-teal-800/30 bg-teal-50 hover:bg-teal-100 px-3.5 py-2 text-xs font-semibold text-teal-900 min-h-[42px] disabled:opacity-70 transition-colors"
+                  >
+                    {gpsFilling ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                    ) : (
+                      <LocateFixed className="w-3.5 h-3.5 shrink-0" />
+                    )}
+                    <span>{gpsFilling ? 'Mendeteksi...' : 'Isi via GPS'}</span>
+                  </button>
+                </div>
+
+                {gpsFillMsg && (
+                  <div
+                    role={gpsFillStatus === 'warning' ? 'alert' : 'status'}
+                    className={`rounded-xl border px-3.5 py-2.5 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
+                      gpsFillStatus === 'warning'
+                        ? 'border-amber-200 bg-amber-50 text-amber-950'
+                        : 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                    }`}
+                  >
+                    <div className="flex items-start gap-2 min-w-0">
+                      {gpsFillStatus === 'warning' ? (
+                        <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                      ) : (
+                        <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+                      )}
+                      <span className="leading-relaxed break-words">{gpsFillMsg}</span>
+                    </div>
+                    {gpsFillStatus === 'warning' && gpsAlertInfo?.canRetry && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          tryTriggerNativeGpsBridge();
+                          void handleQuickGpsFill();
+                        }}
+                        disabled={gpsFilling}
+                        className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 px-3 py-1.5 text-xs font-semibold text-white whitespace-nowrap shrink-0 min-h-[38px]"
+                      >
+                        <LocateFixed className="w-3.5 h-3.5" />
+                        <span>Aktifkan &amp; Coba GPS</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
                     <label className="block text-xs font-semibold text-zinc-700 mb-1">
@@ -357,7 +549,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                       value={addrLabel}
                       onChange={(e) => setAddrLabel(e.target.value)}
                       placeholder="Rumah / Kantor"
-                      className="w-full h-10 rounded-lg border border-zinc-300 bg-white px-3 text-sm text-zinc-900 focus:border-teal-800 focus:outline-none"
+                      className="w-full h-11 rounded-lg border border-zinc-300 bg-white px-3 text-sm text-zinc-900 focus:border-teal-800 focus:outline-none"
                     />
                   </div>
                   <div>
@@ -369,7 +561,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                       value={addrRecipient}
                       onChange={(e) => setAddrRecipient(e.target.value)}
                       placeholder="Nama lengkap penerima"
-                      className="w-full h-10 rounded-lg border border-zinc-300 bg-white px-3 text-sm text-zinc-900 focus:border-teal-800 focus:outline-none"
+                      className="w-full h-11 rounded-lg border border-zinc-300 bg-white px-3 text-sm text-zinc-900 focus:border-teal-800 focus:outline-none"
                     />
                   </div>
                   <div>
@@ -381,7 +573,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                       value={addrPhone}
                       onChange={(e) => setAddrPhone(e.target.value)}
                       placeholder="0812..."
-                      className="w-full h-10 rounded-lg border border-zinc-300 bg-white px-3 text-sm text-zinc-900 focus:border-teal-800 focus:outline-none"
+                      className="w-full h-11 rounded-lg border border-zinc-300 bg-white px-3 text-sm text-zinc-900 focus:border-teal-800 focus:outline-none"
                     />
                   </div>
                 </div>
@@ -408,7 +600,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                   value={addrLandmark}
                   onChange={(e) => setAddrLandmark(e.target.value)}
                   placeholder="Patokan Alamat * (misal: Sebelah apotek)"
-                  className="w-full h-10 rounded-lg border border-zinc-300 bg-white px-3 text-xs text-zinc-900 focus:border-teal-800 focus:outline-none"
+                  className="w-full h-11 rounded-lg border border-zinc-300 bg-white px-3 text-sm text-zinc-900 focus:border-teal-800 focus:outline-none"
                 />
 
                 <MapPinPicker
@@ -441,17 +633,17 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                   }}
                 />
 
-                <div className="flex gap-2">
+                <div className="grid grid-cols-2 sm:flex gap-2">
                   <button
                     type="submit"
-                    className="rounded-lg bg-teal-800 hover:bg-teal-900 px-4 py-2 text-xs font-semibold text-white min-h-[40px] transition-colors"
+                    className="rounded-lg bg-teal-800 hover:bg-teal-900 px-4 py-2 text-xs font-semibold text-white min-h-[44px] transition-colors"
                   >
                     Simpan Alamat
                   </button>
                   <button
                     type="button"
                     onClick={() => setShowAddAddr(false)}
-                    className="rounded-lg border border-zinc-300 bg-white px-4 py-2 text-xs font-semibold text-zinc-700 hover:bg-stone-50 min-h-[40px]"
+                    className="rounded-lg border border-zinc-300 bg-white px-4 py-2 text-xs font-semibold text-zinc-700 hover:bg-stone-50 min-h-[44px]"
                   >
                     Batal
                   </button>
@@ -553,6 +745,16 @@ export const AccountPage: React.FC<AccountPageProps> = ({
           </div>
         </>
       )}
+
+      <GpsActivationModal
+        info={gpsModalInfo}
+        busy={gpsFilling}
+        primaryColor={storeConfig.primary_color}
+        onRetry={() => {
+          void handleQuickGpsFill();
+        }}
+        onClose={() => setGpsModalInfo(null)}
+      />
     </div>
   );
 };

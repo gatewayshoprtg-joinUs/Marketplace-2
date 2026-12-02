@@ -9,15 +9,18 @@ import {
   Search,
 } from 'lucide-react';
 import { defaultStoreConfig } from '../config/storeConfig';
+import { GpsActivationModal } from './GpsActivationModal';
 import {
   GeocodeSearchResult,
+  GeolocationErrorInfo,
   ResolvedIndonesiaAddress,
+  analyzeGeolocationError,
   checkGpsPermissionState,
   describeGeolocationError,
   getAccurateGpsCoordinates,
-  isGeolocationBlockedByPolicy,
   reverseGeocodeIndonesia,
   searchIndonesiaLocations,
+  tryTriggerNativeGpsBridge,
 } from '../lib/indonesiaRegions';
 
 interface MapPinPickerProps {
@@ -55,9 +58,6 @@ const getGpsErrorCode = (err: unknown): number | null => {
 };
 
 const gpsErrorMessage = (err: unknown): string => {
-  if (isGeolocationBlockedByPolicy(err)) {
-    return describeGeolocationError(err);
-  }
   const code = getGpsErrorCode(err);
   if (code === 1) {
     return 'Izin lokasi ditolak. Buka pengaturan browser > Izin situs > Lokasi, izinkan, lalu ketuk "Gunakan GPS Saya" lagi.';
@@ -131,7 +131,7 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
   const [fillingAddress, setFillingAddress] = useState(false);
   const [gpsNotice, setGpsNotice] = useState<string | null>(null);
   const [gpsError, setGpsError] = useState<string | null>(null);
-  const [gpsBlockedByFrame, setGpsBlockedByFrame] = useState(false);
+  const [gpsModalInfo, setGpsModalInfo] = useState<GeolocationErrorInfo | null>(null);
   const [gpsAccuracyM, setGpsAccuracyM] = useState<number | null>(null);
   const [mapQuery, setMapQuery] = useState('');
   const [searchingMap, setSearchingMap] = useState(false);
@@ -249,7 +249,6 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
           setGpsAccuracyM(null);
           setGpsNotice(null);
           setGpsError(null);
-          setGpsBlockedByFrame(false);
           if (accuracyCircleRef.current) {
             accuracyCircleRef.current.remove();
             accuracyCircleRef.current = null;
@@ -287,12 +286,22 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
         setGpsError(
           'GPS hanya bisa dipakai lewat koneksi https. Buka halaman ini dengan alamat https.'
         );
+        if (!isAuto) {
+          setGpsModalInfo(
+            analyzeGeolocationError(new Error('Only secure origins are allowed'))
+          );
+        }
         return;
       }
       if (typeof navigator === 'undefined' || !navigator.geolocation) {
         setGpsError(
           'Browser atau perangkat ini tidak mendukung deteksi lokasi GPS.'
         );
+        if (!isAuto) {
+          setGpsModalInfo(
+            analyzeGeolocationError(new Error('Geolocation unsupported'))
+          );
+        }
         return;
       }
 
@@ -304,9 +313,9 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
         setGpsNotice(null);
       }
       setGpsError(null);
-      setGpsBlockedByFrame(false);
+      setGpsModalInfo(null);
 
-      getAccurateGpsCoordinates()
+      getAccurateGpsCoordinates({ fresh: !isAuto })
         .then(({ lat, lng, accuracy }) => {
           if (seq !== gpsSeqRef.current) return;
           setLocating(false);
@@ -327,7 +336,7 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
               : null;
 
           setGpsError(null);
-          setGpsBlockedByFrame(false);
+          setGpsModalInfo(null);
           setGpsAccuracyM(acc);
 
           upsertUserMarker(nextLat, nextLng, acc);
@@ -345,8 +354,14 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
           lastGpsErrorCodeRef.current = getGpsErrorCode(err);
           setLocating(false);
           setManualLocating(false);
-          setGpsBlockedByFrame(isGeolocationBlockedByPolicy(err));
           setGpsError(gpsErrorMessage(err));
+          if (!isAuto) {
+            const info = analyzeGeolocationError(err);
+            if (info.kind === 'gps_off' || info.kind === 'permission_denied') {
+              tryTriggerNativeGpsBridge();
+            }
+            setGpsModalInfo(info);
+          }
         });
     },
     [
@@ -411,7 +426,6 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
       setSearchResults([]);
       setSearchMessage(null);
       setGpsError(null);
-      setGpsBlockedByFrame(false);
       setGpsAccuracyM(null);
       setGpsNotice(null);
 
@@ -475,7 +489,6 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
       const lng = roundCoord(ll.lng);
       cancelPendingGps();
       setGpsError(null);
-      setGpsBlockedByFrame(false);
       setGpsNotice(null);
       setGpsAccuracyM(null);
       setSearchResults([]);
@@ -581,7 +594,7 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
   // Hanya untuk error izin ditolak (1) atau GPS mati (2), dengan jeda
   // agar visibilitychange + focus tidak memicu dua permintaan sekaligus.
   useEffect(() => {
-    if (!gpsError || manualLocating || locating || gpsBlockedByFrame) return;
+    if (!gpsError || manualLocating || locating) return;
     const code = lastGpsErrorCodeRef.current;
     if (code !== 1 && code !== 2) return;
 
@@ -595,8 +608,8 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
       try {
         const perm = await checkGpsPermissionState();
         if (disposed) return;
-        if (perm === 'granted') {
-          requestGpsLocation(false);
+        if (perm === 'granted' || (code === 2 && perm !== 'denied')) {
+          requestGpsLocation(true);
         }
       } catch {
         // abaikan: pengguna tetap bisa mengetuk tombol GPS manual
@@ -610,7 +623,7 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
       document.removeEventListener('visibilitychange', handleReturnFromSettings);
       window.removeEventListener('focus', handleReturnFromSettings);
     };
-  }, [gpsError, manualLocating, locating, gpsBlockedByFrame, requestGpsLocation]);
+  }, [gpsError, manualLocating, locating, requestGpsLocation]);
 
   const busy = locating || fillingAddress;
   const poorAccuracy = gpsAccuracyM !== null && gpsAccuracyM > 100;
@@ -726,20 +739,24 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
       {gpsError && (
         <div
           role="alert"
-          className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-900"
+          className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-900 space-y-2"
         >
           <div className="flex items-start gap-2">
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
             <p className="leading-relaxed break-words">{gpsError}</p>
           </div>
+          <div className="flex flex-wrap gap-2 pl-6">
+            <button
+              type="button"
+              onClick={() => requestGpsLocation(false)}
+              disabled={manualLocating}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-amber-900 text-white px-2.5 py-1.5 text-[11px] font-semibold hover:bg-amber-950 disabled:opacity-60"
+            >
+              <LocateFixed className="w-3.5 h-3.5" />
+              <span>Aktifkan &amp; Coba GPS</span>
+            </button>
+          </div>
         </div>
-      )}
-
-      {gpsBlockedByFrame && (
-        <p className="text-[11px] text-zinc-500 px-1 leading-relaxed">
-          Lokasi diblokir oleh halaman ini. Buka halaman langsung di browser,
-          bukan di dalam aplikasi atau frame lain.
-        </p>
       )}
 
       {gpsNotice && !gpsError && (
@@ -824,6 +841,13 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
           </button>
         </div>
       </div>
+
+      <GpsActivationModal
+        info={gpsModalInfo}
+        busy={manualLocating || locating}
+        onRetry={() => requestGpsLocation(false)}
+        onClose={() => setGpsModalInfo(null)}
+      />
     </div>
   );
 };

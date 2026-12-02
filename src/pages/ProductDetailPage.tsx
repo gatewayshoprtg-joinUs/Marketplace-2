@@ -91,15 +91,10 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
           accessToken
         );
         setEligibility(elig);
-        if (elig.existing_review) {
-          setRatingInput(elig.existing_review.rating);
-          setCommentInput(elig.existing_review.comment);
-          setReviewPhotos(elig.existing_review.photos || []);
-        } else {
-          setRatingInput(5);
-          setCommentInput('');
-          setReviewPhotos([]);
-        }
+        setRatingInput(5);
+        setHoverRating(0);
+        setCommentInput('');
+        setReviewPhotos([]);
       } else {
         setEligibility(null);
       }
@@ -154,9 +149,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
         accessToken
       );
       setReviewSuccess(
-        eligibility?.existing_review
-          ? 'Testimoni Anda berhasil diperbarui.'
-          : 'Terima kasih! Rating dan testimoni Anda telah ditampilkan.'
+        'Terima kasih! Rating dan testimoni Anda telah dikirim dan disimpan permanen.'
       );
       await loadReviewsAndEligibility();
       onReviewsUpdated?.();
@@ -187,10 +180,11 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
           <button
             type="button"
             onClick={onBack}
-            className="inline-flex items-center gap-1.5 min-h-[40px] px-3 py-1.5 text-xs font-semibold text-zinc-700 bg-white border border-zinc-200 hover:border-zinc-300 rounded-lg transition-colors"
+            className="inline-flex items-center gap-1.5 min-h-[42px] px-3 py-1.5 text-xs font-semibold text-zinc-700 bg-white border border-zinc-200 hover:border-zinc-300 rounded-lg transition-colors whitespace-nowrap"
           >
-            <ArrowLeft className="w-4 h-4" />
-            <span>Kembali ke Katalog</span>
+            <ArrowLeft className="w-4 h-4 shrink-0" />
+            <span className="sm:hidden">Kembali</span>
+            <span className="hidden sm:inline">Kembali ke Katalog</span>
           </button>
 
           <button
@@ -218,10 +212,11 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 // Ignore clipboard error
               }
             }}
-            className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-1.5 text-xs font-semibold text-teal-900 bg-teal-50 border border-teal-200 hover:bg-teal-100 rounded-lg transition-colors"
+            className="inline-flex items-center gap-1.5 min-h-[42px] px-3.5 py-1.5 text-xs font-semibold text-teal-900 bg-teal-50 border border-teal-200 hover:bg-teal-100 rounded-lg transition-colors whitespace-nowrap"
           >
-            <Share2 className="w-4 h-4" />
-            <span>{shareFeedback ? 'Link Tersalin!' : 'Bagikan Produk'}</span>
+            <Share2 className="w-4 h-4 shrink-0" />
+            <span className="sm:hidden">{shareFeedback ? 'Tersalin!' : 'Bagikan'}</span>
+            <span className="hidden sm:inline">{shareFeedback ? 'Link Tersalin!' : 'Bagikan Produk'}</span>
           </button>
         </div>
 
@@ -327,8 +322,9 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 <div className="flex items-center rounded-lg border border-zinc-200 bg-stone-50">
                   <button
                     type="button"
+                    aria-label="Kurangi jumlah"
                     onClick={() => setQty((q) => Math.max(1, q - 1))}
-                    className="flex h-10 w-10 items-center justify-center text-zinc-700 hover:bg-stone-200/70 rounded-l-lg"
+                    className="flex h-11 w-11 items-center justify-center text-zinc-700 hover:bg-stone-200/70 rounded-l-lg"
                   >
                     <Minus className="w-4 h-4" />
                   </button>
@@ -337,9 +333,10 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                   </span>
                   <button
                     type="button"
+                    aria-label="Tambah jumlah"
                     disabled={qty >= maxAddable}
                     onClick={() => setQty((q) => Math.min(maxAddable, q + 1))}
-                    className="flex h-10 w-10 items-center justify-center text-zinc-700 hover:bg-stone-200/70 rounded-r-lg disabled:opacity-40"
+                    className="flex h-11 w-11 items-center justify-center text-zinc-700 hover:bg-stone-200/70 rounded-r-lg disabled:opacity-40"
                   >
                     <Plus className="w-4 h-4" />
                   </button>
@@ -466,12 +463,10 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
               </div>
             </div>
 
-            {/* Form Tulis / Perbarui Testimoni */}
+            {/* Form Tulis Testimoni */}
             <div className="rounded-xl border border-zinc-200 p-4 space-y-3">
               <h3 className="font-display text-sm font-bold text-zinc-900">
-                {eligibility?.existing_review
-                  ? 'Perbarui Testimoni Anda'
-                  : 'Tulis Testimoni Anda'}
+                Tulis Testimoni Anda
               </h3>
 
               {!profile ? (
@@ -489,12 +484,48 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                   </button>
                 </div>
               ) : eligibility && !eligibility.can_review ? (
-                <div className="rounded-lg bg-stone-50 border border-zinc-200 p-3.5 text-xs text-zinc-600 leading-relaxed">
-                  {eligibility.reason ||
-                    'Testimoni hanya dapat dikirim setelah Anda menerima pesanan yang berisi produk ini (status Selesai).'}
+                <div className="space-y-3">
+                  <div className="rounded-lg bg-stone-50 border border-zinc-200 p-3.5 text-xs text-zinc-600 leading-relaxed">
+                    {eligibility.reason ||
+                      'Testimoni hanya dapat dikirim setelah Anda menerima pesanan yang berisi produk ini (status Selesai).'}
+                  </div>
+                  {(eligibility.already_reviewed || eligibility.existing_review) &&
+                    eligibility.existing_review && (
+                      <div className="rounded-lg border border-emerald-200 bg-emerald-50/60 p-3.5 space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-800">
+                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                            <span>Ulasan Anda Sudah Terkirim</span>
+                          </span>
+                          <div className="flex items-center gap-0.5">
+                            {[1, 2, 3, 4, 5].map((star) => (
+                              <Star
+                                key={star}
+                                className={`w-3 h-3 ${
+                                  star <= eligibility.existing_review!.rating
+                                    ? 'text-amber-500 fill-amber-500'
+                                    : 'text-zinc-300'
+                                }`}
+                              />
+                            ))}
+                          </div>
+                        </div>
+                        <p className="text-xs text-zinc-700 leading-relaxed break-words">
+                          &ldquo;{eligibility.existing_review.comment}&rdquo;
+                        </p>
+                        <p className="text-[11px] text-zinc-500">
+                          Ulasan bersifat final dan tidak dapat diedit. Beli produk ini lagi untuk memberi ulasan baru.
+                        </p>
+                      </div>
+                    )}
                 </div>
               ) : (
                 <form onSubmit={handleSubmitReview} className="space-y-3.5">
+                  {eligibility?.already_reviewed && (
+                    <p className="rounded-lg bg-teal-50 border border-teal-200 px-3 py-2 text-xs text-teal-900 leading-relaxed">
+                      Anda memiliki pembelian baru yang telah selesai. Silakan tulis ulasan baru untuk pesanan terbaru Anda.
+                    </p>
+                  )}
                   <div>
                     <div className="flex items-center justify-between mb-1.5">
                       <span className="text-xs font-semibold text-zinc-700">
@@ -649,11 +680,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                     style={{ backgroundColor: accent }}
                     className="w-full min-h-[42px] rounded-lg px-4 py-2.5 text-xs font-semibold text-white hover:opacity-95 disabled:opacity-60"
                   >
-                    {submittingReview
-                      ? 'Menyimpan...'
-                      : eligibility?.existing_review
-                      ? 'Simpan Perubahan Testimoni'
-                      : 'Kirim Testimoni'}
+                    {submittingReview ? 'Mengirim...' : 'Kirim Testimoni'}
                   </button>
                 </form>
               )}

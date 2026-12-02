@@ -303,8 +303,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       </footer>
 
       {legalModal && (
-        <div className="fixed inset-0 z-50 bg-zinc-950/40 backdrop-blur-xs flex items-end sm:items-center justify-center p-4">
-          <div className="w-full max-w-md rounded-2xl bg-white border border-zinc-200 p-5 shadow-xl space-y-3">
+        <div className="fixed inset-0 z-50 bg-zinc-950/40 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="w-full max-w-md rounded-t-3xl sm:rounded-2xl bg-white border border-zinc-200 p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 shadow-xl space-y-3">
             <div className="flex items-center justify-between gap-2">
               <h2 className="font-display text-base font-bold text-zinc-900">
                 {legalModal === 'terms' ? 'Syarat Layanan' : 'Kebijakan Privasi'}
@@ -313,7 +313,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                 type="button"
                 onClick={() => setLegalModal(null)}
                 aria-label="Tutup"
-                className="p-1.5 rounded-lg text-zinc-400 hover:bg-stone-100 hover:text-zinc-700"
+                className="flex h-9 w-9 items-center justify-center rounded-lg text-zinc-400 hover:bg-stone-100 hover:text-zinc-700"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -327,7 +327,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               type="button"
               onClick={() => setLegalModal(null)}
               style={{ backgroundColor: accent }}
-              className="w-full h-10 rounded-lg text-xs font-semibold text-white hover:opacity-95"
+              className="w-full min-h-[44px] rounded-xl text-xs font-semibold text-white hover:opacity-95"
             >
               Mengerti
             </button>

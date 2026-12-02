@@ -148,6 +148,7 @@ export interface OrderItem {
   order_id: string;
   product_id: string;
   product_name_snapshot: string;
+  product_image_snapshot?: string;
   unit_snapshot: string;
   price_idr_snapshot: number;
   cost_price_idr_snapshot?: number;
@@ -208,6 +209,7 @@ export interface AdminDashboardSummary {
 export interface ProductReview {
   id: string;
   product_id: string;
+  order_id?: string;
   reviewer_name: string;
   rating: number;
   comment: string;
@@ -231,6 +233,35 @@ export interface ProductReviewListResponse {
 export interface ReviewEligibilityResponse {
   can_review: boolean;
   has_completed_order: boolean;
+  already_reviewed?: boolean;
+  remaining_review_quota?: number;
   existing_review?: ProductReview;
   reason?: string;
+}
+
+export type ChatSenderRole = 'buyer' | 'admin';
+
+export interface ChatMessage {
+  id: string;
+  thread_id: string;
+  sender_role: ChatSenderRole;
+  sender_name: string;
+  text: string;
+  created_at: string;
+}
+
+export interface ChatThread {
+  id: string;
+  buyer_id: string;
+  buyer_name: string;
+  buyer_phone?: string;
+  order_id?: string;
+  order_number?: string;
+  subject: string;
+  last_message_text: string;
+  last_message_at: string;
+  last_sender_role: ChatSenderRole;
+  unread_for_buyer: number;
+  unread_for_admin: number;
+  messages: ChatMessage[];
 }
