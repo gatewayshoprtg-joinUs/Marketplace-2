@@ -34,6 +34,7 @@ import {
 } from './lib/chatStore';
 import {
   NOTIFICATION_CLICK_EVENT,
+  setupAutoNotificationPrompt,
   subscribeTransactionSync,
   syncAndNotifyBuyerOrders,
   syncAndNotifyUnreadChats,
@@ -242,6 +243,11 @@ export default function App() {
   useEffect(() => {
     refreshBuyerOrders();
   }, [route, refreshBuyerOrders]);
+
+  useEffect(() => {
+    if (!profile) return;
+    return setupAutoNotificationPrompt();
+  }, [profile]);
 
   // Sinkronisasi transaksi latar belakang & notifikasi di luar aplikasi untuk Pembeli
   useEffect(() => {

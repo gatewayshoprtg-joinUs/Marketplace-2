@@ -25,6 +25,7 @@ import {
 import { ProductCard } from '../components/ProductCard';
 import { CategoryIcon } from '../components/CategoryIcon';
 import { PWAInstallButton } from '../components/PWAInstallButton';
+import { StoreLogo } from '../components/StoreLogo';
 import { BuyerOrderNotifications } from '../components/BuyerOrderNotifications';
 import { PromoBannerCarousel } from '../components/PromoBannerCarousel';
 import { SearchAutocompleteInput } from '../components/SearchAutocompleteInput';
@@ -36,7 +37,6 @@ import {
 } from '../lib/featuredRanking';
 import {
   VenueIcon,
-  getVenueTheme,
   resolveCategoryVenueSlug,
   resolveProductVenueSlug,
 } from '../lib/venues';
@@ -307,18 +307,19 @@ export const HomePage: React.FC<HomePageProps> = ({
           showStickyBar ? 'translate-y-0' : '-translate-y-full pointer-events-none'
         }`}
       >
-        <div className="flex items-center gap-1.5 shrink-0 max-w-[84px]">
-          {storeConfig.logo_url && storeConfig.logo_url.trim() ? (
-            <img
-              src={storeConfig.logo_url.trim()}
-              alt={storeConfig.logo_text}
-              className="w-8 h-8 rounded-lg object-contain border border-zinc-200 bg-white p-0.5 shrink-0"
+        <div className="flex items-center gap-1.5 shrink-0 max-w-[112px]">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-zinc-200 bg-white p-0.5 overflow-hidden">
+            <StoreLogo
+              size="sm"
+              logoUrl={storeConfig.logo_url}
+              logoText={storeConfig.logo_text}
+              primaryColor={accent}
+              className="!w-6 !h-6"
             />
-          ) : (
-            <span className="font-display text-xs font-bold text-zinc-950 truncate">
-              {activeVenue ? activeVenue.name : storeConfig.logo_text}
-            </span>
-          )}
+          </div>
+          <span className="font-display text-xs font-bold text-zinc-950 truncate">
+            {activeVenue ? activeVenue.name : storeConfig.logo_text}
+          </span>
         </div>
 
         <div className="flex-1 min-w-0">
@@ -389,16 +390,16 @@ export const HomePage: React.FC<HomePageProps> = ({
         <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-[max(0.85rem,env(safe-area-inset-top))] md:pt-5 pb-9 sm:pb-10 space-y-5 sm:space-y-6">
           {/* Mobile Compact Header Row inside Hero */}
           <div className="flex items-center justify-between gap-2 md:hidden">
-            <div className="flex items-center gap-2 min-w-0 flex-1">
-              {storeConfig.logo_url && storeConfig.logo_url.trim() ? (
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white p-0.5 overflow-hidden">
-                  <img
-                    src={storeConfig.logo_url.trim()}
-                    alt={storeConfig.logo_text}
-                    className="w-full h-full object-contain"
-                  />
-                </div>
-              ) : null}
+            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white p-1 shadow-xs overflow-hidden">
+                <StoreLogo
+                  size="md"
+                  logoUrl={storeConfig.logo_url}
+                  logoText={storeConfig.logo_text}
+                  primaryColor={accent}
+                  className="!w-7 !h-7"
+                />
+              </div>
               <span className="font-display text-base sm:text-lg font-bold tracking-tight truncate">
                 {storeConfig.logo_text}
               </span>
@@ -574,18 +575,19 @@ export const HomePage: React.FC<HomePageProps> = ({
                 onClick={() => handleSelectVenueTile('')}
                 className={`group col-span-2 sm:col-span-1 flex flex-row sm:flex-col items-center sm:items-start gap-3 sm:gap-0 text-left p-3 rounded-xl border transition-all min-h-[48px] ${
                   selectedVenue === ''
-                    ? 'border-teal-800 bg-teal-50/70'
-                    : 'border-zinc-200/80 bg-stone-50/50 hover:bg-stone-50 hover:border-zinc-300'
+                    ? 'border-teal-800 bg-teal-50/70 shadow-xs'
+                    : 'border-zinc-200/80 bg-white hover:bg-stone-50 hover:border-zinc-300'
                 }`}
               >
                 <div
+                  style={selectedVenue === '' ? { backgroundColor: accent } : undefined}
                   className={`w-10 h-10 shrink-0 rounded-xl flex items-center justify-center sm:mb-2 transition-colors ${
                     selectedVenue === ''
-                      ? 'bg-teal-800 text-white'
-                      : 'bg-white border border-zinc-200 text-teal-800 group-hover:border-teal-700'
+                      ? 'text-white shadow-xs'
+                      : 'bg-stone-100/90 border border-zinc-200/80 text-zinc-700 group-hover:bg-teal-50 group-hover:border-teal-200 group-hover:text-teal-900'
                   }`}
                 >
-                  <Compass className="w-5 h-5" />
+                  <Compass className="w-5 h-5" strokeWidth={1.75} />
                 </div>
                 <div className="min-w-0 flex-1 sm:w-full">
                   <span className="block text-xs font-bold text-zinc-900 leading-tight truncate">
@@ -599,7 +601,6 @@ export const HomePage: React.FC<HomePageProps> = ({
 
               {venues.map((venue) => {
                 const isActive = selectedVenue === venue.slug;
-                const theme = getVenueTheme(venue.icon_name);
                 const catTotal = venueStats.catCounts[venue.slug] || 0;
                 const prodTotal = venueStats.prodCounts[venue.slug] || 0;
                 return (
@@ -607,35 +608,21 @@ export const HomePage: React.FC<HomePageProps> = ({
                     key={venue.id}
                     type="button"
                     onClick={() => handleSelectVenueTile(isActive ? '' : venue.slug)}
-                    style={
-                      isActive
-                        ? {
-                            backgroundColor: theme.bgSoft,
-                            borderColor: theme.borderActive,
-                          }
-                        : undefined
-                    }
                     className={`group flex flex-col items-start text-left p-3 rounded-xl border transition-all min-h-[44px] min-w-0 ${
                       isActive
-                        ? 'shadow-xs'
+                        ? 'border-teal-800 bg-teal-50/70 shadow-xs'
                         : 'border-zinc-200/80 bg-white hover:bg-stone-50 hover:border-zinc-300'
                     }`}
                   >
                     <div
-                      className="w-10 h-10 rounded-xl flex items-center justify-center mb-2 transition-transform duration-200 group-hover:scale-105 shrink-0"
-                      style={
+                      style={isActive ? { backgroundColor: accent } : undefined}
+                      className={`w-10 h-10 rounded-xl flex items-center justify-center mb-2 transition-all duration-200 group-hover:scale-[1.03] shrink-0 ${
                         isActive
-                          ? {
-                              backgroundColor: theme.borderActive,
-                              color: '#FFFFFF',
-                            }
-                          : {
-                              backgroundImage: `linear-gradient(145deg, ${theme.from}, ${theme.to})`,
-                              color: theme.ink,
-                            }
-                      }
+                          ? 'text-white shadow-xs'
+                          : 'bg-stone-100/90 border border-zinc-200/80 text-zinc-700 group-hover:bg-teal-50 group-hover:border-teal-200 group-hover:text-teal-900'
+                      }`}
                     >
-                      <VenueIcon iconName={venue.icon_name} className="w-5 h-5" strokeWidth={2.1} />
+                      <VenueIcon iconName={venue.icon_name} className="w-5 h-5" strokeWidth={1.75} />
                     </div>
                     <span className="w-full text-xs font-bold text-zinc-900 leading-tight truncate">
                       {venue.name}

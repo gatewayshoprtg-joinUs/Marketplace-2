@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { requestExternalNotificationPermission } from '../lib/externalNotifications';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -27,6 +28,7 @@ export function usePWAInstall() {
     const handleAppInstalled = () => {
       setIsInstalled(true);
       setDeferredPrompt(null);
+      void requestExternalNotificationPermission();
     };
 
     window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
@@ -45,6 +47,7 @@ export function usePWAInstall() {
     if (outcome === 'accepted') {
       setIsInstalled(true);
       setDeferredPrompt(null);
+      void requestExternalNotificationPermission();
       return true;
     }
     return false;

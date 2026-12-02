@@ -36,6 +36,7 @@ export interface TransactionSyncEvent {
 
 const PREF_ENABLED_KEY = 'pasar_lokal_ext_notif_enabled_v1';
 const PREF_SOUND_KEY = 'pasar_lokal_ext_notif_sound_v1';
+const AUTO_PROMPTED_KEY = 'pasar_lokal_auto_notif_prompted_v1';
 const BUYER_NOTIFIED_MAP_KEY = 'pasar_lokal_notified_buyer_orders_v1';
 const ADMIN_NOTIFIED_MAP_KEY = 'pasar_lokal_notified_admin_orders_v1';
 const CHAT_NOTIFIED_MAP_KEY = 'pasar_lokal_notified_chats_v1';
@@ -202,6 +203,86 @@ export async function requestExternalNotificationPermission(): Promise<Notificat
     window.dispatchEvent(new CustomEvent(NOTIF_PREF_EVENT));
   }
   return result;
+}
+
+export function setupAutoNotificationPrompt(): () => void {
+  if (typeof window === 'undefined') return () => {};
+  if (isRunningInsideIframe()) return () => {};
+  if (getNotificationPermissionState() !== 'default') return () => {};
+
+  const isStandalone =
+    window.matchMedia('(display-mode: standalone)').matches ||
+    (window.navigator as unknown as { standalone?: boolean }).standalone === true;
+
+  const scopeKey = `${AUTO_PROMPTED_KEY}_${isStandalone ? 'pwa' : 'web'}`;
+  if (readBoolStorage(scopeKey, false)) {
+    return () => {};
+  }
+
+  let finished = false;
+  const cleanup = () => {
+    window.removeEventListener('pointerdown', handleFirstInteraction, true);
+    window.removeEventListener('keydown', handleFirstInteraction, true);
+  };
+
+  const attemptAutoRequest = async (fromInteraction: boolean) => {
+    if (finished) return;
+    if (getNotificationPermissionState() !== 'default') {
+      finished = true;
+      cleanup();
+      return;
+    }
+    if (fromInteraction) {
+      finished = true;
+      cleanup();
+      writeBoolStorage(scopeKey, true);
+    }
+    const perm = await requestExternalNotificationPermission();
+    if (perm !== 'default') {
+      finished = true;
+      cleanup();
+      writeBoolStorage(scopeKey, true);
+    }
+  };
+
+  const handleFirstInteraction = () => {
+    void attemptAutoRequest(true);
+  };
+
+  // Di mode aplikasi terpasang (PWA/APK), coba langsung saat dibuka;
+  // jika browser mewajibkan sentuhan pertama, otomatis minta izin saat sentuhan pertama.
+  if (isStandalone || hasNativeAndroidNotificationBridge()) {
+    const timer = window.setTimeout(() => {
+      if (getNotificationPermissionState() === 'default') {
+        void attemptAutoRequest(false);
+      }
+    }, 650);
+
+    window.addEventListener('pointerdown', handleFirstInteraction, {
+      once: true,
+      capture: true,
+    });
+    window.addEventListener('keydown', handleFirstInteraction, {
+      once: true,
+      capture: true,
+    });
+
+    return () => {
+      window.clearTimeout(timer);
+      cleanup();
+    };
+  }
+
+  window.addEventListener('pointerdown', handleFirstInteraction, {
+    once: true,
+    capture: true,
+  });
+  window.addEventListener('keydown', handleFirstInteraction, {
+    once: true,
+    capture: true,
+  });
+
+  return cleanup;
 }
 
 export function playTransactionChime(tone: 'buyer' | 'seller' | 'chat' = 'buyer'): void {
