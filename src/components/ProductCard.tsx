@@ -1,5 +1,5 @@
 import React, { memo, useEffect, useMemo, useState } from 'react';
-import { Layers, Minus, Plus, Star, Zap } from 'lucide-react';
+import { Award, Layers, Minus, Plus, Star, Zap } from 'lucide-react';
 import { Product } from '../types/marketplace';
 import { formatRupiah } from '../lib/format';
 import { getActiveVariants, getProductDisplayPrice } from '../lib/variants';
@@ -11,6 +11,8 @@ interface ProductCardProps {
   primaryColor: string;
   /** Nama ikon kategori produk (wheat, leaf, ...) untuk warna & thumbnail cadangan. */
   iconName?: string;
+  /** Ditandai true hanya ketika produk berada di dalam kategori dan menjadi peringkat #1 penjualan & review terbaik. */
+  isCategoryFeatured?: boolean;
   onSelect: (product: Product) => void;
   onAdd: (product: Product) => void;
   onChangeQty: (productId: string, qty: number) => void;
@@ -22,6 +24,7 @@ const ProductCardInner: React.FC<ProductCardProps> = ({
   product,
   cartQuantity,
   iconName,
+  isCategoryFeatured = false,
   onSelect,
   onAdd,
   onChangeQty,
@@ -164,6 +167,12 @@ const ProductCardInner: React.FC<ProductCardProps> = ({
       {/* ---------- Info ---------- */}
       <div className="flex flex-1 flex-col gap-2 sm:gap-2.5 p-2.5 sm:p-3.5">
         <div className="min-w-0 flex-1">
+          {isCategoryFeatured && (
+            <span className="mb-1 inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-100/90 px-1.5 py-0.5 text-[10px] font-bold text-amber-900">
+              <Award className="h-3 w-3 text-amber-600 shrink-0" />
+              <span>Produk Unggulan</span>
+            </span>
+          )}
           <button
             type="button"
             onClick={() => onSelect(product)}

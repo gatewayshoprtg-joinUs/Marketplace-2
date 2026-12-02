@@ -29,8 +29,16 @@ import { StoreLogo } from './components/StoreLogo';
 import {
   getOrCreateOrderThread,
   getUnreadChatCount,
+  listChatThreads,
   subscribeChatUpdates,
 } from './lib/chatStore';
+import {
+  NOTIFICATION_CLICK_EVENT,
+  subscribeTransactionSync,
+  syncAndNotifyBuyerOrders,
+  syncAndNotifyUnreadChats,
+  updateAppNotificationBadge,
+} from './lib/externalNotifications';
 import { DetectedGpsLocation } from './lib/indonesiaRegions';
 import { LoginPage } from './pages/LoginPage';
 import { HomePage } from './pages/HomePage';
@@ -100,11 +108,19 @@ export default function App() {
 
   useEffect(() => {
     const sync = () => {
-      setUnreadBuyerChats(getUnreadChatCount('buyer', profile?.id));
+      const unreadCount = getUnreadChatCount('buyer', profile?.id);
+      setUnreadBuyerChats(unreadCount);
+      if (profile?.role === 'buyer') {
+        void syncAndNotifyUnreadChats(
+          'buyer',
+          listChatThreads('buyer', profile.id),
+          storeConfig.store_name
+        );
+      }
     };
     sync();
     return subscribeChatUpdates(sync);
-  }, [profile?.id]);
+  }, [profile?.id, profile?.role, storeConfig.store_name]);
 
   const loadCatalogAndConfig = useCallback(async () => {
     setLoadingCatalog(true);
@@ -226,6 +242,138 @@ export default function App() {
   useEffect(() => {
     refreshBuyerOrders();
   }, [route, refreshBuyerOrders]);
+
+  // Sinkronisasi transaksi latar belakang & notifikasi di luar aplikasi untuk Pembeli
+  useEffect(() => {
+    if (!profile || profile.role !== 'buyer') return;
+    void syncAndNotifyBuyerOrders(profile.id, buyerOrders, storeConfig.store_name);
+    const unreadOrderNotifs = buyerOrders.filter(
+      (ord) => seenOrderSignatures[ord.id] !== getOrderNotificationSignature(ord)
+    ).length;
+    updateAppNotificationBadge(unreadOrderNotifs + unreadBuyerChats);
+  }, [
+    profile,
+    buyerOrders,
+    seenOrderSignatures,
+    unreadBuyerChats,
+    storeConfig.store_name,
+  ]);
+
+  useEffect(() => {
+    if (!profile || profile.role !== 'buyer') return;
+    const triggerRefresh = () => {
+      void refreshBuyerOrders();
+      void syncAndNotifyUnreadChats(
+        'buyer',
+        listChatThreads('buyer', profile.id),
+        storeConfig.store_name
+      );
+    };
+
+    const unsubSync = subscribeTransactionSync((ev) => {
+      if (ev.roleTarget === 'admin') return;
+      triggerRefresh();
+    });
+    const timer = window.setInterval(triggerRefresh, 12000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        triggerRefresh();
+      }
+    };
+    window.addEventListener('online', triggerRefresh);
+    document.addEventListener('visibilitychange', onVisible);
+
+    return () => {
+      unsubSync();
+      window.clearInterval(timer);
+      window.removeEventListener('online', triggerRefresh);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [profile, storeConfig.store_name, refreshBuyerOrders]);
+
+  // Tangani klik notifikasi OS (dari Service Worker atau Notification.onclick)
+  useEffect(() => {
+    if (!profile) return;
+
+    const applyNotificationTarget = (detail?: {
+      role?: string;
+      route?: string;
+      orderId?: string;
+      threadId?: string;
+    }) => {
+      if (!detail) return;
+      if (detail.role === 'admin' && profile.role === 'admin') {
+        setRoute('admin');
+        return;
+      }
+      if (profile.role !== 'buyer') return;
+
+      if (detail.route === 'chat') {
+        if (detail.threadId) {
+          setBuyerChatThreadId(detail.threadId);
+          setBuyerChatMode('thread');
+        } else {
+          setBuyerChatMode('inbox');
+        }
+        setBuyerChatOpen(true);
+        return;
+      }
+      if (detail.route === 'orders' || detail.orderId) {
+        if (detail.orderId) setSelectedOrderId(detail.orderId);
+        setRoute('orders');
+      }
+    };
+
+    if (typeof window !== 'undefined' && window.location.search) {
+      const params = new URLSearchParams(window.location.search);
+      const notifRoute = params.get('notif_route') || undefined;
+      const notifOrderId = params.get('notif_order_id') || undefined;
+      const notifThreadId = params.get('notif_thread_id') || undefined;
+      const notifRole = params.get('notif_role') || undefined;
+      if (notifRoute || notifOrderId || notifThreadId || notifRole) {
+        applyNotificationTarget({
+          role: notifRole,
+          route: notifRoute,
+          orderId: notifOrderId,
+          threadId: notifThreadId,
+        });
+        params.delete('notif_route');
+        params.delete('notif_order_id');
+        params.delete('notif_thread_id');
+        params.delete('notif_role');
+        const nextQs = params.toString();
+        const nextUrl = `${window.location.pathname}${nextQs ? `?${nextQs}` : ''}${window.location.hash}`;
+        window.history.replaceState({}, '', nextUrl);
+      }
+    }
+
+    const handleCustomClick = (e: Event) => {
+      const ce = e as CustomEvent<{
+        role?: string;
+        route?: string;
+        orderId?: string;
+        threadId?: string;
+      }>;
+      applyNotificationTarget(ce.detail);
+    };
+
+    const handleSwMessage = (e: MessageEvent) => {
+      if (e.data?.type === 'PASAR_LOKAL_NOTIFICATION_CLICK') {
+        applyNotificationTarget(e.data.payload);
+      }
+    };
+
+    window.addEventListener(NOTIFICATION_CLICK_EVENT, handleCustomClick);
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', handleSwMessage);
+    }
+    return () => {
+      window.removeEventListener(NOTIFICATION_CLICK_EVENT, handleCustomClick);
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.removeEventListener('message', handleSwMessage);
+      }
+    };
+  }, [profile]);
 
   useEffect(() => {
     loadAuthAndProfile().then((me) => {

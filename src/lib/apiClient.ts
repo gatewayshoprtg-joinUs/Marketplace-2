@@ -41,6 +41,10 @@ import {
   assertLocalStorageCapacity,
   isQuotaExceededError,
 } from '../services/imageUploadService';
+import {
+  emitTransactionSyncEvent,
+  notifyBuyerOrderCreated,
+} from './externalNotifications';
 
 export class ApiError extends Error {
   status: number;
@@ -1218,14 +1222,29 @@ export const apiClient = {
       demo.orders.unshift(newOrder);
       saveStoredArray(PRODUCTS_STORAGE_KEY, demo.products);
       saveStoredArray(ORDERS_STORAGE_KEY, demo.orders);
+      void notifyBuyerOrderCreated(newOrder);
+      emitTransactionSyncEvent({
+        type: 'order_created',
+        roleTarget: 'admin',
+        orderId: newOrder.id,
+        orderNumber: newOrder.order_number,
+      });
       return newOrder;
     }
 
-    return request<Order>(
+    const createdOrder = await request<Order>(
       '/api/orders',
       { method: 'POST', body: JSON.stringify(payload) },
       token
     );
+    void notifyBuyerOrderCreated(createdOrder);
+    emitTransactionSyncEvent({
+      type: 'order_created',
+      roleTarget: 'admin',
+      orderId: createdOrder.id,
+      orderNumber: createdOrder.order_number,
+    });
+    return createdOrder;
   },
 
   async listMyOrders(token?: string | null): Promise<Order[]> {
@@ -1300,13 +1319,26 @@ export const apiClient = {
       demo.orders[idx] = updated;
       saveStoredArray(PRODUCTS_STORAGE_KEY, demo.products);
       saveStoredArray(ORDERS_STORAGE_KEY, demo.orders);
+      emitTransactionSyncEvent({
+        type: 'order_updated',
+        roleTarget: 'all',
+        orderId: updated.id,
+        orderNumber: updated.order_number,
+      });
       return updated;
     }
-    return request<Order>(
+    const cancelledOrder = await request<Order>(
       `/api/orders/${id}/cancel`,
       { method: 'POST', body: JSON.stringify({ reason }) },
       token
     );
+    emitTransactionSyncEvent({
+      type: 'order_updated',
+      roleTarget: 'all',
+      orderId: cancelledOrder.id,
+      orderNumber: cancelledOrder.order_number,
+    });
+    return cancelledOrder;
   },
 
   // --- ADMIN API ---
@@ -1599,9 +1631,15 @@ export const apiClient = {
       };
       demo.orders[idx] = updated;
       saveStoredArray(ORDERS_STORAGE_KEY, demo.orders);
+      emitTransactionSyncEvent({
+        type: 'order_updated',
+        roleTarget: 'buyer',
+        orderId: updated.id,
+        orderNumber: updated.order_number,
+      });
       return updated;
     }
-    return request<Order>(
+    const updatedShippingOrder = await request<Order>(
       `/api/admin/orders/${id}/shipping`,
       {
         method: 'PUT',
@@ -1609,6 +1647,13 @@ export const apiClient = {
       },
       token
     );
+    emitTransactionSyncEvent({
+      type: 'order_updated',
+      roleTarget: 'buyer',
+      orderId: updatedShippingOrder.id,
+      orderNumber: updatedShippingOrder.order_number,
+    });
+    return updatedShippingOrder;
   },
 
   async adminUpdateOrderStatus(
@@ -1672,13 +1717,26 @@ export const apiClient = {
       demo.orders[idx] = updated;
       saveStoredArray(PRODUCTS_STORAGE_KEY, demo.products);
       saveStoredArray(ORDERS_STORAGE_KEY, demo.orders);
+      emitTransactionSyncEvent({
+        type: 'order_updated',
+        roleTarget: 'buyer',
+        orderId: updated.id,
+        orderNumber: updated.order_number,
+      });
       return updated;
     }
-    return request<Order>(
+    const updatedStatusOrder = await request<Order>(
       `/api/admin/orders/${id}/status`,
       { method: 'PUT', body: JSON.stringify({ status, note }) },
       token
     );
+    emitTransactionSyncEvent({
+      type: 'order_updated',
+      roleTarget: 'buyer',
+      orderId: updatedStatusOrder.id,
+      orderNumber: updatedStatusOrder.order_number,
+    });
+    return updatedStatusOrder;
   },
 
   async adminGetStoreSettings(token?: string | null): Promise<StoreSettingsAdmin> {

@@ -33,6 +33,7 @@ import {
 import { MapPinPicker } from '../components/MapPinPicker';
 import { IndonesiaAddressFields } from '../components/IndonesiaAddressFields';
 import { GpsActivationModal } from '../components/GpsActivationModal';
+import { NotificationPermissionControl } from '../components/NotificationPermissionControl';
 
 interface AccountPageProps {
   profile: Profile | null;
@@ -738,6 +739,14 @@ export const AccountPage: React.FC<AccountPageProps> = ({
               </div>
             )}
           </div>
+
+          {/* Pengaturan Notifikasi di Luar Aplikasi */}
+          <NotificationPermissionControl
+            role="buyer"
+            variant="card"
+            storeName={storeConfig.store_name}
+            accentColor={storeConfig.primary_color}
+          />
 
           {/* Privasi & Kebijakan Penghapusan Data */}
           <div className="rounded-2xl bg-white border border-zinc-200 p-4 sm:p-6 space-y-3">

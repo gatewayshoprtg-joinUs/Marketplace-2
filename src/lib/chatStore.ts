@@ -5,6 +5,7 @@ import {
   Order,
   Profile,
 } from '../types/marketplace';
+import { emitTransactionSyncEvent } from './externalNotifications';
 
 export const CHAT_THREADS_STORAGE_KEY = 'pasar_lokal_chat_threads_v1';
 const CHAT_SEED_INITIALIZED_KEY = 'pasar_lokal_chat_seed_v1';
@@ -251,6 +252,13 @@ export function sendChatMessage(
   const next = [...threads];
   next[idx] = updated;
   saveThreadsRaw(next);
+  emitTransactionSyncEvent({
+    type: 'chat_message',
+    roleTarget: senderRole === 'buyer' ? 'admin' : 'buyer',
+    threadId: updated.id,
+    orderId: updated.order_id,
+    orderNumber: updated.order_number,
+  });
   return updated;
 }
 

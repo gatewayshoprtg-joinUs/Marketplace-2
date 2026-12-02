@@ -36,6 +36,7 @@ import {
   formatRupiah,
   formatTanggalID,
 } from '../lib/format';
+import { NotificationPermissionControl } from '../components/NotificationPermissionControl';
 
 interface OrdersPageProps {
   profile: Profile | null;
@@ -547,6 +548,13 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
 
   return (
     <div className="mx-auto max-w-6xl px-3.5 sm:px-4 md:px-6 pt-[max(1rem,env(safe-area-inset-top))] md:pt-6 pb-28 md:pb-12 space-y-5 sm:space-y-6">
+      <NotificationPermissionControl
+        role="buyer"
+        variant="banner"
+        storeName={storeConfig.store_name}
+        accentColor={primary}
+      />
+
       {/* Hero */}
       <div
         className="relative overflow-hidden rounded-3xl p-4 sm:p-7 text-white shadow-[0_20px_40px_-18px_rgba(0,0,0,0.45)]"

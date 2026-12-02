@@ -31,6 +31,10 @@ import { SearchAutocompleteInput } from '../components/SearchAutocompleteInput';
 import { BatchedProductFooter } from '../components/BatchedProductFooter';
 import { useIncrementalBatch } from '../hooks/useIncrementalBatch';
 import {
+  compareProductsByPerformance,
+  getCategoryTopProductMap,
+} from '../lib/featuredRanking';
+import {
   VenueIcon,
   getVenueTheme,
   resolveCategoryVenueSlug,
@@ -186,6 +190,11 @@ export const HomePage: React.FC<HomePageProps> = ({
 
   const deferredSearchQuery = useDeferredValue(searchQuery);
 
+  const categoryTopProductMap = useMemo(
+    () => getCategoryTopProductMap(products),
+    [products]
+  );
+
   const filteredProducts = useMemo(() => {
     const q = deferredSearchQuery.trim().toLowerCase();
     const list = products.filter((p) => {
@@ -215,7 +224,7 @@ export const HomePage: React.FC<HomePageProps> = ({
     return [...list].sort((a, b) => {
       if (sortBy === 'price_asc') return a.price_idr - b.price_idr;
       if (sortBy === 'price_desc') return b.price_idr - a.price_idr;
-      return Number(b.is_featured) - Number(a.is_featured);
+      return compareProductsByPerformance(a, b);
     });
   }, [
     products,
@@ -240,21 +249,6 @@ export const HomePage: React.FC<HomePageProps> = ({
     () => filteredProducts.slice(0, batch.visibleCount),
     [filteredProducts, batch.visibleCount]
   );
-
-  const allSortedProducts = useMemo(
-    () =>
-      [...products].sort((a, b) => {
-        if (sortBy === 'price_asc') return a.price_idr - b.price_idr;
-        if (sortBy === 'price_desc') return b.price_idr - a.price_idr;
-        return Number(b.is_featured) - Number(a.is_featured);
-      }),
-    [products, sortBy]
-  );
-
-  const displayFeatured = useMemo(() => {
-    const featured = allSortedProducts.filter((p) => p.is_featured);
-    return (featured.length > 0 ? featured : allSortedProducts).slice(0, 4);
-  }, [allSortedProducts]);
 
   const scrollToCatalog = useCallback(() => {
     window.requestAnimationFrame(() => {
@@ -508,7 +502,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                   <div className="flex flex-wrap items-center gap-2 rounded-xl bg-white/15 backdrop-blur-sm p-2.5 text-xs">
                     <span className="font-semibold text-white/95 mr-1">Urutkan:</span>
                     {[
-                      { id: 'featured' as const, label: 'Unggulan' },
+                      { id: 'featured' as const, label: 'Terlaris & Terbaik' },
                       { id: 'price_asc' as const, label: 'Harga Terendah' },
                       { id: 'price_desc' as const, label: 'Harga Tertinggi' },
                     ].map((opt) => (
@@ -527,28 +521,6 @@ export const HomePage: React.FC<HomePageProps> = ({
                     ))}
                   </div>
                 )}
-              </div>
-
-              {/* Quick Action Links */}
-              <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs font-medium text-teal-100">
-                <button
-                  type="button"
-                  onClick={onOpenCategories}
-                  className="hover:text-white underline underline-offset-4"
-                >
-                  Jelajahi Semua Produk ({products.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onVenueChange('');
-                    onCategoryChange('');
-                    setSortBy('featured');
-                  }}
-                  className="hover:text-white underline underline-offset-4"
-                >
-                  Produk Unggulan
-                </button>
               </div>
             </div>
 
@@ -832,40 +804,7 @@ export const HomePage: React.FC<HomePageProps> = ({
           </div>
         ) : (
           <>
-            {/* Section 1: Produk Unggulan (hanya saat melihat Semua Tujuan tanpa filter/pencarian) */}
-            {!selectedVenue && !selectedCategory && !searchQuery && (
-              <section>
-                <div className="flex items-center justify-between gap-2 mb-3.5 sm:mb-4">
-                  <h2 className="font-display text-base sm:text-xl font-bold text-zinc-900 tracking-tight">
-                    Belanja Harian &amp; Unggulan
-                  </h2>
-                  <button
-                    type="button"
-                    onClick={onOpenCategories}
-                    className="inline-flex items-center gap-0.5 text-xs sm:text-sm font-semibold text-teal-800 hover:underline whitespace-nowrap shrink-0 min-h-[36px]"
-                  >
-                    <span>Lihat Semua</span>
-                    <ChevronRight className="w-4 h-4" />
-                  </button>
-                </div>
-                <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5">
-                  {displayFeatured.map((p) => (
-                    <ProductCard
-                      key={p.id}
-                      product={p}
-                      iconName={categoryIconMap[p.category_id || '']}
-                      cartQuantity={cartQuantities[p.id] || 0}
-                      primaryColor={accent}
-                      onSelect={onSelectProduct}
-                      onAdd={onAddToCart}
-                      onChangeQty={onChangeCartQty}
-                    />
-                  ))}
-                </div>
-              </section>
-            )}
-
-            {/* Section 2: Produk Sesuai Tujuan / Kategori / Semua Produk (Dicicil Bertahap) */}
+            {/* Produk Sesuai Tujuan / Kategori / Semua Produk (Dicicil Bertahap) */}
             <section ref={catalogSectionRef} className="scroll-mt-20">
               <div className="flex flex-wrap items-center justify-between gap-2 mb-3.5 sm:mb-4">
                 <div className="min-w-0">
@@ -908,6 +847,11 @@ export const HomePage: React.FC<HomePageProps> = ({
                     key={p.id}
                     product={p}
                     iconName={categoryIconMap[p.category_id || '']}
+                    isCategoryFeatured={
+                      sortBy === 'featured' &&
+                      Boolean(selectedCategory && activeCategoryObj) &&
+                      categoryTopProductMap[p.category_id || ''] === p.id
+                    }
                     cartQuantity={cartQuantities[p.id] || 0}
                     primaryColor={accent}
                     onSelect={onSelectProduct}

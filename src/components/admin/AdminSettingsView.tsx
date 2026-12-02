@@ -13,6 +13,7 @@ import {
 import { StoreSettingsAdmin } from '../../types/marketplace';
 import { MapPinPicker } from '../MapPinPicker';
 import { StoreLogo } from '../StoreLogo';
+import { NotificationPermissionControl } from '../NotificationPermissionControl';
 import {
   ResolvedIndonesiaAddress,
   describeGeolocationError,
@@ -174,8 +175,15 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
   };
 
   return (
-    <form onSubmit={handleFormSubmit} noValidate className="space-y-6">
-      {/* Bagian 1: Identitas & Branding Toko */}
+    <div className="space-y-6">
+      <NotificationPermissionControl
+        role="admin"
+        variant="card"
+        storeName={settings.store_name || 'Pasar Lokal'}
+        accentColor={settings.primary_color || '#0F4C46'}
+      />
+      <form onSubmit={handleFormSubmit} noValidate className="space-y-6">
+        {/* Bagian 1: Identitas & Branding Toko */}
       <section className="rounded-xl bg-white border border-slate-200 p-4 sm:p-6 space-y-5">
         <div className="flex items-center gap-2.5 border-b border-slate-100 pb-3.5">
           <Palette className="w-4 h-4 text-slate-700" />
@@ -768,6 +776,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
           <span>{saving ? 'Menyimpan...' : 'Simpan Pengaturan Toko'}</span>
         </button>
       </div>
-    </form>
+      </form>
+    </div>
   );
 };

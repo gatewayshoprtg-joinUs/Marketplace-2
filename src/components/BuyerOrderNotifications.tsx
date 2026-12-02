@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Bell, CheckCheck, ChevronRight, PackageCheck } from 'lucide-react';
 import { Order } from '../types/marketplace';
 import { ORDER_STATUS_META, formatRupiah, formatTanggalID } from '../lib/format';
+import { NotificationPermissionControl } from './NotificationPermissionControl';
 
 export function getOrderNotificationSignature(order: Order): string {
   return `${order.status}|${order.shipping_status}|${order.updated_at}`;
@@ -129,6 +130,12 @@ export const BuyerOrderNotifications: React.FC<BuyerOrderNotificationsProps> = (
                 </button>
               )}
             </div>
+
+            <NotificationPermissionControl
+              role="buyer"
+              variant="popover-strip"
+              accentColor={accentColor}
+            />
 
             {sortedOrders.length === 0 ? (
               <div className="p-6 text-center space-y-2">

@@ -11,6 +11,10 @@ import { SearchAutocompleteInput } from '../components/SearchAutocompleteInput';
 import { BatchedProductFooter } from '../components/BatchedProductFooter';
 import { useIncrementalBatch } from '../hooks/useIncrementalBatch';
 import {
+  compareProductsByPerformance,
+  getCategoryTopProductMap,
+} from '../lib/featuredRanking';
+import {
   VenueIcon,
   resolveCategoryVenueSlug,
   resolveProductVenueSlug,
@@ -90,10 +94,15 @@ export const CategoriesPage: React.FC<CategoriesPageProps> = ({
 
   const deferredSearch = useDeferredValue(searchQuery);
 
+  const categoryTopProductMap = useMemo(
+    () => getCategoryTopProductMap(products),
+    [products]
+  );
+
   const filtered = useMemo(() => {
     const selectedCat = categories.find((c) => c.slug === selectedCategory);
     const q = deferredSearch.trim().toLowerCase();
-    return products.filter((p) => {
+    const list = products.filter((p) => {
       const prodVenue = resolveProductVenueSlug(p, categories);
       if (selectedVenue && prodVenue !== selectedVenue) {
         return false;
@@ -116,6 +125,7 @@ export const CategoriesPage: React.FC<CategoriesPageProps> = ({
       }
       return true;
     });
+    return [...list].sort(compareProductsByPerformance);
   }, [
     products,
     categories,
@@ -312,6 +322,10 @@ export const CategoriesPage: React.FC<CategoriesPageProps> = ({
                   key={p.id}
                   product={p}
                   iconName={categoryIconMap[p.category_id || '']}
+                  isCategoryFeatured={
+                    Boolean(selectedCategory) &&
+                    categoryTopProductMap[p.category_id || ''] === p.id
+                  }
                   cartQuantity={cartQuantities[p.id] || 0}
                   primaryColor={accent}
                   onSelect={onSelectProduct}

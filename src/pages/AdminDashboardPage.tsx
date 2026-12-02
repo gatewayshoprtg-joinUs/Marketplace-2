@@ -28,14 +28,22 @@ import { ApiError, apiClient, setDemoRole } from '../lib/apiClient';
 import {
   getOrCreateOrderThread,
   getUnreadChatCount,
+  listChatThreads,
   subscribeChatUpdates,
 } from '../lib/chatStore';
+import {
+  NOTIFICATION_CLICK_EVENT,
+  subscribeTransactionSync,
+  syncAndNotifyAdminOrders,
+  syncAndNotifyUnreadChats,
+} from '../lib/externalNotifications';
 import { DEFAULT_VENUES } from '../lib/venues';
 import { getProductTotalStock } from '../lib/variants';
 import { ORDER_STATUS_META } from '../lib/format';
 import { supabase } from '../lib/supabase';
 import { IS_DEMO_MODE } from '../config/storeConfig';
 import { StoreLogo } from '../components/StoreLogo';
+import { NotificationPermissionControl } from '../components/NotificationPermissionControl';
 import { ChatInboxPanel } from '../components/ChatInboxPanel';
 import { ChatPopupModal } from '../components/ChatPopupModal';
 import { AdminOverviewView } from '../components/admin/AdminOverviewView';
@@ -143,8 +151,18 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
   const [chatPopupMode, setChatPopupMode] = useState<'thread' | 'inbox'>('thread');
   const [activeChatThreadId, setActiveChatThreadId] = useState<string | null>(null);
 
+  const storeNameRef = useRef(settings.store_name);
+  storeNameRef.current = settings.store_name;
+
   useEffect(() => {
-    const sync = () => setUnreadAdminChats(getUnreadChatCount('admin'));
+    const sync = () => {
+      setUnreadAdminChats(getUnreadChatCount('admin'));
+      void syncAndNotifyUnreadChats(
+        'admin',
+        listChatThreads('admin'),
+        storeNameRef.current || 'Pasar Lokal'
+      );
+    };
     sync();
     return subscribeChatUpdates(sync);
   }, []);
@@ -156,11 +174,16 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
   const accentColor = settings?.primary_color || '#0F4C46';
 
   const loadAdminData = useCallback(
-    async (manual = false) => {
+    async (opts: boolean | { manual?: boolean; silent?: boolean } = false) => {
       if (!profile || profile.role !== 'admin') return;
+      const manual = typeof opts === 'boolean' ? opts : Boolean(opts.manual);
+      const silent = typeof opts === 'object' ? Boolean(opts.silent) : false;
+
       const seq = ++loadSeqRef.current;
-      setLoading(true);
-      setErrorMsg(null);
+      if (!silent) {
+        setLoading(true);
+        setErrorMsg(null);
+      }
       if (manual) {
         setFeedback(null);
       }
@@ -197,6 +220,8 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
         setSettings(setRes);
         setLastUpdated(new Date());
 
+        void syncAndNotifyAdminOrders(ordRes);
+
         if (manual) {
           await onDataUpdatedRef.current().catch(() => undefined);
           if (seq !== loadSeqRef.current) return;
@@ -204,13 +229,15 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
         }
       } catch (err) {
         if (seq !== loadSeqRef.current) return;
-        setErrorMsg(
-          err instanceof ApiError
-            ? err.message
-            : 'Gagal memuat data konsol penjual.'
-        );
+        if (!silent) {
+          setErrorMsg(
+            err instanceof ApiError
+              ? err.message
+              : 'Gagal memuat data konsol penjual.'
+          );
+        }
       } finally {
-        if (seq === loadSeqRef.current) {
+        if (!silent && seq === loadSeqRef.current) {
           setLoading(false);
         }
       }
@@ -224,6 +251,123 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
       loadSeqRef.current += 1;
     };
   }, [loadAdminData]);
+
+  // Sinkronisasi transaksi latar belakang & notifikasi di luar aplikasi untuk Penjual
+  useEffect(() => {
+    if (!profile || profile.role !== 'admin') return;
+
+    const triggerBackgroundSync = () => {
+      void loadAdminData({ silent: true });
+      void syncAndNotifyUnreadChats(
+        'admin',
+        listChatThreads('admin'),
+        storeNameRef.current || 'Pasar Lokal'
+      );
+    };
+
+    const unsubTx = subscribeTransactionSync((ev) => {
+      if (ev.roleTarget === 'buyer') return;
+      triggerBackgroundSync();
+    });
+
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === 'pasar_lokal_orders_v1') {
+        void loadAdminData({ silent: true });
+      }
+    };
+
+    const timer = window.setInterval(triggerBackgroundSync, 12000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        triggerBackgroundSync();
+      }
+    };
+
+    window.addEventListener('storage', handleStorage);
+    window.addEventListener('online', triggerBackgroundSync);
+    document.addEventListener('visibilitychange', onVisible);
+
+    return () => {
+      unsubTx();
+      window.clearInterval(timer);
+      window.removeEventListener('storage', handleStorage);
+      window.removeEventListener('online', triggerBackgroundSync);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [profile, loadAdminData]);
+
+  // Tangani klik notifikasi OS untuk Penjual
+  useEffect(() => {
+    if (!profile || profile.role !== 'admin') return;
+
+    const applyTarget = (detail?: {
+      role?: string;
+      route?: string;
+      orderId?: string;
+      threadId?: string;
+    }) => {
+      if (!detail || (detail.role && detail.role !== 'admin')) return;
+      if (detail.route === 'chat') {
+        setTab('chat');
+        if (detail.threadId) {
+          setActiveChatThreadId(detail.threadId);
+        }
+        return;
+      }
+      if (detail.route === 'admin' || detail.orderId) {
+        setTab('orders');
+      }
+    };
+
+    if (typeof window !== 'undefined' && window.location.search) {
+      const params = new URLSearchParams(window.location.search);
+      const notifRoute = params.get('notif_route') || undefined;
+      const notifOrderId = params.get('notif_order_id') || undefined;
+      const notifThreadId = params.get('notif_thread_id') || undefined;
+      const notifRole = params.get('notif_role') || undefined;
+      if (notifRole === 'admin' && (notifRoute || notifOrderId || notifThreadId)) {
+        applyTarget({
+          role: notifRole,
+          route: notifRoute,
+          orderId: notifOrderId,
+          threadId: notifThreadId,
+        });
+        params.delete('notif_route');
+        params.delete('notif_order_id');
+        params.delete('notif_thread_id');
+        params.delete('notif_role');
+        const nextQs = params.toString();
+        const nextUrl = `${window.location.pathname}${nextQs ? `?${nextQs}` : ''}${window.location.hash}`;
+        window.history.replaceState({}, '', nextUrl);
+      }
+    }
+
+    const onCustom = (e: Event) => {
+      const ce = e as CustomEvent<{
+        role?: string;
+        route?: string;
+        orderId?: string;
+        threadId?: string;
+      }>;
+      applyTarget(ce.detail);
+    };
+    const onSwMessage = (e: MessageEvent) => {
+      if (e.data?.type === 'PASAR_LOKAL_NOTIFICATION_CLICK') {
+        applyTarget(e.data.payload);
+      }
+    };
+
+    window.addEventListener(NOTIFICATION_CLICK_EVENT, onCustom);
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', onSwMessage);
+    }
+    return () => {
+      window.removeEventListener(NOTIFICATION_CLICK_EVENT, onCustom);
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.removeEventListener('message', onSwMessage);
+      }
+    };
+  }, [profile]);
 
   if (!profile || profile.role !== 'admin') {
     return (
@@ -707,6 +851,12 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
 
         {/* Main Viewport */}
         <main className="flex-1 mx-auto w-full max-w-6xl px-3.5 sm:px-6 py-4 sm:py-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] space-y-4 sm:space-y-5">
+          <NotificationPermissionControl
+            role="admin"
+            variant="banner"
+            storeName={settings.store_name || 'Pasar Lokal'}
+            accentColor={accentColor}
+          />
           {feedback && (
             <div className="rounded-lg bg-emerald-50 border border-emerald-200 px-4 py-3 flex items-center justify-between gap-3 text-xs font-medium text-emerald-900">
               <span>{feedback}</span>
