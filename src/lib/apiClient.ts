@@ -69,8 +69,23 @@ const REVIEWS_STORAGE_KEY = 'pasar_lokal_reviews_v1';
 const CATALOG_SEED_VERSION_KEY = 'pasar_lokal_catalog_seed_version';
 const CURRENT_CATALOG_SEED_VERSION = '2026-12-01-variants-v4';
 
+function normalizeStoredHex(raw?: string, fallback = '#0F4C46'): string {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return fallback;
+  const withHash = trimmed.startsWith('#') ? trimmed : `#${trimmed}`;
+  if (/^#[0-9A-Fa-f]{6}$/.test(withHash)) return withHash.toUpperCase();
+  if (/^#[0-9A-Fa-f]{3}$/.test(withHash)) {
+    const [, r, g, b] = withHash;
+    return `#${r}${r}${g}${g}${b}${b}`.toUpperCase();
+  }
+  return fallback;
+}
+
 function readStoredBrandOverride(): Partial<
-  Pick<StoreSettingsAdmin, 'store_name' | 'logo_text' | 'logo_url' | 'primary_color'>
+  Pick<
+    StoreSettingsAdmin,
+    'store_name' | 'logo_text' | 'logo_url' | 'primary_color' | 'whatsapp_number'
+  >
 > {
   try {
     const raw = window.localStorage.getItem(STORE_BRAND_STORAGE_KEY);
@@ -100,6 +115,7 @@ function saveStoredBrandOverride(settings: StoreSettingsAdmin): void {
         logo_text: settings.logo_text,
         logo_url: settings.logo_url || '',
         primary_color: settings.primary_color,
+        whatsapp_number: settings.whatsapp_number || '',
       })
     );
     window.localStorage.setItem(
@@ -571,8 +587,17 @@ export const apiClient = {
     const cfg = await request<PublicStoreConfig>('/api/store/config');
     return {
       ...cfg,
+      store_name: brandOverride.store_name || cfg.store_name,
       logo_url: cfg.logo_url || brandOverride.logo_url || defaultStoreConfig.logoUrl || '',
       logo_text: brandOverride.logo_text || cfg.logo_text,
+      primary_color: normalizeStoredHex(
+        brandOverride.primary_color || cfg.primary_color,
+        defaultStoreConfig.primaryColor
+      ),
+      whatsapp_number:
+        brandOverride.whatsapp_number !== undefined
+          ? brandOverride.whatsapp_number
+          : cfg.whatsapp_number,
       operating_days: cfg.operating_days ?? DEMO_STORE_SETTINGS.operating_days,
       operating_open_time: cfg.operating_open_time ?? DEMO_STORE_SETTINGS.operating_open_time,
       operating_close_time: cfg.operating_close_time ?? DEMO_STORE_SETTINGS.operating_close_time,
@@ -1760,15 +1785,35 @@ export const apiClient = {
     settings: StoreSettingsAdmin,
     token?: string | null
   ): Promise<StoreSettingsAdmin> {
+    const compressedLogo = await compressDataUrlIfOversized(
+      (settings.logo_url || '').trim(),
+      90_000
+    );
+    const normalizedSettings: StoreSettingsAdmin = {
+      ...settings,
+      store_name: settings.store_name.trim(),
+      logo_text: settings.logo_text.trim(),
+      logo_url: compressedLogo,
+      primary_color: normalizeStoredHex(
+        settings.primary_color,
+        defaultStoreConfig.primaryColor
+      ),
+      whatsapp_number: (settings.whatsapp_number || '').replace(/\s+/g, ' ').trim(),
+      store_address: (settings.store_address || '').trim(),
+      regency_name: (settings.regency_name || '').trim(),
+    };
     if (IS_DEMO_MODE) {
-      demo.store = { ...settings, updated_at: new Date().toISOString() };
+      demo.store = {
+        ...normalizedSettings,
+        updated_at: new Date().toISOString(),
+      };
       saveStoredBrandOverride(demo.store);
       return demo.store;
     }
-    saveStoredBrandOverride(settings);
+    saveStoredBrandOverride(normalizedSettings);
     return request<StoreSettingsAdmin>(
       '/api/admin/store-settings',
-      { method: 'PUT', body: JSON.stringify(settings) },
+      { method: 'PUT', body: JSON.stringify(normalizedSettings) },
       token
     );
   },

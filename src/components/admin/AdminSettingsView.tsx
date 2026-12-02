@@ -1,11 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
+  Check,
   CheckCircle2,
   Clock,
   Loader2,
   LocateFixed,
   MapPin,
+  MessageCircle,
   Palette,
   Truck,
   Upload,
@@ -20,12 +22,16 @@ import {
   getAccurateGpsCoordinates,
   reverseGeocodeIndonesia,
 } from '../../lib/indonesiaRegions';
-import { compressImageFile } from '../../lib/imageCompression';
+import {
+  MAX_RAW_IMAGE_BYTES,
+  compressProductImage,
+} from '../../lib/imageCompression';
 import {
   DEFAULT_CLOSE_TIME,
   DEFAULT_OPEN_TIME,
   DEFAULT_OPERATING_DAYS,
   STORE_DAYS_ORDER,
+  buildWhatsAppLink,
   formatRupiah,
   getStoreOperatingStatus,
 } from '../../lib/format';
@@ -33,12 +39,37 @@ import {
 interface AdminSettingsViewProps {
   settings: StoreSettingsAdmin;
   onChangeSettings: React.Dispatch<React.SetStateAction<StoreSettingsAdmin>>;
-  onSaveSettings: (e: React.FormEvent) => Promise<void>;
+  onSaveSettings: (e: React.FormEvent) => Promise<boolean | void>;
   onNotifyError: (msg: string) => void;
   onNotifySuccess: (msg: string) => void;
 }
 
-const COLOR_PRESETS = ['#EA580C', '#0F766E', '#1D4ED8', '#B91C1C', '#0F172A'];
+const DEFAULT_PRIMARY_HEX = '#0F4C46';
+const COLOR_PRESETS = [
+  '#0F4C46',
+  '#047857',
+  '#1D4ED8',
+  '#EA580C',
+  '#BE123C',
+  '#0F172A',
+];
+
+function isValidHexColor(raw?: string): boolean {
+  const v = (raw || '').trim();
+  return /^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})$/.test(v);
+}
+
+function normalizeHexColor(raw?: string, fallback = DEFAULT_PRIMARY_HEX): string {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return fallback;
+  const withHash = trimmed.startsWith('#') ? trimmed : `#${trimmed}`;
+  if (/^#[0-9A-Fa-f]{6}$/.test(withHash)) return withHash.toUpperCase();
+  if (/^#[0-9A-Fa-f]{3}$/.test(withHash)) {
+    const [, r, g, b] = withHash;
+    return `#${r}${r}${g}${g}${b}${b}`.toUpperCase();
+  }
+  return fallback;
+}
 
 export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
   settings,
@@ -56,8 +87,17 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
   const prevHasCoordsRef = useRef(hasValidCoords);
   const [simDistanceKm, setSimDistanceKm] = useState(4.2);
   const [saving, setSaving] = useState(false);
+  const [compressingLogo, setCompressingLogo] = useState(false);
   const [quickGpsBusy, setQuickGpsBusy] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
+  const [localSuccess, setLocalSuccess] = useState<string | null>(null);
+
+  const activeAccent = normalizeHexColor(settings.primary_color, DEFAULT_PRIMARY_HEX);
+  const waDigits = (settings.whatsapp_number || '').replace(/[^0-9]/g, '');
+  const waPreviewLink = buildWhatsAppLink(
+    settings.whatsapp_number || '',
+    `Halo ${settings.store_name || 'Toko'}`
+  );
 
   useEffect(() => {
     if (!prevHasCoordsRef.current && hasValidCoords) {
@@ -116,9 +156,19 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
     }
   };
 
+  const updateField = <K extends keyof StoreSettingsAdmin>(
+    key: K,
+    value: StoreSettingsAdmin[K]
+  ) => {
+    setLocalError(null);
+    setLocalSuccess(null);
+    onChangeSettings((prev) => ({ ...prev, [key]: value }));
+  };
+
   const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLocalError(null);
+    setLocalSuccess(null);
 
     const failValidation = (msg: string) => {
       setLocalError(msg);
@@ -133,8 +183,19 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
       failValidation('Teks logo / header wajib diisi.');
       return;
     }
-    if (!settings.primary_color.trim()) {
-      failValidation('Warna utama toko wajib diisi.');
+    const rawHex = (settings.primary_color || '').trim();
+    const candidateHex = rawHex.startsWith('#') ? rawHex : `#${rawHex}`;
+    if (!rawHex || !isValidHexColor(candidateHex)) {
+      failValidation(
+        'Warna utama toko harus berupa kode hex yang valid (contoh: #0F4C46).'
+      );
+      return;
+    }
+    const cleanedWaDigits = (settings.whatsapp_number || '').replace(/[^0-9]/g, '');
+    if ((settings.whatsapp_number || '').trim() && cleanedWaDigits.length < 9) {
+      failValidation(
+        'Nomor WhatsApp toko minimal 9 digit angka (contoh: 081234567890).'
+      );
       return;
     }
     if (!Number.isFinite(settings.service_radius_km) || settings.service_radius_km < 1) {
@@ -162,13 +223,21 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
       return;
     }
 
+    const normalizedHex = normalizeHexColor(candidateHex);
+    if (normalizedHex !== settings.primary_color) {
+      onChangeSettings((prev) => ({ ...prev, primary_color: normalizedHex }));
+    }
+
     if (!storePinConfirmed) {
       setStorePinConfirmed(true);
     }
 
     setSaving(true);
     try {
-      await onSaveSettings(e);
+      const ok = await onSaveSettings(e);
+      if (ok !== false) {
+        setLocalSuccess('Perubahan pengaturan toko berhasil disimpan dan diterapkan.');
+      }
     } finally {
       setSaving(false);
     }
@@ -180,7 +249,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
         role="admin"
         variant="card"
         storeName={settings.store_name || 'Pasar Lokal'}
-        accentColor={settings.primary_color || '#0F4C46'}
+        accentColor={activeAccent}
       />
       <form onSubmit={handleFormSubmit} noValidate className="space-y-6">
         {/* Bagian 1: Identitas & Branding Toko */}
@@ -192,8 +261,40 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
               Identitas &amp; Branding Toko
             </h2>
             <p className="text-xs text-slate-500">
-              Nama, logo, warna utama, dan nomor WhatsApp tampil di halaman pembeli.
+              Nama, teks logo, nomor WhatsApp, dan warna utama tampil langsung di halaman pembeli.
             </p>
+          </div>
+        </div>
+
+        {/* Pratinjau Header Etalase Pembeli */}
+        <div
+          style={{ backgroundColor: activeAccent }}
+          className="rounded-xl p-3.5 text-white flex flex-wrap items-center justify-between gap-3 transition-colors"
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white p-1 shadow-sm overflow-hidden">
+              <StoreLogo
+                size="md"
+                logoUrl={settings.logo_url}
+                logoText={settings.logo_text || 'PL'}
+                primaryColor={activeAccent}
+                className="!w-7 !h-7"
+              />
+            </div>
+            <div className="min-w-0">
+              <p className="font-display text-sm font-bold leading-tight truncate">
+                {settings.logo_text.trim() || settings.store_name.trim() || 'Pasar Lokal'}
+              </p>
+              <p className="text-[11px] text-white/80 truncate">
+                {settings.store_name.trim() || 'Nama Toko'}
+              </p>
+            </div>
+          </div>
+          <div className="inline-flex items-center gap-1.5 rounded-lg bg-white/15 px-2.5 py-1 text-[11px] font-medium text-white">
+            <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+            <span className="font-mono tabular-nums">
+              {waDigits ? settings.whatsapp_number.trim() : 'Nomor WA belum diisi'}
+            </span>
           </div>
         </div>
 
@@ -209,32 +310,44 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
                   size="md"
                   logoUrl={settings.logo_url}
                   logoText={settings.logo_text}
-                  primaryColor={settings.primary_color}
+                  primaryColor={activeAccent}
                   className="!w-14 !h-14"
                 />
               </div>
               <div className="space-y-2 flex-1 min-w-0">
-                <label className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer">
+                <label
+                  className={`inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 ${
+                    compressingLogo ? 'opacity-60 cursor-wait' : 'cursor-pointer'
+                  }`}
+                >
                   <Upload className="w-3.5 h-3.5" />
-                  <span>Unggah Logo</span>
+                  <span>{compressingLogo ? 'Mengompres...' : 'Unggah Logo'}</span>
                   <input
                     type="file"
                     accept="image/*"
+                    disabled={compressingLogo}
                     className="sr-only"
                     onChange={async (e) => {
                       const file = e.target.files?.[0];
                       if (!file) return;
-                      if (file.size > 5 * 1024 * 1024) {
-                        onNotifyError('Ukuran file logo maksimal 5MB.');
+                      if (file.size > MAX_RAW_IMAGE_BYTES) {
+                        onNotifyError('Ukuran file logo maksimal 15 MB.');
                         return;
                       }
+                      setCompressingLogo(true);
                       try {
-                        const compressed = await compressImageFile(file, 400, 0.85);
-                        onChangeSettings((prev) => ({ ...prev, logo_url: compressed }));
+                        const res = await compressProductImage(file, {
+                          maxDimension: 400,
+                          targetMaxKB: 45,
+                          hardMaxKB: 65,
+                          initialQuality: 0.85,
+                        });
+                        updateField('logo_url', res.dataUrl);
                         onNotifySuccess('Logo berhasil dimuat. Klik Simpan untuk menerapkan.');
                       } catch {
                         onNotifyError('Gagal memproses gambar logo.');
                       } finally {
+                        setCompressingLogo(false);
                         e.target.value = '';
                       }
                     }}
@@ -243,7 +356,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
                 {settings.logo_url && (
                   <button
                     type="button"
-                    onClick={() => onChangeSettings((prev) => ({ ...prev, logo_url: '' }))}
+                    onClick={() => updateField('logo_url', '')}
                     className="block text-xs font-medium text-rose-600 hover:underline"
                   >
                     Reset ke Logo Bawaan
@@ -254,9 +367,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
             <input
               type="text"
               value={settings.logo_url || ''}
-              onChange={(e) =>
-                onChangeSettings((prev) => ({ ...prev, logo_url: e.target.value }))
-              }
+              onChange={(e) => updateField('logo_url', e.target.value)}
               placeholder="Atau tempel URL logo (https://...)"
               className="w-full h-10 rounded-lg border border-slate-200 px-3 text-sm"
             />
@@ -270,12 +381,15 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
               </label>
               <input
                 required
+                maxLength={80}
                 value={settings.store_name}
-                onChange={(e) =>
-                  onChangeSettings((prev) => ({ ...prev, store_name: e.target.value }))
-                }
+                onChange={(e) => updateField('store_name', e.target.value)}
+                placeholder="Contoh: Pasar Lokal Nusantara"
                 className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
               />
+              <p className="mt-1 text-[11px] text-slate-500">
+                Tampil pada judul aplikasi, halaman login, dan pesan notifikasi.
+              </p>
             </div>
 
             <div>
@@ -284,12 +398,15 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
               </label>
               <input
                 required
+                maxLength={40}
                 value={settings.logo_text}
-                onChange={(e) =>
-                  onChangeSettings((prev) => ({ ...prev, logo_text: e.target.value }))
-                }
+                onChange={(e) => updateField('logo_text', e.target.value)}
+                placeholder="Contoh: Pasar Lokal"
                 className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm"
               />
+              <p className="mt-1 text-[11px] text-slate-500">
+                Teks singkat di samping logo pada bilah atas beranda.
+              </p>
             </div>
 
             <div>
@@ -297,50 +414,78 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
                 Nomor WhatsApp Toko
               </label>
               <input
+                type="tel"
+                inputMode="tel"
                 value={settings.whatsapp_number}
-                onChange={(e) =>
-                  onChangeSettings((prev) => ({ ...prev, whatsapp_number: e.target.value }))
-                }
-                placeholder="0812..."
-                className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm font-mono"
+                onChange={(e) => updateField('whatsapp_number', e.target.value)}
+                placeholder="081234567890"
+                className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm font-mono tabular-nums"
               />
+              <p className="mt-1 text-[11px] text-slate-500">
+                {waPreviewLink ? (
+                  <>
+                    Tautan aktif:{' '}
+                    <span className="font-mono text-teal-800">
+                      {waPreviewLink.replace('https://', '').split('?')[0]}
+                    </span>
+                  </>
+                ) : (
+                  'Gunakan format 08... atau 628... untuk kontak pesanan.'
+                )}
+              </p>
             </div>
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Warna Utama Toko
+                Warna Utama Toko *
               </label>
               <div className="flex flex-wrap items-center gap-2">
                 <input
                   type="color"
-                  value={settings.primary_color || '#EA580C'}
+                  aria-label="Pemilih warna utama toko"
+                  value={activeAccent}
                   onChange={(e) =>
-                    onChangeSettings((prev) => ({ ...prev, primary_color: e.target.value }))
+                    updateField('primary_color', e.target.value.toUpperCase())
                   }
                   className="h-10 w-12 rounded-lg border border-slate-300 bg-white p-1 cursor-pointer shrink-0"
                 />
                 <input
                   required
                   value={settings.primary_color}
-                  onChange={(e) =>
-                    onChangeSettings((prev) => ({ ...prev, primary_color: e.target.value }))
-                  }
+                  onChange={(e) => updateField('primary_color', e.target.value)}
+                  onBlur={() => {
+                    const raw = (settings.primary_color || '').trim();
+                    const candidate = raw.startsWith('#') ? raw : `#${raw}`;
+                    if (isValidHexColor(candidate)) {
+                      updateField('primary_color', normalizeHexColor(candidate));
+                    }
+                  }}
+                  placeholder="#0F4C46"
+                  maxLength={7}
                   className="flex-1 min-w-[110px] h-10 rounded-lg border border-slate-300 px-3 text-sm font-mono uppercase"
                 />
-                <div className="flex items-center gap-1.5 shrink-0">
-                  {COLOR_PRESETS.map((hex) => (
+              </div>
+              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                {COLOR_PRESETS.map((hex) => {
+                  const selected = activeAccent === hex;
+                  return (
                     <button
                       key={hex}
                       type="button"
-                      onClick={() =>
-                        onChangeSettings((prev) => ({ ...prev, primary_color: hex }))
-                      }
+                      onClick={() => updateField('primary_color', hex)}
                       aria-label={`Pilih warna ${hex}`}
-                      className="w-7 h-7 sm:w-6 sm:h-6 rounded-md border border-slate-200"
+                      aria-pressed={selected}
+                      className={`flex h-7 w-7 items-center justify-center rounded-md border transition-transform ${
+                        selected
+                          ? 'scale-105 border-slate-900 ring-2 ring-slate-900/20'
+                          : 'border-slate-200 hover:scale-105'
+                      }`}
                       style={{ backgroundColor: hex }}
-                    />
-                  ))}
-                </div>
+                    >
+                      {selected && <Check className="w-3.5 h-3.5 text-white" strokeWidth={2.75} />}
+                    </button>
+                  );
+                })}
               </div>
             </div>
           </div>
@@ -459,8 +604,8 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
                     style={
                       selected
                         ? {
-                            backgroundColor: settings.primary_color || '#EA580C',
-                            borderColor: settings.primary_color || '#EA580C',
+                            backgroundColor: activeAccent,
+                            borderColor: activeAccent,
                           }
                         : undefined
                     }
@@ -660,7 +805,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
                   <span>Estimasi ongkir pembeli</span>
                   <span
                     className="font-mono font-bold tabular-nums text-sm"
-                    style={{ color: settings.primary_color || '#EA580C' }}
+                    style={{ color: activeAccent }}
                   >
                     {formatRupiah(simulatedFee)}
                   </span>
@@ -759,9 +904,22 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
       </section>
 
       {localError && (
-        <div className="rounded-lg bg-rose-50 border border-rose-200 px-4 py-3 flex items-center gap-2.5 text-xs font-medium text-rose-900">
+        <div
+          role="alert"
+          className="rounded-lg bg-rose-50 border border-rose-200 px-4 py-3 flex items-center gap-2.5 text-xs font-medium text-rose-900"
+        >
           <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
           <span>{localError}</span>
+        </div>
+      )}
+
+      {localSuccess && (
+        <div
+          role="status"
+          className="rounded-lg bg-emerald-50 border border-emerald-200 px-4 py-3 flex items-center gap-2.5 text-xs font-medium text-emerald-900"
+        >
+          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+          <span>{localSuccess}</span>
         </div>
       )}
 
@@ -769,7 +927,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
         <button
           type="submit"
           disabled={saving}
-          style={{ backgroundColor: settings.primary_color || '#EA580C' }}
+          style={{ backgroundColor: activeAccent }}
           className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl sm:rounded-lg px-6 py-3 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-50 min-h-[46px]"
         >
           <CheckCircle2 className="w-4 h-4" />

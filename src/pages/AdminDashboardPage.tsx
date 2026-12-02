@@ -168,10 +168,21 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
   }, []);
 
   const loadSeqRef = useRef(0);
+  const settingsDirtyRef = useRef(false);
   const onDataUpdatedRef = useRef(onDataUpdated);
   onDataUpdatedRef.current = onDataUpdated;
 
-  const accentColor = settings?.primary_color || '#0F4C46';
+  const handleSettingsChange = useCallback<
+    React.Dispatch<React.SetStateAction<StoreSettingsAdmin>>
+  >((updater) => {
+    settingsDirtyRef.current = true;
+    setSettings(updater);
+  }, []);
+
+  const rawColor = (settings?.primary_color || '').trim();
+  const accentColor = /^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})$/.test(rawColor)
+    ? rawColor
+    : '#0F4C46';
 
   const loadAdminData = useCallback(
     async (opts: boolean | { manual?: boolean; silent?: boolean } = false) => {
@@ -217,7 +228,10 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
         setProducts(prodRes);
         setAdminVenues(venueRes);
         setAdminCategories(catRes);
-        setSettings(setRes);
+        if (!silent || !settingsDirtyRef.current) {
+          setSettings(setRes);
+          settingsDirtyRef.current = false;
+        }
         setLastUpdated(new Date());
 
         void syncAndNotifyAdminOrders(ordRes);
@@ -584,7 +598,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
     }
   };
 
-  const handleSaveSettings = async (e: React.FormEvent) => {
+  const handleSaveSettings = async (e: React.FormEvent): Promise<boolean> => {
     e.preventDefault();
     setFeedback(null);
     setErrorMsg(null);
@@ -593,19 +607,21 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
         settings,
         accessToken
       );
+      settingsDirtyRef.current = false;
       setSettings(updated);
       await onDataUpdated();
-      setFeedback('Pengaturan identitas, GPS & tarif ongkir toko berhasil disimpan.');
-      setTab('overview');
+      setFeedback('Pengaturan toko (nama, logo, WhatsApp, warna & ongkir) berhasil disimpan.');
       if (typeof window !== 'undefined') {
         window.scrollTo({ top: 0, behavior: 'smooth' });
       }
+      return true;
     } catch (err) {
       setErrorMsg(
         err instanceof ApiError
           ? err.message
           : 'Gagal menyimpan pengaturan toko.'
       );
+      return false;
     }
   };
 
@@ -978,7 +994,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
               {tab === 'settings' && (
                 <AdminSettingsView
                   settings={settings}
-                  onChangeSettings={setSettings}
+                  onChangeSettings={handleSettingsChange}
                   onSaveSettings={handleSaveSettings}
                   onNotifyError={setErrorMsg}
                   onNotifySuccess={setFeedback}

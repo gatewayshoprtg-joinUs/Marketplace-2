@@ -146,6 +146,24 @@ export default function App() {
     }
   }, []);
 
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const rawColor = (storeConfig.primary_color || '').trim();
+    const validHex = /^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})$/.test(rawColor)
+      ? rawColor
+      : defaultStoreConfig.primaryColor;
+    document.documentElement.style.setProperty('--brand', validHex);
+
+    const storeTitle = (storeConfig.store_name || defaultStoreConfig.storeName).trim();
+    if (storeTitle) {
+      document.title = `${storeTitle} — Belanja Harian COD`;
+    }
+    const themeMeta = document.querySelector('meta[name="theme-color"]');
+    if (themeMeta) {
+      themeMeta.setAttribute('content', validHex);
+    }
+  }, [storeConfig.primary_color, storeConfig.store_name]);
+
   const loadAuthAndProfile = useCallback(async (): Promise<Profile | null> => {
     let token: string | null = null;
     if (!IS_DEMO_MODE && supabase) {
