@@ -1,0 +1,1250 @@
+import React from 'react';
+
+export interface ModernVenueIconProps
+  extends Omit<React.SVGProps<SVGSVGElement>, 'ref'> {
+  className?: string;
+  strokeWidth?: number;
+}
+
+const SOFT = 0.16;
+
+const IconBase: React.FC<ModernVenueIconProps> = ({
+  className = 'w-5 h-5',
+  strokeWidth = 1.75,
+  children,
+  ...rest
+}) => (
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={strokeWidth}
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+    focusable="false"
+    {...rest}
+    className={className}
+  >
+    {children}
+  </svg>
+);
+
+/** Pasar / Toko: tenda bergelombang + kios */
+export const MarketPavilionIcon: React.FC<ModernVenueIconProps> = (props) => (
+  <IconBase {...props}>
+    <path
+      d="M2.5 9.5l1.7-5h15.6l1.7 5"
+      fill="currentColor"
+      fillOpacity={SOFT}
+    />
+    <path d="M2.5 9.5a2.375 2.375 0 0 0 4.75 0 2.375 2.375 0 0 0 4.75 0 2.375 2.375 0 0 0 4.75 0 2.375 2.375 0 0 0 4.75 0" />
+    <path d="M5 12.6V20M19 12.6V20" />
+    <path
+      d="M9.5 20v-4.5a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1V20"
+      fill="currentColor"
+      fillOpacity={SOFT}
+    />
+    <path d="M3 20h18" />
+  </IconBase>
+);
+
+/** Mall / Gedung */
+export const ModernMallIcon: React.FC<ModernVenueIconProps> = (props) => (
+  <IconBase {...props}>
+    <path
+      d="M5 20V5.5A1.5 1.5 0 0 1 6.5 4h7A1.5 1.5 0 0 1 15 5.5V20"
+      fill="currentColor"
+      fillOpacity={SOFT}
+    />
+    <path d="M15 9.5h2.5A1.5 1.5 0 0 1 19 11v9" />
+    <path d="M8.25 8h3M8.25 11.25h3M8.25 14.5h3M17 13v2" />
+    <path d="M3 20h18M8.75 20v-2.5h2.5V20" />
+  </IconBase>
+);
+
+/** Thrift / Rombengan: label harga */
+export const ModernThriftTagIcon: React.FC<ModernVenueIconProps> = (props) => (
+  <IconBase {...props}>
+    <path
+      d="M4.5 11.2V5.75A1.25 1.25 0 0 1 5.75 4.5h5.45a1.5 1.5 0 0 1 1.06.44l7.15 7.15a1.5 1.5 0 0 1 0 2.12l-5.2 5.2a1.5 1.5 0 0 1-2.12 0l-7.15-7.15a1.5 1.5 0 0 1-.44-1.06Z"
+      fill="currentColor"
+      fillOpacity={SOFT}
+    />
+    <circle cx="8.5" cy="8.5" r="1.25" fill="currentColor" stroke="none" />
+    <path d="M11 13.25l2.75-2.75" />
+  </IconBase>
+);
+
+/** Mini Market: keranjang belanja */
+export const ModernMiniMarketIcon: React.FC<ModernVenueIconProps> = (props) => (
+  <IconBase {...props}>
+    <path
+      d="M5 10h14l-1.2 8.1a2 2 0 0 1-2 1.7H8.2a2 2 0 0 1-2-1.7L5 10Z"
+      fill="currentColor"
+      fillOpacity={SOFT}
+    />
+    <path d="M3.5 10h17M8.5 10l3-5.5M15.5 10l-3-5.5M10 13.5V17M14 13.5V17" />
+  </IconBase>
+);
+
+/** Kios / Warung */
+export const ModernKioskIcon: React.FC<ModernVenueIconProps> = (props) => (
+  <IconBase {...props}>
+    <path
+      d="M5 8V5.5A1.5 1.5 0 0 1 6.5 4h11A1.5 1.5 0 0 1 19 5.5V8"
+      fill="currentColor"
+      fillOpacity={SOFT}
+    />
+    <path
+      d="M3.75 8h16.5l-1 3H4.75l-1-3Z"
+      fill="currentColor"
+      fillOpacity={0.22}
+    />
+    <path d="M5.5 11v8.5h13V11M4 15.25h16M3.5 19.5h17" />
+  </IconBase>
+);
+
+/** Kuliner & Jajanan: tudung saji */
+export const ModernCulinaryIcon: React.FC<ModernVenueIconProps> = (props) => (
+  <IconBase {...props}>
+    <path
+      d="M4.5 15.75a7.5 7.5 0 0 1 15 0H4.5Z"
+      fill="currentColor"
+      fillOpacity={SOFT}
+    />
+    <path d="M12 8.25V6.5M10.5 6.5h3M3.5 18.75h17M8 13.5a4.5 4.5 0 0 1 2.5-2.75" />
+  </IconBase>
+);
+
+/** Lokasi lainnya */
+export const ModernPinIcon: React.FC<ModernVenueIconProps> = (props) => (
+  <IconBase {...props}>
+    <path
+      d="M12 20.25s6-5.25 6-10a6 6 0 1 0-12 0c0 4.75 6 10 6 10Z"
+      fill="currentColor"
+      fillOpacity={SOFT}
+    />
+    <circle cx="12" cy="10.25" r="2" />
+  </IconBase>
+);
+import React from 'react';
+import { Category, Product, ShoppingVenue } from '../types/marketplace';
+import {
+  MarketPavilionIcon,
+  ModernCulinaryIcon,
+  ModernKioskIcon,
+  ModernMallIcon,
+  ModernMiniMarketIcon,
+  ModernPinIcon,
+  ModernThriftTagIcon,
+  ModernVenueIconProps,
+} from '../components/VenueIcon';
+
+export const DEFAULT_VENUE_SLUG = 'pasar-inpres';
+
+export const DEFAULT_VENUES: ShoppingVenue[] = [
+  {
+    id: 'venue-pasar-inpres',
+    slug: 'pasar-inpres',
+    name: 'Pasar Inpres',
+    subtitle: 'Bahan pokok, sayur segar, daging & bumbu',
+    icon_name: 'store',
+    sort_order: 1,
+    is_active: true,
+  },
+  {
+    id: 'venue-mall',
+    slug: 'mall',
+    name: 'Mall',
+    subtitle: 'Fashion, elektronik, skincare & gaya hidup',
+    icon_name: 'building',
+    sort_order: 2,
+    is_active: true,
+  },
+  {
+    id: 'venue-rombengan',
+    slug: 'rombengan',
+    name: 'Rombengan',
+    subtitle: 'Barang preloved, thrift & koleksi hemat',
+    icon_name: 'tag',
+    sort_order: 3,
+    is_active: true,
+  },
+  {
+    id: 'venue-mini-market',
+    slug: 'mini-market',
+    name: 'Mini Market',
+    subtitle: 'Minuman dingin, snack & kebutuhan harian',
+    icon_name: 'shopping-basket',
+    sort_order: 4,
+    is_active: true,
+  },
+  {
+    id: 'venue-kios',
+    slug: 'kios',
+    name: 'Kios',
+    subtitle: 'Sembako eceran, kopi & keperluan cepat',
+    icon_name: 'coffee',
+    sort_order: 5,
+    is_active: true,
+  },
+  {
+    id: 'venue-kuliner',
+    slug: 'kuliner',
+    name: 'Kuliner & Jajanan',
+    subtitle: 'Lauk matang, kue basah & minuman segar',
+    icon_name: 'utensils',
+    sort_order: 6,
+    is_active: true,
+  },
+];
+
+export interface VenueTheme {
+  from: string;
+  to: string;
+  ink: string;
+  bgSoft: string;
+  borderActive: string;
+}
+
+const MODERN_NEUTRAL_THEME: VenueTheme = {
+  from: '#F4F4F5',
+  to: '#E4E4E7',
+  ink: '#0F4C46',
+  bgSoft: '#F0FDFA',
+  borderActive: '#0F4C46',
+};
+
+const VENUE_THEMES: Record<string, VenueTheme> = {
+  store: MODERN_NEUTRAL_THEME,
+  building: MODERN_NEUTRAL_THEME,
+  tag: MODERN_NEUTRAL_THEME,
+  'shopping-basket': MODERN_NEUTRAL_THEME,
+  coffee: MODERN_NEUTRAL_THEME,
+  utensils: MODERN_NEUTRAL_THEME,
+  'map-pin': MODERN_NEUTRAL_THEME,
+};
+
+export function getVenueTheme(iconName?: string): VenueTheme {
+  return VENUE_THEMES[iconName || ''] || MODERN_NEUTRAL_THEME;
+}
+
+export const VENUE_ICON_OPTIONS: {
+  id: string;
+  label: string;
+  Icon: React.ComponentType<ModernVenueIconProps>;
+}[] = [
+  { id: 'store', label: 'Pasar / Toko', Icon: MarketPavilionIcon },
+  { id: 'building', label: 'Mall / Gedung', Icon: ModernMallIcon },
+  { id: 'tag', label: 'Thrift / Rombengan', Icon: ModernThriftTagIcon },
+  { id: 'shopping-basket', label: 'Mini Market', Icon: ModernMiniMarketIcon },
+  { id: 'coffee', label: 'Kios / Warung', Icon: ModernKioskIcon },
+  { id: 'utensils', label: 'Kuliner & Jajanan', Icon: ModernCulinaryIcon },
+  { id: 'map-pin', label: 'Lokasi Lainnya', Icon: ModernPinIcon },
+];
+
+/** Nama ikon lain dari database yang dipetakan ke ikon venue. */
+const ICON_ALIASES: Record<string, string> = {
+  'shopping-bag': 'shopping-basket',
+  'shopping-cart': 'shopping-basket',
+  basket: 'shopping-basket',
+  mall: 'building',
+  building2: 'building',
+  market: 'store',
+  kiosk: 'coffee',
+  food: 'utensils',
+  pin: 'map-pin',
+  location: 'map-pin',
+};
+
+export const VenueIcon: React.FC<{
+  iconName?: string;
+  className?: string;
+  strokeWidth?: number;
+}> = ({ iconName, className = 'w-5 h-5', strokeWidth = 1.75 }) => {
+  const key = (iconName || '').trim();
+  const resolvedId = ICON_ALIASES[key] || key;
+  const matched = VENUE_ICON_OPTIONS.find((opt) => opt.id === resolvedId);
+  const Icon = matched ? matched.Icon : MarketPavilionIcon;
+  return React.createElement(Icon, { className, strokeWidth });
+};
+
+export function resolveCategoryVenueSlug(category: Category): string {
+  return category.venue_slug?.trim() || DEFAULT_VENUE_SLUG;
+}
+
+export function resolveProductVenueSlug(
+  product: Product,
+  categories: Category[]
+): string {
+  if (product.venue_slug?.trim()) {
+    return product.venue_slug.trim();
+  }
+  if (product.category_id) {
+    const matched = categories.find((c) => c.id === product.category_id);
+    if (matched) {
+      return resolveCategoryVenueSlug(matched);
+    }
+  }
+  return DEFAULT_VENUE_SLUG;
+}
+import React, {
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import {
+  ArrowLeft,
+  ChevronRight,
+  Compass,
+  MessageCircle,
+  ShoppingBag,
+  ShoppingCart,
+  SlidersHorizontal,
+} from 'lucide-react';
+import {
+  Category,
+  Order,
+  Product,
+  PublicStoreConfig,
+  ShoppingVenue,
+} from '../types/marketplace';
+import { ProductCard } from '../components/ProductCard';
+import { CategoryIcon } from '../components/CategoryIcon';
+import { PWAInstallButton } from '../components/PWAInstallButton';
+import { StoreLogo } from '../components/StoreLogo';
+import { BuyerOrderNotifications } from '../components/BuyerOrderNotifications';
+import { PromoBannerCarousel } from '../components/PromoBannerCarousel';
+import { SearchAutocompleteInput } from '../components/SearchAutocompleteInput';
+import { BatchedProductFooter } from '../components/BatchedProductFooter';
+import { useIncrementalBatch } from '../hooks/useIncrementalBatch';
+import {
+  compareProductsByPerformance,
+  getCategoryTopProductMap,
+} from '../lib/featuredRanking';
+import {
+  VenueIcon,
+  resolveCategoryVenueSlug,
+  resolveProductVenueSlug,
+} from '../lib/venues';
+
+interface HomePageProps {
+  storeConfig: PublicStoreConfig;
+  venues: ShoppingVenue[];
+  categories: Category[];
+  products: Product[];
+  loading: boolean;
+  error: string | null;
+  selectedVenue: string;
+  selectedCategory: string;
+  searchQuery: string;
+  cartQuantities: Record<string, number>;
+  cartCount: number;
+  unreadChatCount?: number;
+  orders?: Order[];
+  seenOrderSignatures?: Record<string, string>;
+  onMarkOrderNotifRead?: (order: Order) => void;
+  onMarkAllOrderNotifsRead?: () => void;
+  onSelectOrderNotif?: (order: Order) => void;
+  onOpenInbox?: () => void;
+  onOpenOrders?: () => void;
+  onSearchChange: (q: string) => void;
+  onVenueChange: (slug: string) => void;
+  onCategoryChange: (slug: string) => void;
+  onSelectProduct: (p: Product) => void;
+  onAddToCart: (p: Product) => void;
+  onChangeCartQty: (productId: string, qty: number) => void;
+  onOpenCart: () => void;
+  onOpenCategories: () => void;
+}
+
+type SortKey = 'featured' | 'price_asc' | 'price_desc';
+
+const SORT_OPTIONS: { id: SortKey; label: string }[] = [
+  { id: 'featured', label: 'Terlaris & Terbaik' },
+  { id: 'price_asc', label: 'Harga Terendah' },
+  { id: 'price_desc', label: 'Harga Tertinggi' },
+];
+
+/** Badge angka kecil (keranjang / pesan). */
+const CountBadge: React.FC<{ count: number; className?: string }> = ({
+  count,
+  className = '',
+}) =>
+  count > 0 ? (
+    <span
+      className={`absolute -top-1 -right-1 flex items-center justify-center rounded-full font-mono font-semibold text-white tabular-nums ${className}`}
+    >
+      {count > 99 ? '99+' : count}
+    </span>
+  ) : null;
+
+/** Thumbnail kategori dengan cadangan ikon bila gambar gagal dimuat. */
+const CategoryThumb: React.FC<{
+  src?: string;
+  alt: string;
+  iconName?: string;
+}> = ({ src, alt, iconName }) => {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
+
+  if (!src || failed) {
+    return <CategoryIcon iconName={iconName} className="w-5 h-5 text-teal-800" />;
+  }
+  return (
+    <img
+      src={src}
+      alt={alt}
+      loading="lazy"
+      decoding="async"
+      referrerPolicy="no-referrer"
+      onError={() => setFailed(true)}
+      className="w-full h-full object-cover"
+    />
+  );
+};
+
+export const HomePage: React.FC<HomePageProps> = ({
+  storeConfig,
+  venues,
+  categories,
+  products,
+  loading,
+  error,
+  selectedVenue,
+  selectedCategory,
+  searchQuery,
+  cartQuantities,
+  cartCount,
+  unreadChatCount = 0,
+  orders = [],
+  seenOrderSignatures = {},
+  onMarkOrderNotifRead = () => {},
+  onMarkAllOrderNotifsRead = () => {},
+  onSelectOrderNotif = () => {},
+  onOpenInbox,
+  onOpenOrders = () => {},
+  onSearchChange,
+  onVenueChange,
+  onCategoryChange,
+  onSelectProduct,
+  onAddToCart,
+  onChangeCartQty,
+  onOpenCart,
+  onOpenCategories,
+}) => {
+  const [showFilters, setShowFilters] = useState(false);
+  const [sortBy, setSortBy] = useState<SortKey>('featured');
+
+  const accent = storeConfig.primary_color || '#0F4C46';
+
+  const heroSearchRef = useRef<HTMLDivElement>(null);
+  const catalogSectionRef = useRef<HTMLDivElement>(null);
+  const [showStickyBar, setShowStickyBar] = useState(false);
+
+  useEffect(() => {
+    const el = heroSearchRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        setShowStickyBar(
+          !entry.isIntersecting && entry.boundingClientRect.top < 0
+        );
+      },
+      { threshold: 0 }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  const activeVenue = useMemo(
+    () => venues.find((v) => v.slug === selectedVenue) || null,
+    [venues, selectedVenue]
+  );
+
+  const venueNameMap = useMemo(() => {
+    const map: Record<string, string> = {};
+    venues.forEach((v) => {
+      map[v.slug] = v.name;
+    });
+    return map;
+  }, [venues]);
+
+  const categoryIconMap = useMemo(() => {
+    const map: Record<string, string> = {};
+    categories.forEach((c) => {
+      map[c.id] = c.icon_name;
+    });
+    return map;
+  }, [categories]);
+
+  const visibleCategories = useMemo(() => {
+    const sorted = [...categories].sort((a, b) => a.sort_order - b.sort_order);
+    if (!selectedVenue) return sorted;
+    return sorted.filter((c) => resolveCategoryVenueSlug(c) === selectedVenue);
+  }, [categories, selectedVenue]);
+
+  const activeCategoryObj = useMemo(
+    () => categories.find((c) => c.slug === selectedCategory) || null,
+    [categories, selectedCategory]
+  );
+
+  const venueStats = useMemo(() => {
+    const catCounts: Record<string, number> = {};
+    const prodCounts: Record<string, number> = {};
+    categories.forEach((c) => {
+      const slug = resolveCategoryVenueSlug(c);
+      catCounts[slug] = (catCounts[slug] || 0) + 1;
+    });
+    products.forEach((p) => {
+      const slug = resolveProductVenueSlug(p, categories);
+      prodCounts[slug] = (prodCounts[slug] || 0) + 1;
+    });
+    return { catCounts, prodCounts };
+  }, [categories, products]);
+
+  const categoryProductStats = useMemo(() => {
+    const map: Record<string, { count: number; sampleImg?: string }> = {};
+    products.forEach((p) => {
+      if (!p.category_id) return;
+      const prev = map[p.category_id];
+      if (!prev) {
+        map[p.category_id] = {
+          count: 1,
+          sampleImg: p.image_url || undefined,
+        };
+      } else {
+        prev.count += 1;
+        if (!prev.sampleImg && p.image_url) {
+          prev.sampleImg = p.image_url;
+        }
+      }
+    });
+    return map;
+  }, [products]);
+
+  const deferredSearchQuery = useDeferredValue(searchQuery);
+
+  const categoryTopProductMap = useMemo(
+    () => getCategoryTopProductMap(products),
+    [products]
+  );
+
+  const filteredProducts = useMemo(() => {
+    const q = deferredSearchQuery.trim().toLowerCase();
+    const list = products.filter((p) => {
+      const prodVenue = resolveProductVenueSlug(p, categories);
+      if (selectedVenue && prodVenue !== selectedVenue) return false;
+      if (selectedCategory) {
+        if (!activeCategoryObj || p.category_id !== activeCategoryObj.id) {
+          return false;
+        }
+      }
+      if (q) {
+        const venueLabel = (venueNameMap[prodVenue] || '').toLowerCase();
+        const variantMatch = Array.isArray(p.variants)
+          ? p.variants.some((v) => (v.name || '').toLowerCase().includes(q))
+          : false;
+        return (
+          (p.name || '').toLowerCase().includes(q) ||
+          (p.description || '').toLowerCase().includes(q) ||
+          (p.category_name || '').toLowerCase().includes(q) ||
+          venueLabel.includes(q) ||
+          variantMatch
+        );
+      }
+      return true;
+    });
+
+    return [...list].sort((a, b) => {
+      if (sortBy === 'price_asc') return a.price_idr - b.price_idr;
+      if (sortBy === 'price_desc') return b.price_idr - a.price_idr;
+      return compareProductsByPerformance(a, b);
+    });
+  }, [
+    products,
+    categories,
+    selectedVenue,
+    selectedCategory,
+    activeCategoryObj,
+    deferredSearchQuery,
+    venueNameMap,
+    sortBy,
+  ]);
+
+  const batch = useIncrementalBatch({
+    totalItems: filteredProducts.length,
+    initialCount: 8,
+    stepCount: 8,
+    resetKey: `${selectedVenue}|${selectedCategory}|${deferredSearchQuery
+      .trim()
+      .toLowerCase()}|${sortBy}`,
+    autoLoadOnScroll: true,
+  });
+
+  const visibleCatalogProducts = useMemo(
+    () => filteredProducts.slice(0, batch.visibleCount),
+    [filteredProducts, batch.visibleCount]
+  );
+
+  const hasActiveFilter = Boolean(
+    selectedVenue || selectedCategory || searchQuery.trim()
+  );
+
+  const scrollToCatalog = useCallback(() => {
+    window.requestAnimationFrame(() => {
+      catalogSectionRef.current?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start',
+      });
+    });
+  }, []);
+
+  /** Ganti tujuan; kategori ikut di-reset bila tidak cocok dengan tujuan baru. */
+  const changeVenue = useCallback(
+    (slug: string) => {
+      onVenueChange(slug);
+      if (selectedCategory) {
+        const cat = categories.find((c) => c.slug === selectedCategory);
+        if (!cat || (slug && resolveCategoryVenueSlug(cat) !== slug)) {
+          onCategoryChange('');
+        }
+      }
+    },
+    [onVenueChange, onCategoryChange, selectedCategory, categories]
+  );
+
+  const handleSelectVenueTile = useCallback(
+    (slug: string) => {
+      changeVenue(slug);
+      if (slug) {
+        scrollToCatalog();
+      }
+    },
+    [changeVenue, scrollToCatalog]
+  );
+
+  const handleSearchKeywordSelect = useCallback(
+    (keyword: string) => {
+      onSearchChange(keyword);
+      scrollToCatalog();
+    },
+    [onSearchChange, scrollToCatalog]
+  );
+
+  const handleSearchCategorySelect = useCallback(
+    (categorySlug: string, venueSlug?: string) => {
+      if (venueSlug) {
+        onVenueChange(venueSlug);
+      }
+      onCategoryChange(categorySlug);
+      onSearchChange('');
+      scrollToCatalog();
+    },
+    [onVenueChange, onCategoryChange, onSearchChange, scrollToCatalog]
+  );
+
+  const handleSearchSubmit = useCallback(
+    (q: string) => {
+      if (q.trim()) {
+        scrollToCatalog();
+      }
+    },
+    [scrollToCatalog]
+  );
+
+  const resetAll = useCallback(() => {
+    onVenueChange('');
+    onCategoryChange('');
+    onSearchChange('');
+    setSortBy('featured');
+  }, [onVenueChange, onCategoryChange, onSearchChange]);
+  
+    return (
+    <div className="pb-28 md:pb-14">
+      {/* Mobile Sticky Header on Scroll */}
+      <div
+        aria-hidden={!showStickyBar}
+        className={`fixed inset-x-0 top-0 z-40 flex items-center justify-between gap-2 border-b border-zinc-200 bg-white/95 px-3 pb-2.5 pt-[max(0.625rem,env(safe-area-inset-top))] shadow-sm backdrop-blur-md no-print transition-[transform,visibility] duration-200 md:hidden ${
+          showStickyBar
+            ? 'visible translate-y-0'
+            : 'invisible -translate-y-full pointer-events-none'
+        }`}
+      >
+        <div className="flex items-center gap-1.5 shrink-0 max-w-[112px]">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-zinc-200 bg-white p-0.5 overflow-hidden">
+            <StoreLogo
+              size="sm"
+              logoUrl={storeConfig.logo_url}
+              logoText={storeConfig.logo_text}
+              primaryColor={accent}
+              className="!w-6 !h-6"
+            />
+          </div>
+          <span className="font-display text-xs font-bold text-zinc-950 truncate">
+            {activeVenue ? activeVenue.name : storeConfig.logo_text}
+          </span>
+        </div>
+
+        <div className="flex-1 min-w-0">
+          <SearchAutocompleteInput
+            compact
+            isVisible={showStickyBar}
+            value={searchQuery}
+            onChange={onSearchChange}
+            products={products}
+            categories={categories}
+            venues={venues}
+            activeVenueName={activeVenue?.name}
+            placeholder={
+              activeVenue ? `Cari di ${activeVenue.name}...` : 'Cari produk...'
+            }
+            onSelectProduct={onSelectProduct}
+            onSelectKeyword={handleSearchKeywordSelect}
+            onSelectCategory={handleSearchCategorySelect}
+            onSubmitSearch={handleSearchSubmit}
+          />
+        </div>
+
+        <div className="flex items-center gap-1 shrink-0">
+          {onOpenInbox && (
+            <button
+              type="button"
+              onClick={onOpenInbox}
+              aria-label={`Inbox Pesan${
+                unreadChatCount > 0 ? `, ${unreadChatCount} pesan baru` : ''
+              }`}
+              className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-700 hover:bg-stone-100"
+            >
+              <MessageCircle className="w-4 h-4" />
+              <CountBadge
+                count={unreadChatCount}
+                className="min-w-[15px] h-[15px] px-0.5 text-[9px] bg-rose-600 ring-2 ring-white"
+              />
+            </button>
+          )}
+          <div className="[&>button]:!min-w-[36px] [&>button]:!min-h-[36px] [&>button]:!h-9 [&>button]:!w-9 [&>button]:!p-0">
+            <BuyerOrderNotifications
+              orders={orders}
+              seenSignatures={seenOrderSignatures}
+              accentColor={accent}
+              variant="light"
+              onMarkRead={onMarkOrderNotifRead}
+              onMarkAllRead={onMarkAllOrderNotifsRead}
+              onSelectOrder={onSelectOrderNotif}
+              onViewAllOrders={onOpenOrders}
+            />
+          </div>
+          <button
+            type="button"
+            onClick={onOpenCart}
+            aria-label="Buka Keranjang"
+            style={{ backgroundColor: accent }}
+            className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-white"
+          >
+            <ShoppingCart className="w-4 h-4 text-white" />
+            <CountBadge
+              count={cartCount}
+              className="min-w-[15px] h-[15px] px-0.5 text-[9px] bg-rose-700 ring-2 ring-white"
+            />
+          </button>
+        </div>
+      </div>
+
+      {/* Hero Band */}
+      <section
+        style={
+          { backgroundColor: accent, '--accent': accent } as React.CSSProperties
+        }
+        className="text-white"
+      >
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-[max(0.85rem,env(safe-area-inset-top))] md:pt-5 pb-9 sm:pb-10 space-y-5 sm:space-y-6">
+          {/* Mobile Compact Header Row */}
+          <div className="flex items-center justify-between gap-2 md:hidden">
+            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white p-1 shadow-sm overflow-hidden">
+                <StoreLogo
+                  size="md"
+                  logoUrl={storeConfig.logo_url}
+                  logoText={storeConfig.logo_text}
+                  primaryColor={accent}
+                  className="!w-7 !h-7"
+                />
+              </div>
+              <span className="font-display text-base sm:text-lg font-bold tracking-tight truncate">
+                {storeConfig.logo_text}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <PWAInstallButton variant="hero" />
+              {onOpenInbox && (
+                <button
+                  type="button"
+                  onClick={onOpenInbox}
+                  aria-label={`Inbox Pesan${
+                    unreadChatCount > 0 ? `, ${unreadChatCount} pesan baru` : ''
+                  }`}
+                  className="relative flex h-10 w-10 items-center justify-center rounded-xl bg-white/15 hover:bg-white/25 transition-colors"
+                >
+                  <MessageCircle className="w-5 h-5 text-white" />
+                  <CountBadge
+                    count={unreadChatCount}
+                    className="min-w-[17px] h-[17px] px-1 text-[10px] bg-rose-600 ring-2 ring-[color:var(--accent)]"
+                  />
+                </button>
+              )}
+              <BuyerOrderNotifications
+                orders={orders}
+                seenSignatures={seenOrderSignatures}
+                accentColor={accent}
+                variant="dark"
+                onMarkRead={onMarkOrderNotifRead}
+                onMarkAllRead={onMarkAllOrderNotifsRead}
+                onSelectOrder={onSelectOrderNotif}
+                onViewAllOrders={onOpenOrders}
+              />
+              <button
+                type="button"
+                onClick={onOpenCart}
+                aria-label="Buka Keranjang"
+                className="relative flex h-10 w-10 items-center justify-center rounded-xl bg-white/15 hover:bg-white/25 transition-colors"
+              >
+                <ShoppingCart className="w-5 h-5 text-white" />
+                <CountBadge
+                  count={cartCount}
+                  className="min-w-[17px] h-[17px] px-1 text-[10px] bg-rose-700 ring-2 ring-[color:var(--accent)]"
+                />
+              </button>
+            </div>
+          </div>
+
+          {/* Hero Main Grid */}
+          <div className="grid lg:grid-cols-12 gap-5 lg:gap-8 items-center">
+            <div className="lg:col-span-6 space-y-4 sm:space-y-5">
+              <div>
+                <h1 className="text-[22px] sm:text-4xl font-display font-bold tracking-tight leading-[1.2] [text-wrap:balance]">
+                  Belanja dari Pasar Inpres, Mall, Rombengan hingga Kios
+                  Terdekat
+                </h1>
+                <p className="mt-2 text-xs sm:text-sm text-teal-100/90 max-w-2xl leading-relaxed">
+                  Pilih tujuan belanja favorit Anda, telusuri kategori di
+                  dalamnya, lalu bayar COD langsung di rumah.
+                </p>
+              </div>
+
+              <div className="space-y-2.5 max-w-2xl relative z-30">
+                <SearchAutocompleteInput
+                  inputContainerRef={heroSearchRef}
+                  value={searchQuery}
+                  onChange={onSearchChange}
+                  products={products}
+                  categories={categories}
+                  venues={venues}
+                  activeVenueName={activeVenue?.name}
+                  placeholder={
+                    activeVenue
+                      ? `Cari produk di ${activeVenue.name}...`
+                      : 'Cari produk Pasar Inpres, Mall, Rombengan, Kios...'
+                  }
+                  onSelectProduct={onSelectProduct}
+                  onSelectKeyword={handleSearchKeywordSelect}
+                  onSelectCategory={handleSearchCategorySelect}
+                  onSubmitSearch={handleSearchSubmit}
+                  rightSlot={
+                    <button
+                      type="button"
+                      onClick={() => setShowFilters((v) => !v)}
+                      aria-label="Filter dan urutkan produk"
+                      aria-expanded={showFilters}
+                      className={`relative flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border transition-colors ${
+                        showFilters || sortBy !== 'featured'
+                          ? 'border-teal-800 bg-teal-50 text-teal-900'
+                          : 'border-zinc-200 bg-stone-50 text-zinc-700 hover:bg-stone-100'
+                      }`}
+                    >
+                      <SlidersHorizontal className="w-4 h-4" />
+                      {sortBy !== 'featured' && (
+                        <span className="absolute top-1 right-1 h-2 w-2 rounded-full bg-teal-800" />
+                      )}
+                    </button>
+                  }
+                />
+
+                {showFilters && (
+                  <div className="flex flex-wrap items-center gap-2 rounded-xl bg-white/15 backdrop-blur-sm p-2.5 text-xs">
+                    <span className="font-semibold text-white/95 mr-1">
+                      Urutkan:
+                    </span>
+                    {SORT_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setSortBy(opt.id)}
+                        aria-pressed={sortBy === opt.id}
+                        className={`rounded-lg px-3 py-1.5 font-semibold transition-colors min-h-[34px] ${
+                          sortBy === opt.id
+                            ? 'bg-white text-zinc-900'
+                            : 'text-white hover:bg-white/15'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Right Swipeable Promo Banner Carousel */}
+            <div className="lg:col-span-6">
+              <PromoBannerCarousel onSelectVenue={handleSelectVenueTile} />
+            </div>
+          </div>
+        </div>
+      </section>
+      
+            {/* Panel Navigasi: Tujuan Belanja + Sub-Kategori */}
+      <section
+        aria-label="Tujuan dan kategori belanja"
+        className="max-w-7xl mx-auto px-4 sm:px-6 -mt-6"
+      >
+        <div className="bg-white border border-zinc-200 rounded-2xl p-4 sm:p-5 shadow-sm space-y-5">
+          {/* Layer 1: Tujuan Belanja */}
+          <div>
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <div>
+                <h2 className="font-display text-sm sm:text-base font-bold text-zinc-900">
+                  Pilih Tujuan Belanja
+                </h2>
+                <p className="text-xs text-zinc-500">
+                  Klik lokasi tujuan untuk melihat kategori dan produk khusus di
+                  dalamnya
+                </p>
+              </div>
+              {activeVenue ? (
+                <button
+                  type="button"
+                  onClick={() => changeVenue('')}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-teal-800 hover:underline whitespace-nowrap shrink-0 min-h-[36px]"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>Semua Tujuan</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onOpenCategories}
+                  className="inline-flex items-center gap-0.5 text-xs font-semibold text-teal-800 hover:underline whitespace-nowrap shrink-0 min-h-[36px]"
+                >
+                  <span>Lihat Semua</span>
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-2.5">
+              {/* Tile: Semua Tujuan */}
+              <button
+                type="button"
+                onClick={() => handleSelectVenueTile('')}
+                aria-pressed={selectedVenue === ''}
+                className={`group col-span-2 sm:col-span-1 flex flex-row sm:flex-col items-center sm:items-start gap-3 sm:gap-0 text-left p-3 rounded-xl border transition-all min-h-[48px] ${
+                  selectedVenue === ''
+                    ? 'border-teal-800 bg-teal-50/70 shadow-sm'
+                    : 'border-zinc-200/80 bg-white hover:bg-stone-50 hover:border-zinc-300'
+                }`}
+              >
+                <div
+                  style={
+                    selectedVenue === '' ? { backgroundColor: accent } : undefined
+                  }
+                  className={`w-10 h-10 shrink-0 rounded-xl flex items-center justify-center sm:mb-2 transition-colors ${
+                    selectedVenue === ''
+                      ? 'text-white shadow-sm'
+                      : 'bg-stone-100/90 border border-zinc-200/80 text-zinc-700 group-hover:bg-teal-50 group-hover:border-teal-200 group-hover:text-teal-900'
+                  }`}
+                >
+                  <Compass className="w-5 h-5" strokeWidth={1.75} />
+                </div>
+                <div className="min-w-0 flex-1 sm:w-full">
+                  <span className="block text-xs font-bold text-zinc-900 leading-tight truncate">
+                    Semua Tujuan
+                  </span>
+                  <span className="block text-[11px] text-zinc-500 mt-0.5 tabular-nums truncate">
+                    {venues.length} lokasi · {products.length} item
+                  </span>
+                </div>
+              </button>
+
+              {venues.map((venue) => {
+                const isActive = selectedVenue === venue.slug;
+                const catTotal = venueStats.catCounts[venue.slug] || 0;
+                const prodTotal = venueStats.prodCounts[venue.slug] || 0;
+                return (
+                  <button
+                    key={venue.id}
+                    type="button"
+                    onClick={() =>
+                      handleSelectVenueTile(isActive ? '' : venue.slug)
+                    }
+                    aria-pressed={isActive}
+                    className={`group flex flex-col items-start text-left p-3 rounded-xl border transition-all min-h-[44px] min-w-0 ${
+                      isActive
+                        ? 'border-teal-800 bg-teal-50/70 shadow-sm'
+                        : 'border-zinc-200/80 bg-white hover:bg-stone-50 hover:border-zinc-300'
+                    }`}
+                  >
+                    <div
+                      style={isActive ? { backgroundColor: accent } : undefined}
+                      className={`w-10 h-10 rounded-xl flex items-center justify-center mb-2 transition-all duration-200 group-hover:scale-[1.03] shrink-0 ${
+                        isActive
+                          ? 'text-white shadow-sm'
+                          : 'bg-stone-100/90 border border-zinc-200/80 text-zinc-700 group-hover:bg-teal-50 group-hover:border-teal-200 group-hover:text-teal-900'
+                      }`}
+                    >
+                      <VenueIcon
+                        iconName={venue.icon_name}
+                        className="w-5 h-5"
+                        strokeWidth={1.75}
+                      />
+                    </div>
+                    <span className="w-full text-xs font-bold text-zinc-900 leading-tight truncate">
+                      {venue.name}
+                    </span>
+                    <span className="w-full text-[11px] text-zinc-500 mt-0.5 tabular-nums truncate">
+                      {catTotal} kat · {prodTotal} item
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          
+                    {/* Layer 2: Sub-Kategori */}
+          <div className="pt-4 border-t border-zinc-200/80">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <div className="min-w-0">
+                <h2 className="font-display text-sm font-bold text-zinc-900">
+                  {activeVenue
+                    ? `Kategori di ${activeVenue.name}`
+                    : 'Kategori Belanja'}
+                </h2>
+                {activeVenue && (
+                  <p className="text-xs text-zinc-500 mt-0.5">
+                    {activeVenue.subtitle}
+                  </p>
+                )}
+              </div>
+              {selectedCategory && (
+                <button
+                  type="button"
+                  onClick={() => onCategoryChange('')}
+                  className="text-xs font-semibold text-teal-800 hover:underline whitespace-nowrap shrink-0 min-h-[36px] inline-flex items-center"
+                >
+                  {activeVenue ? `Semua di ${activeVenue.name}` : 'Semua Kategori'}
+                </button>
+              )}
+            </div>
+
+            <div className="flex gap-2.5 sm:gap-3 overflow-x-auto pb-1 no-scrollbar -mx-4 px-4 sm:mx-0 sm:px-0">
+              <button
+                type="button"
+                onClick={() => onCategoryChange('')}
+                aria-pressed={selectedCategory === ''}
+                className={`group flex flex-col items-center shrink-0 w-24 sm:w-28 p-2 rounded-xl border transition-colors ${
+                  selectedCategory === ''
+                    ? 'border-teal-800 bg-teal-50/70'
+                    : 'border-transparent hover:bg-stone-50'
+                }`}
+              >
+                <div
+                  className={`w-12 h-12 rounded-2xl border overflow-hidden flex items-center justify-center mb-1.5 transition-colors ${
+                    selectedCategory === ''
+                      ? 'bg-teal-50 border-teal-700'
+                      : 'bg-stone-100 border-zinc-200 group-hover:border-teal-700'
+                  }`}
+                >
+                  {activeVenue ? (
+                    <VenueIcon
+                      iconName={activeVenue.icon_name}
+                      className="w-5 h-5 text-teal-800"
+                    />
+                  ) : (
+                    <ShoppingBag className="w-5 h-5 text-teal-800" />
+                  )}
+                </div>
+                <span className="text-xs font-semibold text-zinc-900 text-center leading-tight line-clamp-2">
+                  {activeVenue ? `Semua ${activeVenue.name}` : 'Semua'}
+                </span>
+                <span className="text-[11px] text-zinc-400 mt-0.5 tabular-nums">
+                  {activeVenue
+                    ? venueStats.prodCounts[activeVenue.slug] || 0
+                    : products.length}{' '}
+                  item
+                </span>
+              </button>
+
+              {visibleCategories.map((cat) => {
+                const active = selectedCategory === cat.slug;
+                const stats = categoryProductStats[cat.id];
+                const catCount = stats?.count || 0;
+                const catVenueName = venueNameMap[resolveCategoryVenueSlug(cat)];
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => onCategoryChange(active ? '' : cat.slug)}
+                    aria-pressed={active}
+                    className={`group flex flex-col items-center shrink-0 w-24 sm:w-28 p-2 rounded-xl border transition-colors ${
+                      active
+                        ? 'border-teal-800 bg-teal-50/70'
+                        : 'border-transparent hover:bg-stone-50'
+                    }`}
+                  >
+                    <div
+                      className={`w-12 h-12 rounded-2xl border overflow-hidden flex items-center justify-center mb-1.5 transition-colors ${
+                        active
+                          ? 'bg-teal-50 border-teal-700'
+                          : 'bg-stone-100 border-zinc-200 group-hover:border-teal-700'
+                      }`}
+                    >
+                      <CategoryThumb
+                        src={stats?.sampleImg}
+                        alt={cat.name}
+                        iconName={cat.icon_name}
+                      />
+                    </div>
+                    <span className="text-xs font-semibold text-zinc-900 text-center leading-tight line-clamp-2">
+                      {cat.name}
+                    </span>
+                    <span className="text-[11px] text-zinc-400 mt-0.5 tabular-nums text-center line-clamp-1">
+                      {!activeVenue && catVenueName ? `${catVenueName} · ` : ''}
+                      {catCount} item
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Konten Utama (ref katalog selalu ada, walau hasil kosong) */}
+      <div
+        ref={catalogSectionRef}
+        className="mx-auto max-w-7xl px-4 sm:px-6 space-y-8 mt-6 scroll-mt-20"
+      >
+        {loading ? (
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
+            {[1, 2, 3, 4].map((n) => (
+              <div
+                key={n}
+                className="h-64 rounded-xl bg-white border border-zinc-200 animate-pulse"
+              />
+            ))}
+          </div>
+        ) : error ? (
+          <div
+            role="alert"
+            className="rounded-xl bg-rose-50 border border-rose-200 p-5 text-sm text-rose-800"
+          >
+            {error}
+          </div>
+        ) : filteredProducts.length === 0 ? (
+          <div className="rounded-xl bg-white border border-zinc-200 p-8 text-center">
+            <p className="font-display text-base font-bold text-zinc-900">
+              Produk tidak ditemukan
+            </p>
+            <p className="mt-1 text-sm text-zinc-500">
+              Coba ubah kata kunci pencarian atau pilih tujuan dan kategori lain.
+            </p>
+            {hasActiveFilter && (
+              <button
+                type="button"
+                onClick={resetAll}
+                className="mt-4 rounded-lg bg-teal-800 hover:bg-teal-900 px-4 py-2 text-xs font-semibold text-white min-h-[42px]"
+              >
+                Tampilkan Semua Tujuan &amp; Produk
+              </button>
+            )}
+          </div>
+        ) : (
+          <section>
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3.5 sm:mb-4">
+              <div className="min-w-0">
+                <h2 className="font-display text-base sm:text-xl font-bold text-zinc-900 tracking-tight">
+                  {activeVenue
+                    ? activeCategoryObj
+                      ? `${activeVenue.name} · ${activeCategoryObj.name} (${filteredProducts.length})`
+                      : `Produk di ${activeVenue.name} (${filteredProducts.length})`
+                    : activeCategoryObj
+                    ? `${activeCategoryObj.name} (${filteredProducts.length})`
+                    : searchQuery.trim()
+                    ? `Hasil Pencarian (${filteredProducts.length})`
+                    : `Semua Produk Toko (${filteredProducts.length})`}
+                </h2>
+                {activeVenue && (
+                  <p className="text-xs text-zinc-500 mt-0.5">
+                    {activeVenue.subtitle} · Pilih kategori di atas untuk
+                    mempersempit pilihan
+                  </p>
+                )}
+              </div>
+
+              {hasActiveFilter && (
+                <button
+                  type="button"
+                  onClick={resetAll}
+                  className="rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-xs font-semibold text-zinc-700 hover:bg-stone-50 whitespace-nowrap shrink-0 min-h-[36px]"
+                >
+                  Reset Filter
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5">
+              {visibleCatalogProducts.map((p) => (
+                <ProductCard
+                  key={p.id}
+                  product={p}
+                  iconName={categoryIconMap[p.category_id || '']}
+                  isCategoryFeatured={
+                    sortBy === 'featured' &&
+                    Boolean(selectedCategory && activeCategoryObj) &&
+                    categoryTopProductMap[p.category_id || ''] === p.id
+                  }
+                  cartQuantity={cartQuantities[p.id] || 0}
+                  primaryColor={accent}
+                  onSelect={onSelectProduct}
+                  onAdd={onAddToCart}
+                  onChangeQty={onChangeCartQty}
+                />
+              ))}
+            </div>
+
+            <BatchedProductFooter
+              visibleCount={batch.visibleCount}
+              totalCount={filteredProducts.length}
+              hasMore={batch.hasMore}
+              nextBatchCount={batch.nextBatchCount}
+              remainingCount={batch.remainingCount}
+              isStepping={batch.isStepping}
+              accentColor={accent}
+              onLoadMore={batch.loadMore}
+              sentinelRef={batch.sentinelRef}
+            />
+          </section>
+        )}
+      </div>
+    </div>
+  );
+};
+  

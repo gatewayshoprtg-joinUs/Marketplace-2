@@ -114,12 +114,28 @@ export const VENUE_ICON_OPTIONS: {
   { id: 'map-pin', label: 'Lokasi Lainnya', Icon: ModernPinIcon },
 ];
 
+/** Nama ikon lain dari database yang dipetakan ke ikon venue. */
+const ICON_ALIASES: Record<string, string> = {
+  'shopping-bag': 'shopping-basket',
+  'shopping-cart': 'shopping-basket',
+  basket: 'shopping-basket',
+  mall: 'building',
+  building2: 'building',
+  market: 'store',
+  kiosk: 'coffee',
+  food: 'utensils',
+  pin: 'map-pin',
+  location: 'map-pin',
+};
+
 export const VenueIcon: React.FC<{
   iconName?: string;
   className?: string;
   strokeWidth?: number;
 }> = ({ iconName, className = 'w-5 h-5', strokeWidth = 1.75 }) => {
-  const matched = VENUE_ICON_OPTIONS.find((opt) => opt.id === iconName);
+  const key = (iconName || '').trim();
+  const resolvedId = ICON_ALIASES[key] || key;
+  const matched = VENUE_ICON_OPTIONS.find((opt) => opt.id === resolvedId);
   const Icon = matched ? matched.Icon : MarketPavilionIcon;
   return React.createElement(Icon, { className, strokeWidth });
 };
