@@ -1,13 +1,15 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
   CheckCircle2,
   Loader2,
   LocateFixed,
+  Lock,
   MapPin,
   Minus,
   Plus,
+  Settings,
   ShoppingBag,
   Trash2,
   Truck,
@@ -57,6 +59,8 @@ interface CartAndCheckoutPageProps {
   onBackToCart: () => void;
   onBackToHome: () => void;
   onRequireLogin: () => void;
+  onOpenAddressSettings?: () => void;
+  onAddressesChanged?: () => Promise<void> | void;
   onOrderCreated: (order: Order) => void;
 }
 
@@ -77,6 +81,8 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
   onBackToCart,
   onBackToHome,
   onRequireLogin,
+  onOpenAddressSettings,
+  onAddressesChanged,
   onOrderCreated,
 }) => {
   const subtotal = cart.reduce(
@@ -130,8 +136,12 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
   const hasAppliedDetectedRef = useRef(false);
   const lastAutoRetryRef = useRef(0);
 
+  const activeAddress = useMemo(
+    () => addresses.find((a) => a.is_primary) || addresses[0] || null,
+    [addresses]
+  );
+
   // Sinkronkan hanya nama & nomor HP dari akun Google apabila masih kosong
-  // (alamat tetap kosong di awal)
   const hasSyncedProfileRef = useRef(false);
   useEffect(() => {
     if (hasSyncedProfileRef.current || !profile) return;
@@ -143,12 +153,12 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
       setPhone(profile.phone);
     }
   }, [profile, recipientName, phone]);
-  
+
   // ---------------------------------------------------------------------------
-  // Alamat & GPS
+  // Alamat & GPS (Kunci ke alamat aktif saat checkout)
   // ---------------------------------------------------------------------------
   const applySavedAddress = (addr: Address) => {
-    hasAppliedDetectedRef.current = true; // jangan ditimpa GPS otomatis
+    hasAppliedDetectedRef.current = true;
     setRecipientName(addr.recipient_name ?? '');
     setPhone(addr.phone ?? '');
     setProvince(addr.province ?? '');
@@ -168,6 +178,25 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
     setQuote(null);
     setQuoteError(null);
   };
+
+  useEffect(() => {
+    if (mode !== 'checkout' || !activeAddress) return;
+    applySavedAddress(activeAddress);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    mode,
+    activeAddress?.id,
+    activeAddress?.recipient_name,
+    activeAddress?.phone,
+    activeAddress?.street_address,
+    activeAddress?.village,
+    activeAddress?.district,
+    activeAddress?.regency,
+    activeAddress?.province,
+    activeAddress?.landmark,
+    activeAddress?.latitude,
+    activeAddress?.longitude,
+  ]);
 
   const applyResolvedGpsAddress = (resolved: ResolvedIndonesiaAddress) => {
     const regencyChanged =
@@ -196,6 +225,7 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
   useEffect(() => {
     if (
       mode !== 'checkout' ||
+      activeAddress ||
       hasAppliedDetectedRef.current ||
       !detectedLocation ||
       latitude !== null ||
@@ -215,7 +245,7 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
       );
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, detectedLocation]);
+  }, [mode, activeAddress, detectedLocation]);
 
   const handleQuickGpsFill = async (fromActivation = false) => {
     if (gpsFilling) return;
@@ -538,6 +568,34 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
         },
         accessToken
       );
+
+      // Jika pembeli belum memiliki alamat tersimpan sama sekali, simpan otomatis sebagai Alamat Aktif
+      if (!activeAddress) {
+        try {
+          await apiClient.createAddress(
+            {
+              label: 'Rumah',
+              recipient_name: recipientName.trim(),
+              phone: normalizedPhone,
+              province: province.trim(),
+              regency: regency.trim(),
+              district: district.trim(),
+              village: village.trim(),
+              street_address: streetAddress.trim(),
+              house_number: '',
+              landmark: landmark.trim(),
+              latitude,
+              longitude,
+              is_primary: true,
+            },
+            accessToken
+          );
+          await onAddressesChanged?.();
+        } catch {
+          // Pesanan sudah dibuat; abaikan jika penyimpanan alamat sekunder gagal
+        }
+      }
+
       onOrderCreated(created);
     } catch (err) {
       setSubmitError(
@@ -774,211 +832,266 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
           className="mt-5 grid grid-cols-1 md:grid-cols-12 gap-5 lg:gap-6 items-start"
         >
           <div className="md:col-span-7 lg:col-span-8 space-y-5 sm:space-y-6 min-w-0">
-            {/* Alamat Tersimpan */}
-            {addresses.length > 0 && (
-              <div className="rounded-2xl bg-white border border-zinc-200 p-4 sm:p-5 space-y-3">
-                <h2 className="text-sm font-bold text-zinc-900">
-                  Gunakan Alamat Tersimpan
-                </h2>
-                <div className="grid grid-cols-1 sm:flex sm:flex-wrap gap-2">
-                  {addresses.map((addr) => (
-                    <button
-                      key={addr.id}
-                      type="button"
-                      onClick={() => applySavedAddress(addr)}
-                      className="w-full sm:w-auto sm:max-w-[260px] min-w-0 rounded-xl border border-zinc-200 bg-stone-50 px-3.5 py-2.5 text-left text-xs hover:border-teal-800 hover:bg-teal-50/40 min-h-[44px] transition-colors"
-                    >
-                      <span className="font-bold text-zinc-900 block">
-                        {addr.label}
-                      </span>
-                      <span className="block text-zinc-600 break-words leading-snug">
-                        {addr.street_address}, {addr.village}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Form Alamat Lengkap */}
-            <div className="rounded-2xl bg-white border border-zinc-200 p-4 sm:p-6 space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                <h2 className="font-display text-base font-bold text-zinc-900">
-                  1. Data Penerima &amp; Alamat Lengkap
-                </h2>
-                <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full sm:w-auto">
-                  <button
-                    type="button"
-                    onClick={() => void handleQuickGpsFill(false)}
-                    disabled={gpsFilling}
-                    className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-teal-800/30 bg-teal-50 hover:bg-teal-100 px-3 py-2 text-xs font-semibold text-teal-900 min-h-[42px] disabled:opacity-70 transition-colors whitespace-nowrap"
-                  >
-                    {gpsFilling ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-                    ) : (
-                      <LocateFixed className="w-3.5 h-3.5 shrink-0" />
-                    )}
-                    <span className="truncate">
-                      {gpsFilling ? 'Mendeteksi...' : 'Isi via GPS'}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={clearAddressForm}
-                    className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-zinc-200 bg-stone-50 hover:bg-stone-100 px-3 py-2 text-xs font-semibold text-zinc-700 min-h-[42px] whitespace-nowrap"
-                  >
-                    <Trash2 className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
-                    <span className="truncate">Kosongkan</span>
-                  </button>
-                </div>
-              </div>
-
-              {gpsFillMsg && (
-                <div
-                  role={gpsFillStatus === 'warning' ? 'alert' : 'status'}
-                  className={`rounded-xl border px-3.5 py-3 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
-                    gpsFillStatus === 'warning'
-                      ? 'border-amber-200 bg-amber-50 text-amber-950'
-                      : 'border-emerald-200 bg-emerald-50 text-emerald-900'
-                  }`}
-                >
-                  <div className="flex items-start gap-2 min-w-0">
-                    {gpsFillStatus === 'warning' ? (
-                      <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
-                    ) : (
-                      <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
-                    )}
-                    <div className="min-w-0 space-y-0.5">
-                      {gpsFillStatus === 'warning' && gpsAlertInfo?.title && (
-                        <p className="font-bold text-amber-950">
-                          {gpsAlertInfo.title}
-                        </p>
-                      )}
-                      <p className="leading-relaxed break-words">{gpsFillMsg}</p>
-                    </div>
+            {activeAddress ? (
+              <div className="rounded-2xl bg-white border border-zinc-200 p-4 sm:p-6 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-center gap-2">
+                    <MapPin className="w-5 h-5 text-teal-800 shrink-0" />
+                    <h2 className="font-display text-base font-bold text-zinc-900">
+                      1. Alamat Pengiriman COD
+                    </h2>
                   </div>
-                  {gpsFillStatus === 'warning' && gpsAlertInfo?.canRetry && (
+                  {onOpenAddressSettings && (
                     <button
                       type="button"
-                      onClick={() => {
-                        void handleQuickGpsFill(true);
-                      }}
-                      disabled={gpsFilling}
-                      className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 px-3 py-2 text-xs font-semibold text-white whitespace-nowrap shrink-0 min-h-[38px] disabled:opacity-60"
+                      onClick={onOpenAddressSettings}
+                      className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-teal-800/30 bg-teal-50 hover:bg-teal-100 px-3.5 py-2 text-xs font-semibold text-teal-900 min-h-[40px] transition-colors shrink-0"
                     >
-                      <LocateFixed className="w-3.5 h-3.5" />
-                      <span>Aktifkan &amp; Coba GPS</span>
+                      <Settings className="w-3.5 h-3.5" />
+                      <span>Ganti / Tambah Alamat di Pengaturan</span>
                     </button>
                   )}
                 </div>
-              )}
-              
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+
+                <div className="rounded-xl border-2 border-teal-700/70 bg-teal-50/35 p-4 space-y-2 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-bold text-sm text-zinc-900">
+                        {activeAddress.label}
+                      </span>
+                      <span className="inline-flex items-center gap-1 rounded-md bg-teal-800 px-2 py-0.5 text-[11px] font-semibold text-white">
+                        <CheckCircle2 className="w-3 h-3" />
+                        <span>Alamat Aktif · Sedang Digunakan</span>
+                      </span>
+                    </div>
+                    {addresses.length > 1 && (
+                      <span className="text-[11px] font-medium text-teal-900">
+                        {addresses.length} alamat tersimpan
+                      </span>
+                    )}
+                  </div>
+
+                  <p className="font-semibold text-zinc-900">
+                    {activeAddress.recipient_name} · {activeAddress.phone}
+                  </p>
+                  <p className="text-zinc-700 leading-relaxed">
+                    {activeAddress.street_address}, {activeAddress.village},{' '}
+                    {activeAddress.district}, {activeAddress.regency},{' '}
+                    {activeAddress.province}
+                  </p>
+                  {activeAddress.landmark && (
+                    <p className="text-zinc-500">Patokan: {activeAddress.landmark}</p>
+                  )}
+                  <div className="pt-1 flex flex-wrap items-center gap-2 text-[11px] text-teal-900">
+                    <span className="inline-flex items-center gap-1 font-medium">
+                      <Lock className="w-3.5 h-3.5 shrink-0" />
+                      <span>
+                        Alamat tetap sesuai pengaturan akun. Ingin ubah atau pakai alamat lain? Buka menu Pengaturan di tab Profil.
+                      </span>
+                    </span>
+                  </div>
+                </div>
+
                 <div>
                   <label className="block text-xs font-semibold text-zinc-700 mb-1">
-                    Nama Penerima *
+                    Catatan untuk Kurir (Opsional)
                   </label>
                   <input
-                    required
-                    minLength={2}
-                    maxLength={100}
-                    value={recipientName}
-                    onChange={(e) => setRecipientName(e.target.value)}
-                    placeholder="Contoh: Budi Santoso"
+                    maxLength={300}
+                    value={courierNote}
+                    onChange={(e) => setCourierNote(e.target.value)}
+                    placeholder="Contoh: Titip di pos satpam atau hubungi saat sudah di depan pagar"
                     className="w-full h-11 rounded-lg border border-zinc-300 bg-white px-3.5 text-sm text-zinc-900 focus:border-teal-800 focus:outline-none"
                   />
                 </div>
-                <div>
-                  <label className="block text-xs font-semibold text-zinc-700 mb-1">
-                    Nomor Telepon / WhatsApp *
-                  </label>
-                  <input
-                    required
-                    type="tel"
-                    inputMode="tel"
-                    maxLength={20}
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    placeholder="Contoh: 081234567890"
-                    className="w-full h-11 rounded-lg border border-zinc-300 bg-white px-3.5 text-sm text-zinc-900 focus:border-teal-800 focus:outline-none"
+              </div>
+            ) : (
+              <>
+                {/* Form Alamat Pertama Kali (Jika akun belum punya alamat) */}
+                <div className="rounded-2xl bg-white border border-zinc-200 p-4 sm:p-6 space-y-4">
+                  <div className="rounded-xl border border-teal-200 bg-teal-50/70 px-3.5 py-2.5 text-xs text-teal-950 leading-relaxed">
+                    Isi alamat COD Anda sekali saja. Setelah pesanan dibuat, alamat ini otomatis tersimpan sebagai <strong>Alamat Aktif</strong> untuk belanja berikutnya.
+                  </div>
+
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                    <h2 className="font-display text-base font-bold text-zinc-900">
+                      1. Data Penerima &amp; Alamat Lengkap
+                    </h2>
+                    <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full sm:w-auto">
+                      <button
+                        type="button"
+                        onClick={() => void handleQuickGpsFill(false)}
+                        disabled={gpsFilling}
+                        className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-teal-800/30 bg-teal-50 hover:bg-teal-100 px-3 py-2 text-xs font-semibold text-teal-900 min-h-[42px] disabled:opacity-70 transition-colors whitespace-nowrap"
+                      >
+                        {gpsFilling ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                        ) : (
+                          <LocateFixed className="w-3.5 h-3.5 shrink-0" />
+                        )}
+                        <span className="truncate">
+                          {gpsFilling ? 'Mendeteksi...' : 'Isi via GPS'}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={clearAddressForm}
+                        className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-zinc-200 bg-stone-50 hover:bg-stone-100 px-3 py-2 text-xs font-semibold text-zinc-700 min-h-[42px] whitespace-nowrap"
+                      >
+                        <Trash2 className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                        <span className="truncate">Kosongkan</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {gpsFillMsg && (
+                    <div
+                      role={gpsFillStatus === 'warning' ? 'alert' : 'status'}
+                      className={`rounded-xl border px-3.5 py-3 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
+                        gpsFillStatus === 'warning'
+                          ? 'border-amber-200 bg-amber-50 text-amber-950'
+                          : 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                      }`}
+                    >
+                      <div className="flex items-start gap-2 min-w-0">
+                        {gpsFillStatus === 'warning' ? (
+                          <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                        ) : (
+                          <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+                        )}
+                        <div className="min-w-0 space-y-0.5">
+                          {gpsFillStatus === 'warning' && gpsAlertInfo?.title && (
+                            <p className="font-bold text-amber-950">
+                              {gpsAlertInfo.title}
+                            </p>
+                          )}
+                          <p className="leading-relaxed break-words">{gpsFillMsg}</p>
+                        </div>
+                      </div>
+                      {gpsFillStatus === 'warning' && gpsAlertInfo?.canRetry && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void handleQuickGpsFill(true);
+                          }}
+                          disabled={gpsFilling}
+                          className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 px-3 py-2 text-xs font-semibold text-white whitespace-nowrap shrink-0 min-h-[38px] disabled:opacity-60"
+                        >
+                          <LocateFixed className="w-3.5 h-3.5" />
+                          <span>Aktifkan &amp; Coba GPS</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs font-semibold text-zinc-700 mb-1">
+                        Nama Penerima *
+                      </label>
+                      <input
+                        required
+                        minLength={2}
+                        maxLength={100}
+                        value={recipientName}
+                        onChange={(e) => setRecipientName(e.target.value)}
+                        placeholder="Contoh: Budi Santoso"
+                        className="w-full h-11 rounded-lg border border-zinc-300 bg-white px-3.5 text-sm text-zinc-900 focus:border-teal-800 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-zinc-700 mb-1">
+                        Nomor Telepon / WhatsApp *
+                      </label>
+                      <input
+                        required
+                        type="tel"
+                        inputMode="tel"
+                        maxLength={20}
+                        value={phone}
+                        onChange={(e) => setPhone(e.target.value)}
+                        placeholder="Contoh: 081234567890"
+                        className="w-full h-11 rounded-lg border border-zinc-300 bg-white px-3.5 text-sm text-zinc-900 focus:border-teal-800 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  <IndonesiaAddressFields
+                    province={province}
+                    regency={regency}
+                    district={district}
+                    village={village}
+                    streetAddress={streetAddress}
+                    storeRegencyHint={storeConfig.regency_name}
+                    onChange={(patch) => {
+                      if (patch.province !== undefined) setProvince(patch.province);
+                      if (patch.regency !== undefined) setRegency(patch.regency);
+                      if (patch.district !== undefined) setDistrict(patch.district);
+                      if (patch.village !== undefined) setVillage(patch.village);
+                      if (patch.streetAddress !== undefined)
+                        setStreetAddress(patch.streetAddress);
+                    }}
+                  />
+
+                  <div>
+                    <label className="block text-xs font-semibold text-zinc-700 mb-1">
+                      Patokan Lokasi * (Wajib diisi agar kurir mudah menemukan
+                      rumah)
+                    </label>
+                    <input
+                      required
+                      minLength={3}
+                      value={landmark}
+                      onChange={(e) => setLandmark(e.target.value)}
+                      placeholder="Contoh: Rumah pagar hijau sebelah masjid"
+                      className="w-full h-11 rounded-lg border border-zinc-300 bg-white px-3.5 text-sm text-zinc-900 focus:border-teal-800 focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-zinc-700 mb-1">
+                      Catatan untuk Kurir (Opsional)
+                    </label>
+                    <input
+                      maxLength={300}
+                      value={courierNote}
+                      onChange={(e) => setCourierNote(e.target.value)}
+                      placeholder="Contoh: Titip di pos satpam jika rumah sepi"
+                      className="w-full h-11 rounded-lg border border-zinc-300 bg-white px-3.5 text-sm text-zinc-900 focus:border-teal-800 focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                {/* Pin Lokasi Pada Peta */}
+                <div className="rounded-2xl bg-white border border-zinc-200 p-4 sm:p-6 space-y-4">
+                  <div className="flex items-center gap-2">
+                    <MapPin className="w-5 h-5 text-teal-800" />
+                    <h2 className="font-display text-base font-bold text-zinc-900">
+                      2. Pin Lokasi Pengantaran di Peta
+                    </h2>
+                  </div>
+
+                  <MapPinPicker
+                    latitude={latitude}
+                    longitude={longitude}
+                    storeLat={storeConfig.latitude}
+                    storeLng={storeConfig.longitude}
+                    confirmed={pinConfirmed}
+                    autoDetectGps={false}
+                    autoConfirmOnGps
+                    onChangeCoords={(lat, lng) => {
+                      setLatitude(lat);
+                      setLongitude(lng);
+                      setPinConfirmed(false);
+                      setQuote(null);
+                      setQuoteError(null);
+                    }}
+                    onConfirmCoords={() => setPinConfirmed(true)}
+                    onAutoFillAddress={applyResolvedGpsAddress}
                   />
                 </div>
-              </div>
-
-              <IndonesiaAddressFields
-                province={province}
-                regency={regency}
-                district={district}
-                village={village}
-                streetAddress={streetAddress}
-                storeRegencyHint={storeConfig.regency_name}
-                onChange={(patch) => {
-                  if (patch.province !== undefined) setProvince(patch.province);
-                  if (patch.regency !== undefined) setRegency(patch.regency);
-                  if (patch.district !== undefined) setDistrict(patch.district);
-                  if (patch.village !== undefined) setVillage(patch.village);
-                  if (patch.streetAddress !== undefined)
-                    setStreetAddress(patch.streetAddress);
-                }}
-              />
-
-              <div>
-                <label className="block text-xs font-semibold text-zinc-700 mb-1">
-                  Patokan Lokasi * (Wajib diisi agar kurir mudah menemukan
-                  rumah)
-                </label>
-                <input
-                  required
-                  minLength={3}
-                  value={landmark}
-                  onChange={(e) => setLandmark(e.target.value)}
-                  placeholder="Contoh: Rumah pagar hijau sebelah masjid"
-                  className="w-full h-11 rounded-lg border border-zinc-300 bg-white px-3.5 text-sm text-zinc-900 focus:border-teal-800 focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-zinc-700 mb-1">
-                  Catatan untuk Kurir (Opsional)
-                </label>
-                <input
-                  maxLength={300}
-                  value={courierNote}
-                  onChange={(e) => setCourierNote(e.target.value)}
-                  placeholder="Contoh: Titip di pos satpam jika rumah sepi"
-                  className="w-full h-11 rounded-lg border border-zinc-300 bg-white px-3.5 text-sm text-zinc-900 focus:border-teal-800 focus:outline-none"
-                />
-              </div>
-            </div>
-
-            {/* Pin Lokasi Pada Peta */}
-            <div className="rounded-2xl bg-white border border-zinc-200 p-4 sm:p-6 space-y-4">
-              <div className="flex items-center gap-2">
-                <MapPin className="w-5 h-5 text-teal-800" />
-                <h2 className="font-display text-base font-bold text-zinc-900">
-                  2. Pin Lokasi Pengantaran di Peta
-                </h2>
-              </div>
-
-              <MapPinPicker
-                latitude={latitude}
-                longitude={longitude}
-                storeLat={storeConfig.latitude}
-                storeLng={storeConfig.longitude}
-                confirmed={pinConfirmed}
-                autoDetectGps={false}
-                autoConfirmOnGps
-                onChangeCoords={(lat, lng) => {
-                  setLatitude(lat);
-                  setLongitude(lng);
-                  setPinConfirmed(false);
-                  setQuote(null);
-                  setQuoteError(null);
-                }}
-                onConfirmCoords={() => setPinConfirmed(true)}
-                onAutoFillAddress={applyResolvedGpsAddress}
-              />
-            </div>
+              </>
+            )}
           </div>
           
           {/* Ringkasan & Total COD */}

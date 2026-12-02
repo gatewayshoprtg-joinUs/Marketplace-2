@@ -1,9 +1,13 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
+  CheckCircle2,
   KeyRound,
   Loader2,
+  LocateFixed,
   Mail,
+  MapPin,
   MapPinned,
   Phone,
   ShoppingBag,
@@ -15,17 +19,34 @@ import {
 import { IS_DEMO_MODE } from '../config/storeConfig';
 import { PublicStoreConfig } from '../types/marketplace';
 import {
+  apiClient,
   findSavedDemoBuyerByEmail,
   loginDemoAdminByEmail,
   loginDemoBuyerWithGoogle,
   registerDemoBuyer,
+  setDemoRole,
 } from '../lib/apiClient';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import {
+  DetectedGpsLocation,
+  GeolocationErrorInfo,
+  ResolvedIndonesiaAddress,
+  analyzeGeolocationError,
+  normalizeRegionText,
+  requestLocationSmart,
+  reverseGeocodeIndonesia,
+  tryTriggerNativeGpsBridge,
+} from '../lib/indonesiaRegions';
+import { DEMO_BUYER_PROFILE } from '../lib/demoData';
 import { StoreLogo } from '../components/StoreLogo';
+import { IndonesiaAddressFields } from '../components/IndonesiaAddressFields';
+import { MapPinPicker } from '../components/MapPinPicker';
+import { GpsActivationModal } from '../components/GpsActivationModal';
 
 interface LoginPageProps {
   storeConfig: PublicStoreConfig;
   redirectedFromCheckout?: boolean;
+  detectedLocation?: DetectedGpsLocation | null;
   onBack?: () => void;
   backLabel?: string;
   onLoginSuccess: () => Promise<void>;
@@ -61,6 +82,7 @@ const GoogleIcon: React.FC = () => (
 export const LoginPage: React.FC<LoginPageProps> = ({
   storeConfig,
   redirectedFromCheckout = false,
+  detectedLocation,
   onBack,
   backLabel = 'Kembali ke Toko',
   onLoginSuccess,
@@ -74,11 +96,203 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   const [otpCode, setOtpCode] = useState('');
   const [stayLoggedIn, setStayLoggedIn] = useState(true);
 
+  // Alamat wajib diisi sekali saat daftar akun pembeli baru
+  const [addrLabel, setAddrLabel] = useState('Rumah');
+  const [addrProvince, setAddrProvince] = useState('');
+  const [addrRegency, setAddrRegency] = useState('');
+  const [addrDistrict, setAddrDistrict] = useState('');
+  const [addrVillage, setAddrVillage] = useState('');
+  const [addrStreet, setAddrStreet] = useState('');
+  const [addrLandmark, setAddrLandmark] = useState('');
+  const [addrLat, setAddrLat] = useState<number | null>(null);
+  const [addrLng, setAddrLng] = useState<number | null>(null);
+  const [addrPinConfirmed, setAddrPinConfirmed] = useState(false);
+
+  const [gpsFilling, setGpsFilling] = useState(false);
+  const [gpsFillMsg, setGpsFillMsg] = useState<string | null>(null);
+  const [gpsFillStatus, setGpsFillStatus] = useState<'success' | 'warning' | null>(null);
+  const [gpsAlertInfo, setGpsAlertInfo] = useState<GeolocationErrorInfo | null>(null);
+  const [gpsModalInfo, setGpsModalInfo] = useState<GeolocationErrorInfo | null>(null);
+  const [gpsRetryNote, setGpsRetryNote] = useState<string | null>(null);
+  const hasAppliedDetectedRef = useRef(false);
+  const lastAutoRetryRef = useRef(0);
+
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
   const [legalModal, setLegalModal] = useState<'terms' | 'privacy' | null>(null);
+
+  const applyResolvedGpsAddress = (resolved: ResolvedIndonesiaAddress) => {
+    const regencyChanged =
+      Boolean(resolved.regency) &&
+      Boolean(addrRegency.trim()) &&
+      normalizeRegionText(resolved.regency) !== normalizeRegionText(addrRegency);
+
+    if (resolved.province) setAddrProvince(resolved.province);
+    if (resolved.regency) setAddrRegency(resolved.regency);
+    if (regencyChanged) {
+      setAddrDistrict(resolved.district || '');
+      setAddrVillage(resolved.village || '');
+    } else {
+      if (resolved.district) setAddrDistrict(resolved.district);
+      if (resolved.village) setAddrVillage(resolved.village);
+    }
+    if (resolved.streetAddress) setAddrStreet(resolved.streetAddress);
+    if (resolved.landmarkHint) {
+      setAddrLandmark((prev) =>
+        !prev.trim() || prev.trim().startsWith('Dekat ')
+          ? resolved.landmarkHint
+          : prev
+      );
+    }
+  };
+
+  useEffect(() => {
+    if (
+      step !== 'buyer_details' ||
+      hasAppliedDetectedRef.current ||
+      !detectedLocation ||
+      addrLat !== null ||
+      addrLng !== null
+    ) {
+      return;
+    }
+    hasAppliedDetectedRef.current = true;
+    setAddrLat(detectedLocation.lat);
+    setAddrLng(detectedLocation.lng);
+    setAddrPinConfirmed(true);
+    if (detectedLocation.address) {
+      applyResolvedGpsAddress(detectedLocation.address);
+      setGpsFillStatus('success');
+      setGpsFillMsg('Alamat & pin peta terisi otomatis dari lokasi GPS Anda.');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step, detectedLocation]);
+
+  const handleQuickGpsFill = async (fromActivation = false) => {
+    if (gpsFilling) return;
+    if (typeof window !== 'undefined' && window.isSecureContext === false) {
+      const info = analyzeGeolocationError(new Error('secure origin'));
+      setGpsFillStatus('warning');
+      setGpsFillMsg(info.message);
+      setGpsAlertInfo(info);
+      setGpsModalInfo(info);
+      setGpsRetryNote(null);
+      return;
+    }
+    if (
+      !fromActivation &&
+      (typeof navigator === 'undefined' || !navigator.geolocation)
+    ) {
+      const info = analyzeGeolocationError(new Error('UNSUPPORTED'));
+      setGpsFillStatus('warning');
+      setGpsFillMsg(info.message);
+      setGpsAlertInfo(info);
+      setGpsModalInfo(info);
+      setGpsRetryNote(null);
+      return;
+    }
+
+    hasAppliedDetectedRef.current = true;
+    setGpsFilling(true);
+    setGpsRetryNote(null);
+    if (!fromActivation) {
+      setGpsFillMsg(null);
+      setGpsFillStatus(null);
+    }
+
+    try {
+      const result = await requestLocationSmart({
+        fresh: true,
+        allowNetworkFallback: fromActivation,
+      });
+
+      setAddrLat(result.lat);
+      setAddrLng(result.lng);
+      setAddrPinConfirmed(true);
+      setGpsAlertInfo(null);
+      setGpsModalInfo(null);
+      setGpsRetryNote(null);
+
+      let resolved: ResolvedIndonesiaAddress | null =
+        result.preResolvedAddress ?? null;
+      if (!resolved) {
+        try {
+          resolved = await reverseGeocodeIndonesia(result.lat, result.lng);
+        } catch {
+          resolved = null;
+        }
+      }
+
+      if (result.source === 'network') {
+        if (resolved) {
+          applyResolvedGpsAddress(resolved);
+        }
+        setGpsFillStatus('warning');
+        setGpsFillMsg(
+          'Lokasi wilayah terdeteksi via jaringan. Pastikan detail jalan & geser pin peta ke titik rumah Anda.'
+        );
+      } else if (resolved) {
+        applyResolvedGpsAddress(resolved);
+        setGpsFillStatus('success');
+        setGpsFillMsg('Alamat & titik peta berhasil diisi otomatis dari GPS.');
+      } else {
+        setGpsFillStatus('success');
+        setGpsFillMsg('Titik GPS ditemukan. Silakan lengkapi baris alamat secara manual.');
+      }
+    } catch (err) {
+      const info = analyzeGeolocationError(err);
+      if (
+        !fromActivation &&
+        (info.kind === 'gps_off' || info.kind === 'permission_denied')
+      ) {
+        tryTriggerNativeGpsBridge();
+      }
+      setGpsFillStatus('warning');
+      setGpsFillMsg(info.message);
+      setGpsAlertInfo(info);
+      setGpsModalInfo(info);
+      if (fromActivation) {
+        setGpsRetryNote(
+          'Browser/perangkat masih menolak akses GPS dan deteksi jaringan belum merespons. Pastikan GPS & internet aktif, atau isi alamat secara manual.'
+        );
+      } else {
+        setGpsRetryNote(null);
+      }
+    } finally {
+      setGpsFilling(false);
+    }
+  };
+
+  useEffect(() => {
+    if (
+      step !== 'buyer_details' ||
+      gpsFilling ||
+      !gpsAlertInfo ||
+      (gpsAlertInfo.kind !== 'gps_off' &&
+        gpsAlertInfo.kind !== 'permission_denied' &&
+        gpsAlertInfo.kind !== 'timeout')
+    ) {
+      return;
+    }
+
+    const handleReturnToApp = () => {
+      if (document.visibilityState !== 'visible') return;
+      const now = Date.now();
+      if (now - lastAutoRetryRef.current < 1800) return;
+      lastAutoRetryRef.current = now;
+      void handleQuickGpsFill();
+    };
+
+    document.addEventListener('visibilitychange', handleReturnToApp);
+    window.addEventListener('focus', handleReturnToApp);
+    return () => {
+      document.removeEventListener('visibilitychange', handleReturnToApp);
+      window.removeEventListener('focus', handleReturnToApp);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step, gpsFilling, gpsAlertInfo]);
 
   const handleGoogleLogin = async () => {
     setErrorMsg(null);
@@ -87,6 +301,18 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     try {
       if (IS_DEMO_MODE) {
         loginDemoBuyerWithGoogle(stayLoggedIn);
+        const savedAddrs = await apiClient.listAddresses();
+        if (savedAddrs.length === 0) {
+          setDemoRole('guest');
+          setEmail(DEMO_BUYER_PROFILE.email);
+          setRegName(DEMO_BUYER_PROFILE.full_name);
+          setRegPhone(DEMO_BUYER_PROFILE.phone);
+          setInfoMsg(
+            'Isi alamat pengantaran COD Anda satu kali saja untuk menyelesaikan pendaftaran.'
+          );
+          setStep('buyer_details');
+          return;
+        }
         await onLoginSuccess();
         return;
       }
@@ -138,6 +364,17 @@ export const LoginPage: React.FC<LoginPageProps> = ({
             },
             stayLoggedIn
           );
+          const savedAddrs = await apiClient.listAddresses();
+          if (savedAddrs.length === 0) {
+            setDemoRole('guest');
+            setRegName(existingBuyer.full_name);
+            setRegPhone(existingBuyer.phone);
+            setInfoMsg(
+              'Lengkapi alamat pengiriman COD Anda satu kali saja agar checkout berikutnya lebih cepat.'
+            );
+            setStep('buyer_details');
+            return;
+          }
           await onLoginSuccess();
           return;
         }
@@ -165,7 +402,9 @@ export const LoginPage: React.FC<LoginPageProps> = ({
         return;
       }
 
-      setInfoMsg(`Kode verifikasi telah dikirim ke ${cleanEmail}. Periksa kotak masuk atau folder spam.`);
+      setInfoMsg(
+        `Kode verifikasi telah dikirim ke ${cleanEmail}. Periksa kotak masuk atau folder spam.`
+      );
       setStep('otp');
     } finally {
       setLoading(false);
@@ -191,6 +430,28 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       );
       return;
     }
+    if (
+      !addrProvince.trim() ||
+      !addrRegency.trim() ||
+      !addrDistrict.trim() ||
+      !addrVillage.trim() ||
+      !addrStreet.trim()
+    ) {
+      setErrorMsg(
+        'Lengkapi provinsi, kabupaten/kota, kecamatan, desa/kelurahan, dan nama jalan alamat pengiriman.'
+      );
+      return;
+    }
+    if (addrLandmark.trim().length < 3) {
+      setErrorMsg('Patokan lokasi wajib diisi (minimal 3 karakter).');
+      return;
+    }
+    if (!addrPinConfirmed || addrLat === null || addrLng === null) {
+      setErrorMsg(
+        'Ketuk peta lalu klik "Konfirmasi Titik Lokasi" agar ongkir COD dan titik kurir akurat.'
+      );
+      return;
+    }
 
     setLoading(true);
     try {
@@ -202,6 +463,21 @@ export const LoginPage: React.FC<LoginPageProps> = ({
         },
         stayLoggedIn
       );
+      await apiClient.createAddress({
+        label: addrLabel.trim() || 'Rumah',
+        recipient_name: cleanName,
+        phone: normalizedPhone,
+        province: addrProvince.trim(),
+        regency: addrRegency.trim(),
+        district: addrDistrict.trim(),
+        village: addrVillage.trim(),
+        street_address: addrStreet.trim(),
+        house_number: '',
+        landmark: addrLandmark.trim(),
+        latitude: addrLat,
+        longitude: addrLng,
+        is_primary: true,
+      });
       await onLoginSuccess();
     } finally {
       setLoading(false);
@@ -241,12 +517,15 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     }
   };
 
+  const containerMaxWidth =
+    step === 'buyer_details' ? 'max-w-2xl' : 'max-w-md';
+
   return (
-    <div className="relative isolate min-h-dvh overflow-hidden text-zinc-900 flex flex-col justify-between px-5 sm:px-8 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+    <div className="relative isolate min-h-dvh overflow-hidden text-zinc-900 flex flex-col justify-between px-4 sm:px-8 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))]">
       {/* Latar gradasi merek */}
       <div aria-hidden="true" className="absolute inset-x-0 top-0 -z-10 h-[46dvh] hero-surface" />
 
-      <div className="w-full max-w-md mx-auto flex-1 flex flex-col justify-center py-2 sm:py-4">
+      <div className={`w-full ${containerMaxWidth} mx-auto flex-1 flex flex-col justify-center py-2 sm:py-4 transition-all`}>
         {onBack && (
           <div className="mb-3">
             <button
@@ -274,28 +553,34 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
             <div className="space-y-1 pt-1">
               <h1 className="font-display text-xl font-bold text-zinc-900 tracking-tight">
-                {redirectedFromCheckout
+                {step === 'buyer_details'
+                  ? `Lengkapi Profil & Alamat COD`
+                  : redirectedFromCheckout
                   ? `Daftar Akun ${storeConfig.store_name}`
                   : `Daftar atau Masuk ke ${storeConfig.store_name}`}
               </h1>
-              <p className="text-xs text-zinc-500 leading-relaxed max-w-xs">
-                Belanja kebutuhan harian satu kabupaten, bayar tunai di tempat (COD) saat pesanan tiba.
+              <p className="text-xs text-zinc-500 leading-relaxed max-w-md mx-auto">
+                {step === 'buyer_details'
+                  ? 'Alamat pengiriman cukup diisi sekali saja saat mendaftar dan otomatis dipakai setiap Anda checkout COD.'
+                  : 'Belanja kebutuhan harian satu kabupaten, bayar tunai di tempat (COD) saat pesanan tiba.'}
               </p>
-              <ul className="flex flex-wrap items-center justify-center gap-2 pt-2">
-                {[
-                  { Icon: Wallet, label: 'Bayar COD' },
-                  { Icon: MapPinned, label: 'Antar ke pin rumah' },
-                  { Icon: Truck, label: 'Ongkir sesuai rute' },
-                ].map(({ Icon, label }) => (
-                  <li
-                    key={label}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-brand-soft px-2.5 py-1 text-[11px] font-semibold text-brand-deep"
-                  >
-                    <Icon className="h-3.5 w-3.5" />
-                    {label}
-                  </li>
-                ))}
-              </ul>
+              {step !== 'buyer_details' && (
+                <ul className="flex flex-wrap items-center justify-center gap-2 pt-2">
+                  {[
+                    { Icon: Wallet, label: 'Bayar COD' },
+                    { Icon: MapPinned, label: 'Antar ke pin rumah' },
+                    { Icon: Truck, label: 'Ongkir sesuai rute' },
+                  ].map(({ Icon, label }) => (
+                    <li
+                      key={label}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-brand-soft px-2.5 py-1 text-[11px] font-semibold text-brand-deep"
+                    >
+                      <Icon className="h-3.5 w-3.5" />
+                      {label}
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
           </div>
 
@@ -398,14 +683,17 @@ export const LoginPage: React.FC<LoginPageProps> = ({
           )}
 
           {step === 'buyer_details' && (
-            <form onSubmit={handleCompleteBuyerDetails} className="space-y-3.5">
+            <form onSubmit={handleCompleteBuyerDetails} className="space-y-4">
               <div className="flex items-center justify-between gap-2 rounded-xl border border-zinc-200 bg-stone-50 px-3.5 py-2.5 text-xs">
-                <span className="text-zinc-700 font-medium truncate">{email.trim().toLowerCase()}</span>
+                <span className="text-zinc-700 font-medium truncate">
+                  {email.trim().toLowerCase()}
+                </span>
                 <button
                   type="button"
                   onClick={() => {
                     setStep('email');
                     setErrorMsg(null);
+                    setInfoMsg(null);
                   }}
                   className="text-teal-800 font-semibold hover:underline shrink-0"
                 >
@@ -413,45 +701,181 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                 </button>
               </div>
 
-              <div>
-                <label
-                  htmlFor="reg-full-name"
-                  className="block text-xs font-semibold text-zinc-700 mb-1"
-                >
-                  Nama Lengkap *
-                </label>
-                <div className="flex items-center gap-2.5 rounded-xl border border-zinc-300 focus-within:border-teal-800 bg-white px-3.5 h-11 transition-colors">
-                  <User className="w-4 h-4 text-zinc-400 shrink-0" />
-                  <input
-                    id="reg-full-name"
-                    type="text"
-                    required
-                    autoFocus
-                    value={regName}
-                    onChange={(e) => setRegName(e.target.value)}
-                    placeholder="Masukkan nama lengkap Anda"
-                    className="w-full min-w-0 bg-transparent text-sm text-zinc-900 placeholder:text-zinc-400 focus:outline-none"
-                  />
+              {/* Data Diri Pembeli */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                  <label
+                    htmlFor="reg-full-name"
+                    className="block text-xs font-semibold text-zinc-700 mb-1"
+                  >
+                    Nama Lengkap *
+                  </label>
+                  <div className="flex items-center gap-2.5 rounded-xl border border-zinc-300 focus-within:border-teal-800 bg-white px-3.5 h-11 transition-colors">
+                    <User className="w-4 h-4 text-zinc-400 shrink-0" />
+                    <input
+                      id="reg-full-name"
+                      type="text"
+                      required
+                      autoFocus
+                      value={regName}
+                      onChange={(e) => setRegName(e.target.value)}
+                      placeholder="Masukkan nama lengkap Anda"
+                      className="w-full min-w-0 bg-transparent text-sm text-zinc-900 placeholder:text-zinc-400 focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="reg-phone"
+                    className="block text-xs font-semibold text-zinc-700 mb-1"
+                  >
+                    Nomor WhatsApp *
+                  </label>
+                  <div className="flex items-center gap-2.5 rounded-xl border border-zinc-300 focus-within:border-teal-800 bg-white px-3.5 h-11 transition-colors">
+                    <Phone className="w-4 h-4 text-zinc-400 shrink-0" />
+                    <input
+                      id="reg-phone"
+                      type="tel"
+                      required
+                      value={regPhone}
+                      onChange={(e) => setRegPhone(e.target.value)}
+                      placeholder="081234567890"
+                      className="w-full min-w-0 bg-transparent text-sm text-zinc-900 placeholder:text-zinc-400 focus:outline-none"
+                    />
+                  </div>
                 </div>
               </div>
 
-              <div>
-                <label
-                  htmlFor="reg-phone"
-                  className="block text-xs font-semibold text-zinc-700 mb-1"
-                >
-                  Nomor WhatsApp *
-                </label>
-                <div className="flex items-center gap-2.5 rounded-xl border border-zinc-300 focus-within:border-teal-800 bg-white px-3.5 h-11 transition-colors">
-                  <Phone className="w-4 h-4 text-zinc-400 shrink-0" />
+              {/* Alamat Pengiriman COD (Diisi sekali saat daftar) */}
+              <div className="rounded-2xl border border-zinc-200 bg-stone-50/70 p-4 space-y-3.5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <MapPin className="w-4 h-4 text-teal-800 shrink-0" />
+                    <div>
+                      <p className="text-xs font-bold text-zinc-900">
+                        Alamat Pengiriman COD Utama *
+                      </p>
+                      <p className="text-[11px] text-zinc-500">
+                        Nanti dapat diganti atau ditambah lewat menu Pengaturan di tab Profil.
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void handleQuickGpsFill(false)}
+                    disabled={gpsFilling}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-teal-800/30 bg-teal-50 hover:bg-teal-100 px-3 py-2 text-xs font-semibold text-teal-900 min-h-[38px] disabled:opacity-70 transition-colors shrink-0"
+                  >
+                    {gpsFilling ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                    ) : (
+                      <LocateFixed className="w-3.5 h-3.5 shrink-0" />
+                    )}
+                    <span>{gpsFilling ? 'Mendeteksi...' : 'Isi via GPS'}</span>
+                  </button>
+                </div>
+
+                {gpsFillMsg && (
+                  <div
+                    role={gpsFillStatus === 'warning' ? 'alert' : 'status'}
+                    className={`rounded-xl border px-3 py-2.5 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
+                      gpsFillStatus === 'warning'
+                        ? 'border-amber-200 bg-amber-50 text-amber-950'
+                        : 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                    }`}
+                  >
+                    <div className="flex items-start gap-2 min-w-0">
+                      {gpsFillStatus === 'warning' ? (
+                        <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                      ) : (
+                        <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+                      )}
+                      <span className="leading-relaxed break-words">{gpsFillMsg}</span>
+                    </div>
+                    {gpsFillStatus === 'warning' && gpsAlertInfo?.canRetry && (
+                      <button
+                        type="button"
+                        onClick={() => void handleQuickGpsFill(true)}
+                        disabled={gpsFilling}
+                        className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 px-3 py-1.5 text-xs font-semibold text-white whitespace-nowrap shrink-0 min-h-[36px]"
+                      >
+                        <LocateFixed className="w-3.5 h-3.5" />
+                        <span>Coba GPS</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                <div>
+                  <label
+                    htmlFor="reg-addr-label"
+                    className="block text-xs font-semibold text-zinc-700 mb-1"
+                  >
+                    Label Alamat *
+                  </label>
                   <input
-                    id="reg-phone"
-                    type="tel"
+                    id="reg-addr-label"
                     required
-                    value={regPhone}
-                    onChange={(e) => setRegPhone(e.target.value)}
-                    placeholder="081234567890"
-                    className="w-full min-w-0 bg-transparent text-sm text-zinc-900 placeholder:text-zinc-400 focus:outline-none"
+                    value={addrLabel}
+                    onChange={(e) => setAddrLabel(e.target.value)}
+                    placeholder="Contoh: Rumah / Kos / Kantor"
+                    className="w-full h-10 rounded-lg border border-zinc-300 bg-white px-3 text-sm text-zinc-900 focus:border-teal-800 focus:outline-none"
+                  />
+                </div>
+
+                <IndonesiaAddressFields
+                  compact
+                  province={addrProvince}
+                  regency={addrRegency}
+                  district={addrDistrict}
+                  village={addrVillage}
+                  streetAddress={addrStreet}
+                  storeRegencyHint={storeConfig.regency_name}
+                  onChange={(patch) => {
+                    if (patch.province !== undefined) setAddrProvince(patch.province);
+                    if (patch.regency !== undefined) setAddrRegency(patch.regency);
+                    if (patch.district !== undefined) setAddrDistrict(patch.district);
+                    if (patch.village !== undefined) setAddrVillage(patch.village);
+                    if (patch.streetAddress !== undefined)
+                      setAddrStreet(patch.streetAddress);
+                  }}
+                />
+
+                <div>
+                  <label
+                    htmlFor="reg-addr-landmark"
+                    className="block text-xs font-semibold text-zinc-700 mb-1"
+                  >
+                    Patokan Lokasi *
+                  </label>
+                  <input
+                    id="reg-addr-landmark"
+                    required
+                    minLength={3}
+                    value={addrLandmark}
+                    onChange={(e) => setAddrLandmark(e.target.value)}
+                    placeholder="Contoh: Rumah pagar hijau sebelah masjid"
+                    className="w-full h-10 rounded-lg border border-zinc-300 bg-white px-3 text-sm text-zinc-900 focus:border-teal-800 focus:outline-none"
+                  />
+                </div>
+
+                <div className="pt-1">
+                  <MapPinPicker
+                    latitude={addrLat}
+                    longitude={addrLng}
+                    storeLat={storeConfig.latitude}
+                    storeLng={storeConfig.longitude}
+                    confirmed={addrPinConfirmed}
+                    autoDetectGps={false}
+                    autoConfirmOnGps
+                    onChangeCoords={(lat, lng) => {
+                      setAddrLat(lat);
+                      setAddrLng(lng);
+                      setAddrPinConfirmed(false);
+                    }}
+                    onConfirmCoords={() => setAddrPinConfirmed(true)}
+                    onAutoFillAddress={applyResolvedGpsAddress}
                   />
                 </div>
               </div>
@@ -465,8 +889,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                 {loading && <Loader2 className="w-4 h-4 animate-spin" />}
                 <span>
                   {redirectedFromCheckout
-                    ? 'Daftar & Lanjut Checkout'
-                    : 'Daftar Akun Pembeli'}
+                    ? 'Simpan Alamat & Lanjut Checkout'
+                    : 'Simpan Alamat & Daftar'}
                 </span>
               </button>
             </form>
@@ -475,7 +899,9 @@ export const LoginPage: React.FC<LoginPageProps> = ({
           {step === 'otp' && (
             <form onSubmit={handleVerifyOtp} className="space-y-4">
               <div className="flex items-center justify-between gap-2 rounded-xl border border-zinc-200 bg-stone-50 px-3.5 py-2.5 text-xs">
-                <span className="text-zinc-700 font-medium truncate">{email.trim().toLowerCase()}</span>
+                <span className="text-zinc-700 font-medium truncate">
+                  {email.trim().toLowerCase()}
+                </span>
                 <button
                   type="button"
                   onClick={() => {
@@ -582,6 +1008,20 @@ export const LoginPage: React.FC<LoginPageProps> = ({
           </div>
         </div>
       )}
+
+      <GpsActivationModal
+        info={gpsModalInfo}
+        busy={gpsFilling}
+        retryNote={gpsRetryNote}
+        primaryColor={accent}
+        onRetry={() => {
+          void handleQuickGpsFill(true);
+        }}
+        onClose={() => {
+          setGpsModalInfo(null);
+          setGpsRetryNote(null);
+        }}
+      />
     </div>
   );
 };

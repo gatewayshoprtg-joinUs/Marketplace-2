@@ -163,6 +163,7 @@ export default function App() {
   const [buyerChatOpen, setBuyerChatOpen] = useState(false);
   const [buyerChatMode, setBuyerChatMode] = useState<'inbox' | 'thread'>('inbox');
   const [buyerChatThreadId, setBuyerChatThreadId] = useState<string | null>(null);
+  const [accountTabMode, setAccountTabMode] = useState<'overview' | 'settings'>('overview');
 
   useEffect(() => {
     if (splashDismissed || splashMinDone) return;
@@ -635,11 +636,20 @@ export default function App() {
         openLoginPage('checkout');
         return;
       }
+      if (next === 'account') {
+        setAccountTabMode('overview');
+      }
       setRoute(next);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     },
     [profile, openLoginPage]
   );
+
+  const handleOpenAddressSettings = useCallback(() => {
+    setAccountTabMode('settings');
+    setRoute('account');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
 
   useEffect(() => {
     if (authChecked && !profile && route === 'checkout') {
@@ -710,6 +720,7 @@ export default function App() {
         <LoginPage
           storeConfig={storeConfig}
           redirectedFromCheckout={isCheckoutRedirect}
+          detectedLocation={detectedLocation}
           backLabel={isCheckoutRedirect ? 'Kembali ke Keranjang' : 'Kembali ke Toko'}
           onBack={() => {
             const backTarget = isCheckoutRedirect ? 'cart' : 'home';
@@ -883,6 +894,10 @@ export default function App() {
             onBackToCart={() => handleNavigate('cart')}
             onBackToHome={() => handleNavigate('home')}
             onRequireLogin={() => openLoginPage('checkout')}
+            onOpenAddressSettings={handleOpenAddressSettings}
+            onAddressesChanged={async () => {
+              await loadAuthAndProfile();
+            }}
             onOrderCreated={(ord) => {
               setCart([]);
               setSelectedOrderId(ord.id);
@@ -916,6 +931,8 @@ export default function App() {
             storeConfig={storeConfig}
             addresses={addresses}
             detectedLocation={detectedLocation}
+            initialView={accountTabMode}
+            onViewChange={setAccountTabMode}
             onOpenLogin={() => openLoginPage('account')}
             onRefreshAuthAndData={async () => {
               await loadAuthAndProfile();

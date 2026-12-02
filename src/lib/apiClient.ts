@@ -67,6 +67,7 @@ const CATEGORIES_STORAGE_KEY = 'pasar_lokal_categories_v1';
 const VENUES_STORAGE_KEY = 'pasar_lokal_venues_v1';
 const ORDERS_STORAGE_KEY = 'pasar_lokal_orders_v1';
 const REVIEWS_STORAGE_KEY = 'pasar_lokal_reviews_v1';
+const ADDRESSES_STORAGE_KEY = 'pasar_lokal_addresses_v1';
 const CATALOG_SEED_VERSION_KEY = 'pasar_lokal_catalog_seed_version';
 const CURRENT_CATALOG_SEED_VERSION = '2026-12-01-variants-v4';
 
@@ -215,7 +216,9 @@ class DemoState {
   products: Product[] =
     readStoredArray<Product>(PRODUCTS_STORAGE_KEY) ||
     DEMO_PRODUCTS.map((p) => ({ ...p }));
-  addresses: Address[] = DEMO_ADDRESSES.map((a) => ({ ...a }));
+  addresses: Address[] =
+    readStoredArray<Address>(ADDRESSES_STORAGE_KEY) ||
+    DEMO_ADDRESSES.map((a) => ({ ...a }));
   orders: Order[] =
     readStoredArray<Order>(ORDERS_STORAGE_KEY) ||
     DEMO_ORDERS.map((o) => ({ ...o }));
@@ -365,6 +368,8 @@ function syncDemoStateFromStorage(): void {
     REVIEWS_STORAGE_KEY
   );
   if (storedReviews) demo.reviews = storedReviews;
+  const storedAddresses = readStoredArray<Address>(ADDRESSES_STORAGE_KEY);
+  if (storedAddresses) demo.addresses = storedAddresses;
   const storedSettings = readStoredDemoSettings();
   const storedBrand = readStoredBrandOverride();
   if (Object.keys(storedSettings).length > 0 || Object.keys(storedBrand).length > 0) {
@@ -536,6 +541,9 @@ export function registerDemoBuyer(
   const cleanName = payload.full_name.trim();
   const cleanPhone = payload.phone.trim();
   const cleanEmail = (payload.email || '').trim().toLowerCase();
+  const prevEmail = (demo.buyerProfile.email || '').trim().toLowerCase();
+  const isDifferentBuyer = Boolean(cleanEmail && prevEmail && cleanEmail !== prevEmail);
+
   const updatedProfile: Profile = {
     ...DEMO_BUYER_PROFILE,
     full_name: cleanName || DEMO_BUYER_PROFILE.full_name,
@@ -544,6 +552,10 @@ export function registerDemoBuyer(
     updated_at: new Date().toISOString(),
   };
   demo.buyerProfile = updatedProfile;
+  if (isDifferentBuyer) {
+    demo.addresses = [];
+    saveStoredArray(ADDRESSES_STORAGE_KEY, []);
+  }
   try {
     if (remember) {
       window.localStorage.setItem(
@@ -996,6 +1008,7 @@ export const apiClient = {
   async deleteMe(token?: string | null): Promise<void> {
     if (IS_DEMO_MODE) {
       demo.addresses = [];
+      saveStoredArray(ADDRESSES_STORAGE_KEY, []);
       demo.demoRole = 'guest';
       return;
     }
@@ -1005,6 +1018,7 @@ export const apiClient = {
   async listAddresses(token?: string | null): Promise<Address[]> {
     if (IS_DEMO_MODE) {
       if (demo.demoRole === 'guest') return [];
+      syncDemoStateFromStorage();
       return [...demo.addresses];
     }
     const res = await request<{ items: Address[] }>('/api/addresses', {}, token);
@@ -1016,11 +1030,18 @@ export const apiClient = {
     token?: string | null
   ): Promise<Address> {
     if (IS_DEMO_MODE) {
-      if (addr.is_primary) {
+      syncDemoStateFromStorage();
+      const shouldBePrimary = addr.is_primary || demo.addresses.length === 0;
+      if (shouldBePrimary) {
         demo.addresses = demo.addresses.map((a) => ({ ...a, is_primary: false }));
       }
-      const created: Address = { ...addr, id: `addr-${Date.now()}` };
+      const created: Address = {
+        ...addr,
+        is_primary: shouldBePrimary,
+        id: `addr-${Date.now()}`,
+      };
       demo.addresses.unshift(created);
+      saveStoredArray(ADDRESSES_STORAGE_KEY, demo.addresses);
       return created;
     }
     return request<Address>(
@@ -1036,13 +1057,19 @@ export const apiClient = {
     token?: string | null
   ): Promise<Address> {
     if (IS_DEMO_MODE) {
-      if (addr.is_primary) {
-        demo.addresses = demo.addresses.map((a) => ({ ...a, is_primary: false }));
-      }
+      syncDemoStateFromStorage();
       const idx = demo.addresses.findIndex((a) => a.id === id);
       if (idx === -1) throw new ApiError(404, 'NOT_FOUND', 'Alamat tidak ditemukan.');
-      const updated: Address = { ...addr, id };
+      const shouldBePrimary = addr.is_primary || demo.addresses.length === 1;
+      if (shouldBePrimary) {
+        demo.addresses = demo.addresses.map((a) => ({ ...a, is_primary: false }));
+      }
+      const updated: Address = { ...addr, is_primary: shouldBePrimary, id };
       demo.addresses[idx] = updated;
+      if (!demo.addresses.some((a) => a.is_primary) && demo.addresses.length > 0) {
+        demo.addresses[0] = { ...demo.addresses[0], is_primary: true };
+      }
+      saveStoredArray(ADDRESSES_STORAGE_KEY, demo.addresses);
       return updated;
     }
     return request<Address>(
@@ -1052,9 +1079,27 @@ export const apiClient = {
     );
   },
 
+  async setActiveAddress(
+    id: string,
+    currentAddresses: Address[],
+    token?: string | null
+  ): Promise<Address> {
+    const target = currentAddresses.find((a) => a.id === id);
+    if (!target) {
+      throw new ApiError(404, 'NOT_FOUND', 'Alamat tidak ditemukan.');
+    }
+    const { id: _id, user_id: _uid, ...rest } = target;
+    return this.updateAddress(id, { ...rest, is_primary: true }, token);
+  },
+
   async deleteAddress(id: string, token?: string | null): Promise<void> {
     if (IS_DEMO_MODE) {
+      syncDemoStateFromStorage();
       demo.addresses = demo.addresses.filter((a) => a.id !== id);
+      if (demo.addresses.length > 0 && !demo.addresses.some((a) => a.is_primary)) {
+        demo.addresses[0] = { ...demo.addresses[0], is_primary: true };
+      }
+      saveStoredArray(ADDRESSES_STORAGE_KEY, demo.addresses);
       return;
     }
     await request(`/api/addresses/${id}`, { method: 'DELETE' }, token);
