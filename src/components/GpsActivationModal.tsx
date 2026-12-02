@@ -6,11 +6,14 @@ import {
   ShieldAlert,
   X,
 } from 'lucide-react';
-import { GeolocationErrorInfo, tryTriggerNativeGpsBridge } from '../lib/indonesiaRegions';
+import {
+  GeolocationErrorInfo,
+} from '../lib/indonesiaRegions';
 
 interface GpsActivationModalProps {
   info: GeolocationErrorInfo | null;
   busy?: boolean;
+  retryNote?: string | null;
   primaryColor?: string;
   onRetry: () => void;
   onClose: () => void;
@@ -19,6 +22,7 @@ interface GpsActivationModalProps {
 export const GpsActivationModal: React.FC<GpsActivationModalProps> = ({
   info,
   busy = false,
+  retryNote,
   primaryColor,
   onRetry,
   onClose,
@@ -27,11 +31,6 @@ export const GpsActivationModal: React.FC<GpsActivationModalProps> = ({
 
   const accent = primaryColor || '#0F4C46';
   const isDenied = info.kind === 'permission_denied';
-
-  const handleActivateClick = () => {
-    tryTriggerNativeGpsBridge();
-    onRetry();
-  };
 
   return (
     <div
@@ -92,6 +91,15 @@ export const GpsActivationModal: React.FC<GpsActivationModalProps> = ({
           </div>
         )}
 
+        {retryNote && (
+          <div
+            role="status"
+            className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-900 leading-relaxed"
+          >
+            {retryNote}
+          </div>
+        )}
+
         <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2.5 pt-1">
           <button
             type="button"
@@ -105,9 +113,9 @@ export const GpsActivationModal: React.FC<GpsActivationModalProps> = ({
             <button
               type="button"
               disabled={busy}
-              onClick={handleActivateClick}
+              onClick={onRetry}
               style={{ backgroundColor: accent }}
-              className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl px-5 py-2.5 text-xs sm:text-sm font-bold text-white shadow-sm hover:opacity-95 disabled:opacity-70 min-h-[46px]"
+              className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl px-5 py-2.5 text-xs sm:text-sm font-bold text-white shadow-sm hover:opacity-95 disabled:opacity-75 min-h-[46px]"
             >
               {busy ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
@@ -115,7 +123,7 @@ export const GpsActivationModal: React.FC<GpsActivationModalProps> = ({
                 <LocateFixed className="w-4 h-4" />
               )}
               <span>
-                {busy ? 'Meminta Akses GPS...' : 'Aktifkan & Deteksi GPS'}
+                {busy ? 'Mendeteksi Lokasi...' : 'Aktifkan & Deteksi GPS'}
               </span>
             </button>
           )}

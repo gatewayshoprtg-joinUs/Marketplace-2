@@ -31,11 +31,17 @@ import {
   GeolocationErrorInfo,
   ResolvedIndonesiaAddress,
   analyzeGeolocationError,
-  getAccurateGpsCoordinates,
   normalizeRegionText,
+  requestLocationSmart,
   reverseGeocodeIndonesia,
   tryTriggerNativeGpsBridge,
 } from '../lib/indonesiaRegions';
+import {
+  formatVariantDisplayLabel,
+  getCartItemKey,
+  getEffectiveCartPrice,
+  getEffectiveCartStock,
+} from '../lib/variants';
 
 interface CartAndCheckoutPageProps {
   mode: 'cart' | 'checkout';
@@ -45,8 +51,8 @@ interface CartAndCheckoutPageProps {
   storeConfig: PublicStoreConfig;
   addresses: Address[];
   detectedLocation?: DetectedGpsLocation | null;
-  onChangeQty: (productId: string, qty: number) => void;
-  onRemoveItem: (productId: string) => void;
+  onChangeQty: (productId: string, qty: number, variantId?: string | null) => void;
+  onRemoveItem: (productId: string, variantId?: string | null) => void;
   onProceedToCheckout: () => void;
   onBackToCart: () => void;
   onBackToHome: () => void;
@@ -74,7 +80,7 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
   onOrderCreated,
 }) => {
   const subtotal = cart.reduce(
-    (sum, it) => sum + it.product.price_idr * it.quantity,
+    (sum, it) => sum + getEffectiveCartPrice(it) * it.quantity,
     0
   );
 
@@ -98,7 +104,7 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
   // Quote disimpan bersama key-nya, sehingga quote lama otomatis dianggap
   // tidak berlaku saat koordinat atau isi keranjang berubah.
   const cartSignature = cart
-    .map((c) => `${c.product.id}:${c.quantity}`)
+    .map((c) => `${c.product.id}:${c.variant?.id ?? ''}:${c.quantity}`)
     .join('|');
   const quoteKey = `${latitude ?? ''},${longitude ?? ''}|${cartSignature}`;
 
@@ -120,6 +126,7 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
   const [gpsFillStatus, setGpsFillStatus] = useState<'success' | 'warning' | null>(null);
   const [gpsAlertInfo, setGpsAlertInfo] = useState<GeolocationErrorInfo | null>(null);
   const [gpsModalInfo, setGpsModalInfo] = useState<GeolocationErrorInfo | null>(null);
+  const [gpsRetryNote, setGpsRetryNote] = useState<string | null>(null);
   const hasAppliedDetectedRef = useRef(false);
   const lastAutoRetryRef = useRef(0);
 
@@ -157,6 +164,7 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
     setGpsFillStatus(null);
     setGpsAlertInfo(null);
     setGpsModalInfo(null);
+    setGpsRetryNote(null);
     setQuote(null);
     setQuoteError(null);
   };
@@ -209,7 +217,7 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode, detectedLocation]);
 
-  const handleQuickGpsFill = async () => {
+  const handleQuickGpsFill = async (fromActivation = false) => {
     if (gpsFilling) return;
     if (typeof window !== 'undefined' && window.isSecureContext === false) {
       const info = analyzeGeolocationError(new Error('secure origin'));
@@ -217,37 +225,64 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
       setGpsFillMsg(info.message);
       setGpsAlertInfo(info);
       setGpsModalInfo(info);
+      setGpsRetryNote(null);
       return;
     }
-    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+    if (
+      !fromActivation &&
+      (typeof navigator === 'undefined' || !navigator.geolocation)
+    ) {
       const info = analyzeGeolocationError(new Error('UNSUPPORTED'));
       setGpsFillStatus('warning');
       setGpsFillMsg(info.message);
       setGpsAlertInfo(info);
       setGpsModalInfo(info);
+      setGpsRetryNote(null);
       return;
     }
+
     hasAppliedDetectedRef.current = true;
     setGpsFilling(true);
-    setGpsFillMsg(null);
-    setGpsFillStatus(null);
+    setGpsRetryNote(null);
+    if (!fromActivation) {
+      setGpsFillMsg(null);
+      setGpsFillStatus(null);
+    }
+
     try {
-      const { lat, lng } = await getAccurateGpsCoordinates({ fresh: true });
-      setLatitude(lat);
-      setLongitude(lng);
+      const result = await requestLocationSmart({
+        fresh: true,
+        allowNetworkFallback: fromActivation,
+      });
+
+      setLatitude(result.lat);
+      setLongitude(result.lng);
       setPinConfirmed(true);
       setGpsAlertInfo(null);
       setGpsModalInfo(null);
+      setGpsRetryNote(null);
       setQuote(null);
       setQuoteError(null);
 
-      let resolved: ResolvedIndonesiaAddress | null = null;
-      try {
-        resolved = await reverseGeocodeIndonesia(lat, lng);
-      } catch {
-        resolved = null;
+      let resolved: ResolvedIndonesiaAddress | null =
+        result.preResolvedAddress ?? null;
+      if (!resolved) {
+        try {
+          resolved = await reverseGeocodeIndonesia(result.lat, result.lng);
+        } catch {
+          resolved = null;
+        }
       }
-      if (resolved) {
+
+      if (result.source === 'network') {
+        if (resolved) {
+          applyResolvedGpsAddress(resolved);
+        }
+        setGpsFillStatus('warning');
+        setGpsFillMsg(
+          'Lokasi wilayah terdeteksi otomatis via jaringan karena izin GPS presisi browser sedang dibatasi. Pastikan detail jalan & geser pin peta ke titik rumah Anda.'
+        );
+      } else if (resolved) {
         applyResolvedGpsAddress(resolved);
         setGpsFillStatus('success');
         setGpsFillMsg(
@@ -261,13 +296,23 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
       }
     } catch (err) {
       const info = analyzeGeolocationError(err);
-      if (info.kind === 'gps_off' || info.kind === 'permission_denied') {
+      if (
+        !fromActivation &&
+        (info.kind === 'gps_off' || info.kind === 'permission_denied')
+      ) {
         tryTriggerNativeGpsBridge();
       }
       setGpsFillStatus('warning');
       setGpsFillMsg(info.message);
       setGpsAlertInfo(info);
       setGpsModalInfo(info);
+      if (fromActivation) {
+        setGpsRetryNote(
+          'Browser/perangkat masih menolak akses GPS dan deteksi jaringan belum merespons. Pastikan GPS & internet aktif, izinkan Lokasi di setelan browser, atau ketuk Isi Manual.'
+        );
+      } else {
+        setGpsRetryNote(null);
+      }
     } finally {
       setGpsFilling(false);
     }
@@ -319,6 +364,7 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
     setGpsFillStatus(null);
     setGpsAlertInfo(null);
     setGpsModalInfo(null);
+    setGpsRetryNote(null);
     setQuote(null);
     setQuoteError(null);
   };
@@ -340,6 +386,7 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
         {
           items: cart.map((c) => ({
             product_id: c.product.id,
+            variant_id: c.variant?.id,
             quantity: c.quantity,
           })),
           latitude,
@@ -412,7 +459,7 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
       onRequireLogin();
       return;
     }
-    if (cart.some((c) => c.quantity > c.product.stock)) {
+    if (cart.some((c) => c.quantity > getEffectiveCartStock(c))) {
       setSubmitError(
         'Ada barang yang melebihi stok. Kembali ke keranjang untuk menyesuaikan jumlah.'
       );
@@ -472,6 +519,7 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
         {
           items: cart.map((c) => ({
             product_id: c.product.id,
+            variant_id: c.variant?.id,
             quantity: c.quantity,
           })),
           recipient_name: recipientName.trim(),
@@ -556,72 +604,91 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
           <div className="lg:col-span-2 space-y-3">
-            {cart.map(({ product, quantity }) => (
-              <div
-                key={product.id}
-                className="flex gap-3 sm:gap-3.5 rounded-xl bg-white border border-zinc-200 p-3 sm:p-3.5"
-              >
-                <img
-                  src={product.image_url}
-                  alt={product.name}
-                  referrerPolicy="no-referrer"
-                  className="h-20 w-20 sm:w-24 rounded-lg object-cover bg-stone-100 shrink-0"
-                />
-                <div className="flex-1 min-w-0">
-                  <h2 className="text-sm font-semibold text-zinc-900 line-clamp-2 break-words">
-                    {product.name}
-                  </h2>
-                  <p className="mt-1 text-sm font-bold text-zinc-900 font-mono tabular-nums">
-                    {formatRupiah(product.price_idr)}
-                    <span className="text-xs font-sans font-normal text-zinc-500">
-                      {' '}
-                      / {product.unit}
-                    </span>
-                  </p>
-                  {quantity > product.stock && (
-                    <p className="mt-1 text-xs font-semibold text-rose-700">
-                      {product.stock <= 0
-                        ? 'Stok habis. Hapus barang ini dari keranjang.'
-                        : `Stok tersisa ${product.stock}. Kurangi jumlah pesanan.`}
-                    </p>
-                  )}
-                  <div className="mt-2.5 flex items-center justify-between gap-2">
-                    <div className="flex items-center rounded-lg border border-zinc-200 bg-stone-50">
-                      <button
-                        type="button"
-                        disabled={quantity <= 1}
-                        aria-label="Kurangi jumlah"
-                        onClick={() => onChangeQty(product.id, quantity - 1)}
-                        className="flex h-10 w-10 items-center justify-center text-zinc-700 hover:text-zinc-900 disabled:opacity-40"
-                      >
-                        <Minus className="w-4 h-4" />
-                      </button>
-                      <span className="w-8 text-center text-sm font-bold text-zinc-900 tabular-nums">
-                        {quantity}
+            {cart.map((item) => {
+              const { product, variant, quantity } = item;
+              const itemKey = getCartItemKey(product.id, variant?.id);
+              const unitPrice = getEffectiveCartPrice(item);
+              const maxStock = getEffectiveCartStock(item);
+              const variantLabel = variant
+                ? formatVariantDisplayLabel(product.variant_group_name, variant.name)
+                : '';
+
+              return (
+                <div
+                  key={itemKey}
+                  className="flex gap-3 sm:gap-3.5 rounded-xl bg-white border border-zinc-200 p-3 sm:p-3.5"
+                >
+                  <img
+                    src={product.image_url}
+                    alt={product.name}
+                    referrerPolicy="no-referrer"
+                    className="h-20 w-20 sm:w-24 rounded-lg object-cover bg-stone-100 shrink-0"
+                  />
+                  <div className="flex-1 min-w-0">
+                    <h2 className="text-sm font-semibold text-zinc-900 line-clamp-2 break-words">
+                      {product.name}
+                    </h2>
+                    {variantLabel && (
+                      <span className="mt-1 inline-flex items-center rounded-md border border-teal-200 bg-teal-50 px-2 py-0.5 text-[11px] font-semibold text-teal-900">
+                        {variantLabel}
                       </span>
+                    )}
+                    <p className="mt-1 text-sm font-bold text-zinc-900 font-mono tabular-nums">
+                      {formatRupiah(unitPrice)}
+                      <span className="text-xs font-sans font-normal text-zinc-500">
+                        {' '}
+                        / {product.unit}
+                      </span>
+                    </p>
+                    {quantity > maxStock && (
+                      <p className="mt-1 text-xs font-semibold text-rose-700">
+                        {maxStock <= 0
+                          ? 'Stok varian ini habis. Hapus barang ini dari keranjang.'
+                          : `Stok tersisa ${maxStock}. Kurangi jumlah pesanan.`}
+                      </p>
+                    )}
+                    <div className="mt-2.5 flex items-center justify-between gap-2">
+                      <div className="flex items-center rounded-lg border border-zinc-200 bg-stone-50">
+                        <button
+                          type="button"
+                          disabled={quantity <= 1}
+                          aria-label="Kurangi jumlah"
+                          onClick={() =>
+                            onChangeQty(product.id, quantity - 1, variant?.id ?? null)
+                          }
+                          className="flex h-10 w-10 items-center justify-center text-zinc-700 hover:text-zinc-900 disabled:opacity-40"
+                        >
+                          <Minus className="w-4 h-4" />
+                        </button>
+                        <span className="w-8 text-center text-sm font-bold text-zinc-900 tabular-nums">
+                          {quantity}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={quantity >= maxStock}
+                          aria-label="Tambah jumlah"
+                          onClick={() =>
+                            onChangeQty(product.id, quantity + 1, variant?.id ?? null)
+                          }
+                          className="flex h-10 w-10 items-center justify-center text-zinc-700 hover:text-zinc-900 disabled:opacity-40"
+                        >
+                          <Plus className="w-4 h-4" />
+                        </button>
+                      </div>
+
                       <button
                         type="button"
-                        disabled={quantity >= product.stock}
-                        aria-label="Tambah jumlah"
-                        onClick={() => onChangeQty(product.id, quantity + 1)}
-                        className="flex h-10 w-10 items-center justify-center text-zinc-700 hover:text-zinc-900 disabled:opacity-40"
+                        onClick={() => onRemoveItem(product.id, variant?.id ?? null)}
+                        aria-label={`Hapus ${product.name}`}
+                        className="flex h-10 w-10 items-center justify-center rounded-lg text-rose-700 hover:bg-rose-50 transition-colors"
                       >
-                        <Plus className="w-4 h-4" />
+                        <Trash2 className="w-4 h-4" />
                       </button>
                     </div>
-
-                    <button
-                      type="button"
-                      onClick={() => onRemoveItem(product.id)}
-                      aria-label={`Hapus ${product.name}`}
-                      className="flex h-10 w-10 items-center justify-center rounded-lg text-rose-700 hover:bg-rose-50 transition-colors"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
                   </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
 
           <div className="rounded-2xl bg-white border border-zinc-200 p-5 space-y-4">
@@ -640,7 +707,7 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
             </p>
             <button
               type="button"
-              disabled={cart.some((c) => c.quantity > c.product.stock)}
+              disabled={cart.some((c) => c.quantity > getEffectiveCartStock(c))}
               onClick={() => {
                 if (!profile) {
                   onRequireLogin();
@@ -737,7 +804,7 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
                 <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full sm:w-auto">
                   <button
                     type="button"
-                    onClick={handleQuickGpsFill}
+                    onClick={() => void handleQuickGpsFill(false)}
                     disabled={gpsFilling}
                     className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-teal-800/30 bg-teal-50 hover:bg-teal-100 px-3 py-2 text-xs font-semibold text-teal-900 min-h-[42px] disabled:opacity-70 transition-colors whitespace-nowrap"
                   >
@@ -789,8 +856,7 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        tryTriggerNativeGpsBridge();
-                        void handleQuickGpsFill();
+                        void handleQuickGpsFill(true);
                       }}
                       disabled={gpsFilling}
                       className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 px-3 py-2 text-xs font-semibold text-white whitespace-nowrap shrink-0 min-h-[38px] disabled:opacity-60"
@@ -918,12 +984,16 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
 
             <div className="space-y-2 text-xs text-zinc-600 border-b border-zinc-100 pb-3">
               {cart.map((c) => (
-                <div key={c.product.id} className="flex justify-between gap-2">
+                <div
+                  key={getCartItemKey(c.product.id, c.variant?.id)}
+                  className="flex justify-between gap-2"
+                >
                   <span className="min-w-0 break-words">
-                    {c.product.name} × {c.quantity}
+                    {c.product.name}
+                    {c.variant ? ` (${c.variant.name})` : ''} × {c.quantity}
                   </span>
                   <span className="font-semibold text-zinc-900 font-mono tabular-nums shrink-0">
-                    {formatRupiah(c.product.price_idr * c.quantity)}
+                    {formatRupiah(getEffectiveCartPrice(c) * c.quantity)}
                   </span>
                 </div>
               ))}
@@ -1056,11 +1126,15 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
       <GpsActivationModal
         info={gpsModalInfo}
         busy={gpsFilling}
+        retryNote={gpsRetryNote}
         primaryColor={storeConfig.primary_color}
         onRetry={() => {
-          void handleQuickGpsFill();
+          void handleQuickGpsFill(true);
         }}
-        onClose={() => setGpsModalInfo(null)}
+        onClose={() => {
+          setGpsModalInfo(null);
+          setGpsRetryNote(null);
+        }}
       />
     </div>
   );

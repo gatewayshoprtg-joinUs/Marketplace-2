@@ -1,7 +1,9 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
+  Check,
   CheckCircle2,
+  Layers,
   MessageSquareText,
   Minus,
   Package,
@@ -13,8 +15,10 @@ import {
   Truck,
 } from 'lucide-react';
 import {
+  CartItem,
   Product,
   ProductReviewListResponse,
+  ProductVariant,
   Profile,
   PublicStoreConfig,
   ReviewEligibilityResponse,
@@ -22,16 +26,18 @@ import {
 import { ApiError, apiClient } from '../lib/apiClient';
 import { formatRupiah, formatTanggalID } from '../lib/format';
 import { compressImageFile } from '../lib/imageCompression';
+import { getActiveVariants, getCartItemKey } from '../lib/variants';
 
 interface ProductDetailPageProps {
   product: Product;
   venueName?: string;
   storeConfig: PublicStoreConfig;
+  cart?: CartItem[];
   currentCartQty: number;
   profile: Profile | null;
   accessToken: string | null;
   onBack: () => void;
-  onAddQty: (product: Product, qty: number) => void;
+  onAddQty: (product: Product, qty: number, variant?: ProductVariant | null) => void;
   onGoToCart: () => void;
   onRequireLogin: () => void;
   onReviewsUpdated?: () => void;
@@ -49,6 +55,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   product,
   venueName,
   storeConfig,
+  cart = [],
   currentCartQty,
   profile,
   accessToken,
@@ -59,6 +66,12 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   onReviewsUpdated,
 }) => {
   const accent = storeConfig.primary_color || '#0F4C46';
+  const activeVariants = useMemo(() => getActiveVariants(product), [product]);
+  const hasVariants = activeVariants.length > 0;
+  const [selectedVariantId, setSelectedVariantId] = useState<string | null>(() => {
+    const firstInStock = activeVariants.find((v) => v.stock > 0);
+    return (firstInStock || activeVariants[0])?.id || null;
+  });
   const [qty, setQty] = useState(1);
   const [imgError, setImgError] = useState(false);
   const [addedFeedback, setAddedFeedback] = useState(false);
@@ -77,8 +90,39 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   const [reviewError, setReviewError] = useState<string | null>(null);
   const [reviewSuccess, setReviewSuccess] = useState<string | null>(null);
 
-  const maxAddable = Math.max(0, product.stock - currentCartQty);
-  const outOfStock = product.stock <= 0;
+  useEffect(() => {
+    if (!hasVariants) {
+      setSelectedVariantId(null);
+      return;
+    }
+    const stillValid = activeVariants.some((v) => v.id === selectedVariantId);
+    if (!stillValid) {
+      const firstInStock = activeVariants.find((v) => v.stock > 0);
+      setSelectedVariantId((firstInStock || activeVariants[0])?.id || null);
+    }
+  }, [hasVariants, activeVariants, selectedVariantId]);
+
+  const selectedVariant = useMemo(() => {
+    if (!hasVariants) return null;
+    return (
+      activeVariants.find((v) => v.id === selectedVariantId) || activeVariants[0]
+    );
+  }, [hasVariants, activeVariants, selectedVariantId]);
+
+  const activePrice = selectedVariant ? selectedVariant.price_idr : product.price_idr;
+  const activeStock = selectedVariant ? selectedVariant.stock : product.stock;
+
+  const variantCartQty = useMemo(() => {
+    if (!hasVariants || !selectedVariant) return currentCartQty;
+    const key = getCartItemKey(product.id, selectedVariant.id);
+    const matched = cart.find(
+      (c) => getCartItemKey(c.product.id, c.variant?.id) === key
+    );
+    return matched ? matched.quantity : 0;
+  }, [hasVariants, selectedVariant, cart, product.id, currentCartQty]);
+
+  const maxAddable = Math.max(0, activeStock - variantCartQty);
+  const outOfStock = activeStock <= 0;
 
   const loadReviewsAndEligibility = useCallback(async () => {
     setReviewsLoading(true);
@@ -116,7 +160,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   const handleAdd = () => {
     if (maxAddable <= 0) return;
     const addCount = Math.min(qty, maxAddable);
-    onAddQty(product, addCount);
+    onAddQty(product, addCount, selectedVariant);
     setQty(1);
     setAddedFeedback(true);
     setTimeout(() => setAddedFeedback(false), 1800);
@@ -191,7 +235,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
             type="button"
             onClick={async () => {
               const shareUrl = window.location.href;
-              const shareText = `Belanja ${product.name} (${formatRupiah(product.price_idr)}) di ${storeConfig.store_name}. Cek selengkapnya: ${shareUrl}`;
+              const shareText = `Belanja ${product.name}${selectedVariant ? ` (${selectedVariant.name})` : ''} (${formatRupiah(activePrice)}) di ${storeConfig.store_name}. Cek selengkapnya: ${shareUrl}`;
               if (navigator.share) {
                 try {
                   await navigator.share({
@@ -278,15 +322,103 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
               </div>
 
               <p className="mt-3 font-display text-2xl font-bold text-zinc-900 tabular-nums">
-                {formatRupiah(product.price_idr)}
+                {formatRupiah(activePrice)}
               </p>
               <p className="mt-1 text-xs font-medium text-zinc-600 tabular-nums">
                 {outOfStock
-                  ? 'Stok saat ini habis'
-                  : `Stok tersedia: ${product.stock} ${product.unit}`}
-                {currentCartQty > 0 && ` (${currentCartQty} sudah di keranjang)`}
+                  ? `Stok${selectedVariant ? ` varian ${selectedVariant.name}` : ''} saat ini habis`
+                  : `Stok tersedia: ${activeStock} ${product.unit}`}
+                {variantCartQty > 0 && ` (${variantCartQty} sudah di keranjang)`}
               </p>
             </div>
+
+            {hasVariants && (
+              <div className="border-t border-zinc-100 pt-4 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="inline-flex items-center gap-1.5 text-xs font-bold text-zinc-800 uppercase tracking-wider">
+                    <Layers className="w-3.5 h-3.5 text-teal-800" />
+                    <span>Pilih {product.variant_group_name || 'Varian'}</span>
+                  </h2>
+                  {selectedVariant && (
+                    <span className="text-xs font-semibold text-teal-800">
+                      {selectedVariant.name}
+                    </span>
+                  )}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {activeVariants.map((variant) => {
+                    const isSelected = selectedVariant?.id === variant.id;
+                    const vOutOfStock = variant.stock <= 0;
+                    const vInCart =
+                      cart.find(
+                        (c) =>
+                          getCartItemKey(c.product.id, c.variant?.id) ===
+                          getCartItemKey(product.id, variant.id)
+                      )?.quantity || 0;
+                    return (
+                      <button
+                        key={variant.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedVariantId(variant.id);
+                          setQty(1);
+                        }}
+                        style={
+                          isSelected
+                            ? {
+                                borderColor: accent,
+                                backgroundColor: '#F0FDFA',
+                              }
+                            : undefined
+                        }
+                        className={`relative flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition-all min-h-[48px] ${
+                          isSelected
+                            ? 'ring-1 ring-teal-700/20 shadow-xs'
+                            : 'border-zinc-200 bg-white hover:border-zinc-300 hover:bg-stone-50'
+                        } ${vOutOfStock ? 'opacity-60' : ''}`}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-xs font-bold text-zinc-900 truncate">
+                              {variant.name}
+                            </span>
+                            {vInCart > 0 && (
+                              <span className="rounded-full bg-teal-100 px-1.5 py-0.5 text-[10px] font-bold text-teal-900 tabular-nums shrink-0">
+                                {vInCart}x
+                              </span>
+                            )}
+                          </div>
+                          <div className="mt-0.5 flex items-center gap-2 text-[11px] tabular-nums">
+                            <span className="font-mono font-semibold text-zinc-800">
+                              {formatRupiah(variant.price_idr)}
+                            </span>
+                            <span
+                              className={
+                                vOutOfStock
+                                  ? 'text-rose-700 font-semibold'
+                                  : variant.stock <= 5
+                                  ? 'text-amber-700 font-semibold'
+                                  : 'text-zinc-500'
+                              }
+                            >
+                              {vOutOfStock ? '· Habis' : `· Stok ${variant.stock}`}
+                            </span>
+                          </div>
+                        </div>
+                        {isSelected && (
+                          <span
+                            style={{ backgroundColor: accent }}
+                            className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-white"
+                          >
+                            <Check className="w-3 h-3" strokeWidth={3} />
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             <div className="border-t border-zinc-100 pt-4">
               <h2 className="text-xs font-bold text-zinc-800 uppercase tracking-wider">
@@ -483,7 +615,12 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                     Masuk dengan Google
                   </button>
                 </div>
-              ) : eligibility && !eligibility.can_review ? (
+              ) : reviewsLoading || !eligibility ? (
+                <div className="space-y-2.5 py-2">
+                  <div className="h-4 w-36 rounded bg-stone-100 animate-pulse" />
+                  <div className="h-16 w-full rounded-lg bg-stone-100 animate-pulse" />
+                </div>
+              ) : !eligibility.can_review ? (
                 <div className="space-y-3">
                   <div className="rounded-lg bg-stone-50 border border-zinc-200 p-3.5 text-xs text-zinc-600 leading-relaxed">
                     {eligibility.reason ||
@@ -521,7 +658,11 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 </div>
               ) : (
                 <form onSubmit={handleSubmitReview} className="space-y-3.5">
-                  {eligibility?.already_reviewed && (
+                  <div className="rounded-lg border border-zinc-200 bg-stone-50 px-3 py-2 text-xs text-zinc-700">
+                    Produk yang diulas:{' '}
+                    <strong className="text-zinc-900">{product.name}</strong>
+                  </div>
+                  {eligibility.already_reviewed && (
                     <p className="rounded-lg bg-teal-50 border border-teal-200 px-3 py-2 text-xs text-teal-900 leading-relaxed">
                       Anda memiliki pembelian baru yang telah selesai. Silakan tulis ulasan baru untuk pesanan terbaru Anda.
                     </p>

@@ -9,11 +9,16 @@ import {
   Category,
   Order,
   Product,
+  ProductVariant,
   Profile,
   PublicStoreConfig,
   ShoppingVenue,
 } from './types/marketplace';
 import { apiClient } from './lib/apiClient';
+import {
+  getCartItemKey,
+  getDefaultVariant,
+} from './lib/variants';
 import { DEFAULT_VENUES, resolveProductVenueSlug } from './lib/venues';
 import { supabase } from './lib/supabase';
 import { AppRoute, Navbar } from './components/Navbar';
@@ -255,7 +260,7 @@ export default function App() {
   const cartQuantities = useMemo(() => {
     const map: Record<string, number> = {};
     cart.forEach((c) => {
-      map[c.product.id] = c.quantity;
+      map[c.product.id] = (map[c.product.id] || 0) + c.quantity;
     });
     return map;
   }, [cart]);
@@ -265,35 +270,76 @@ export default function App() {
     [cart]
   );
 
-  const handleAddToCart = (product: Product, qtyToAdd = 1) => {
+  const handleAddToCart = (
+    product: Product,
+    qtyToAdd = 1,
+    variant?: ProductVariant | null
+  ) => {
+    const resolvedVariant =
+      variant !== undefined ? variant : getDefaultVariant(product);
+    const maxStock = resolvedVariant ? resolvedVariant.stock : product.stock;
+    if (maxStock <= 0) return;
+
+    const targetKey = getCartItemKey(product.id, resolvedVariant?.id);
     setCart((prev) => {
-      const idx = prev.findIndex((i) => i.product.id === product.id);
+      const idx = prev.findIndex(
+        (i) => getCartItemKey(i.product.id, i.variant?.id) === targetKey
+      );
       if (idx === -1) {
-        return [...prev, { product, quantity: Math.min(qtyToAdd, product.stock) }];
+        return [
+          ...prev,
+          {
+            product,
+            variant: resolvedVariant || null,
+            quantity: Math.min(qtyToAdd, maxStock),
+          },
+        ];
       }
       const next = [...prev];
-      const newQty = Math.min(product.stock, next[idx].quantity + qtyToAdd);
-      next[idx] = { ...next[idx], product, quantity: newQty };
+      const newQty = Math.min(maxStock, next[idx].quantity + qtyToAdd);
+      next[idx] = {
+        ...next[idx],
+        product,
+        variant: resolvedVariant || null,
+        quantity: newQty,
+      };
       return next;
     });
   };
 
-  const handleChangeCartQty = (productId: string, qty: number) => {
+  const handleChangeCartQty = (
+    productId: string,
+    qty: number,
+    variantId?: string | null
+  ) => {
+    const matchItem = (i: CartItem) =>
+      variantId !== undefined
+        ? getCartItemKey(i.product.id, i.variant?.id) ===
+          getCartItemKey(productId, variantId)
+        : i.product.id === productId;
+
     if (qty <= 0) {
-      setCart((prev) => prev.filter((i) => i.product.id !== productId));
+      setCart((prev) => prev.filter((i) => !matchItem(i)));
       return;
     }
     setCart((prev) =>
-      prev.map((i) =>
-        i.product.id === productId
-          ? { ...i, quantity: Math.min(qty, i.product.stock) }
-          : i
-      )
+      prev.map((i) => {
+        if (!matchItem(i)) return i;
+        const maxStock = i.variant ? i.variant.stock : i.product.stock;
+        return { ...i, quantity: Math.min(qty, maxStock) };
+      })
     );
   };
 
-  const handleRemoveCartItem = (productId: string) => {
-    setCart((prev) => prev.filter((i) => i.product.id !== productId));
+  const handleRemoveCartItem = (productId: string, variantId?: string | null) => {
+    setCart((prev) =>
+      prev.filter((i) =>
+        variantId !== undefined
+          ? getCartItemKey(i.product.id, i.variant?.id) !==
+            getCartItemKey(productId, variantId)
+          : i.product.id !== productId
+      )
+    );
   };
 
   const handleNavigate = (next: AppRoute) => {
@@ -463,11 +509,12 @@ export default function App() {
               )?.name
             }
             storeConfig={storeConfig}
+            cart={cart}
             currentCartQty={cartQuantities[selectedProduct.id] || 0}
             profile={profile}
             accessToken={accessToken}
             onBack={() => handleNavigate('home')}
-            onAddQty={(p, q) => handleAddToCart(p, q)}
+            onAddQty={(p, q, v) => handleAddToCart(p, q, v)}
             onGoToCart={() => handleNavigate('cart')}
             onRequireLogin={() => handleNavigate('account')}
             onReviewsUpdated={loadCatalogAndConfig}
@@ -512,15 +559,6 @@ export default function App() {
             onOpenOrderChat={handleOpenOrderChat}
             onOpenInbox={handleOpenBuyerInbox}
             getProductImage={(productId) => products.find((p) => p.id === productId)?.image_url}
-            onReviewProduct={(productId) => {
-              const found = products.find((p) => p.id === productId);
-              if (found) {
-                setSelectedProduct(found);
-                handleNavigate('product');
-              } else {
-                handleNavigate('home');
-              }
-            }}
           />
         )}
 

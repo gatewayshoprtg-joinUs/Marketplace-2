@@ -17,7 +17,7 @@ import {
   analyzeGeolocationError,
   checkGpsPermissionState,
   describeGeolocationError,
-  getAccurateGpsCoordinates,
+  requestLocationSmart,
   reverseGeocodeIndonesia,
   searchIndonesiaLocations,
   tryTriggerNativeGpsBridge,
@@ -132,6 +132,7 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
   const [gpsNotice, setGpsNotice] = useState<string | null>(null);
   const [gpsError, setGpsError] = useState<string | null>(null);
   const [gpsModalInfo, setGpsModalInfo] = useState<GeolocationErrorInfo | null>(null);
+  const [gpsRetryNote, setGpsRetryNote] = useState<string | null>(null);
   const [gpsAccuracyM, setGpsAccuracyM] = useState<number | null>(null);
   const [mapQuery, setMapQuery] = useState('');
   const [searchingMap, setSearchingMap] = useState(false);
@@ -281,7 +282,7 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
 
   // ---------- Minta lokasi GPS ----------
   const requestGpsLocation = useCallback(
-    (isAuto = false) => {
+    (isAuto = false, fromActivation = false) => {
       if (typeof window !== 'undefined' && window.isSecureContext === false) {
         setGpsError(
           'GPS hanya bisa dipakai lewat koneksi https. Buka halaman ini dengan alamat https.'
@@ -290,10 +291,14 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
           setGpsModalInfo(
             analyzeGeolocationError(new Error('Only secure origins are allowed'))
           );
+          setGpsRetryNote(null);
         }
         return;
       }
-      if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      if (
+        !fromActivation &&
+        (typeof navigator === 'undefined' || !navigator.geolocation)
+      ) {
         setGpsError(
           'Browser atau perangkat ini tidak mendukung deteksi lokasi GPS.'
         );
@@ -301,6 +306,7 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
           setGpsModalInfo(
             analyzeGeolocationError(new Error('Geolocation unsupported'))
           );
+          setGpsRetryNote(null);
         }
         return;
       }
@@ -309,14 +315,18 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
       lastGpsErrorCodeRef.current = null;
       setLocating(true);
       setManualLocating(!isAuto);
-      if (!isAuto) {
+      setGpsRetryNote(null);
+      if (!isAuto && !fromActivation) {
         setGpsNotice(null);
+        setGpsError(null);
+        setGpsModalInfo(null);
       }
-      setGpsError(null);
-      setGpsModalInfo(null);
 
-      getAccurateGpsCoordinates({ fresh: !isAuto })
-        .then(({ lat, lng, accuracy }) => {
+      requestLocationSmart({
+        fresh: !isAuto,
+        allowNetworkFallback: fromActivation,
+      })
+        .then(({ lat, lng, accuracy, source, preResolvedAddress }) => {
           if (seq !== gpsSeqRef.current) return;
           setLocating(false);
           setManualLocating(false);
@@ -331,12 +341,13 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
           const nextLat = roundCoord(lat);
           const nextLng = roundCoord(lng);
           const acc =
-            Number.isFinite(accuracy) && accuracy > 0
+            source === 'gps' && Number.isFinite(accuracy) && accuracy > 0
               ? Math.round(accuracy)
               : null;
 
           setGpsError(null);
           setGpsModalInfo(null);
+          setGpsRetryNote(null);
           setGpsAccuracyM(acc);
 
           upsertUserMarker(nextLat, nextLng, acc);
@@ -345,9 +356,29 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
           if (autoConfirmOnGps) {
             queueAutoConfirm(nextLat, nextLng);
           }
-          // Tidak di-await di dalam rantai GPS: error geocode tidak boleh
-          // tampil sebagai error GPS (sudah ditangani di fillAddressFromCoords).
-          void fillAddressFromCoords(nextLat, nextLng, 'gps');
+
+          if (source === 'network') {
+            if (preResolvedAddress) {
+              onAutoFillRef.current?.(preResolvedAddress);
+            } else {
+              void fillAddressFromCoords(nextLat, nextLng, 'gps');
+            }
+            setGpsNotice(
+              'Lokasi wilayah terisi otomatis via jaringan karena izin GPS presisi browser masih dibatasi. Geser pin peta ke titik rumah Anda.'
+            );
+            return;
+          }
+
+          if (preResolvedAddress) {
+            onAutoFillRef.current?.(preResolvedAddress);
+            setGpsNotice(
+              'Alamat dan titik GPS berhasil diisi otomatis. Anda tetap dapat mengeditnya manual.'
+            );
+          } else {
+            // Tidak di-await di dalam rantai GPS: error geocode tidak boleh
+            // tampil sebagai error GPS (sudah ditangani di fillAddressFromCoords).
+            void fillAddressFromCoords(nextLat, nextLng, 'gps');
+          }
         })
         .catch((err: unknown) => {
           if (seq !== gpsSeqRef.current) return;
@@ -357,10 +388,20 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
           setGpsError(gpsErrorMessage(err));
           if (!isAuto) {
             const info = analyzeGeolocationError(err);
-            if (info.kind === 'gps_off' || info.kind === 'permission_denied') {
+            if (
+              !fromActivation &&
+              (info.kind === 'gps_off' || info.kind === 'permission_denied')
+            ) {
               tryTriggerNativeGpsBridge();
             }
             setGpsModalInfo(info);
+            if (fromActivation) {
+              setGpsRetryNote(
+                'Browser/perangkat masih menolak akses GPS dan deteksi jaringan belum merespons. Pastikan GPS & internet aktif, izinkan Lokasi di setelan browser, atau ketuk Isi Manual.'
+              );
+            } else {
+              setGpsRetryNote(null);
+            }
           }
         });
     },
@@ -748,7 +789,7 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
           <div className="flex flex-wrap gap-2 pl-6">
             <button
               type="button"
-              onClick={() => requestGpsLocation(false)}
+              onClick={() => requestGpsLocation(false, true)}
               disabled={manualLocating}
               className="inline-flex items-center gap-1.5 rounded-lg bg-amber-900 text-white px-2.5 py-1.5 text-[11px] font-semibold hover:bg-amber-950 disabled:opacity-60"
             >
@@ -845,8 +886,12 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
       <GpsActivationModal
         info={gpsModalInfo}
         busy={manualLocating || locating}
-        onRetry={() => requestGpsLocation(false)}
-        onClose={() => setGpsModalInfo(null)}
+        retryNote={gpsRetryNote}
+        onRetry={() => requestGpsLocation(false, true)}
+        onClose={() => {
+          setGpsModalInfo(null);
+          setGpsRetryNote(null);
+        }}
       />
     </div>
   );

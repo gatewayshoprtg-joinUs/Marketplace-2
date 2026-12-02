@@ -30,6 +30,12 @@ import {
   resolveCategoryVenueSlug,
   resolveProductVenueSlug,
 } from './venues';
+import {
+  formatVariantDisplayLabel,
+  getActiveVariants,
+  getProductTotalStock,
+  syncProductFromVariants,
+} from './variants';
 
 export class ApiError extends Error {
   status: number;
@@ -51,7 +57,7 @@ const VENUES_STORAGE_KEY = 'pasar_lokal_venues_v1';
 const ORDERS_STORAGE_KEY = 'pasar_lokal_orders_v1';
 const REVIEWS_STORAGE_KEY = 'pasar_lokal_reviews_v1';
 const CATALOG_SEED_VERSION_KEY = 'pasar_lokal_catalog_seed_version';
-const CURRENT_CATALOG_SEED_VERSION = '2026-11-30-all-markets-v3';
+const CURRENT_CATALOG_SEED_VERSION = '2026-12-01-variants-v4';
 
 function readStoredBrandOverride(): Partial<
   Pick<StoreSettingsAdmin, 'store_name' | 'logo_text' | 'logo_url' | 'primary_color'>
@@ -245,11 +251,22 @@ function ensureLatestDemoCatalogSeed(): void {
     const demoProdById = new Map(DEMO_PRODUCTS.map((dp) => [dp.id, dp]));
     demo.products = demo.products.map((p) => {
       const seedMatch = demoProdById.get(p.id);
-      if (seedMatch && !p.image_url && seedMatch.image_url) {
+      if (!seedMatch) return p;
+
+      let next = p;
+      if (!p.image_url && seedMatch.image_url) {
+        next = { ...next, image_url: seedMatch.image_url };
         prodsChanged = true;
-        return { ...p, image_url: seedMatch.image_url };
       }
-      return p;
+      if ((!p.variants || p.variants.length === 0) && seedMatch.variants?.length) {
+        next = syncProductFromVariants({
+          ...next,
+          variant_group_name: seedMatch.variant_group_name,
+          variants: seedMatch.variants.map((v) => ({ ...v })),
+        });
+        prodsChanged = true;
+      }
+      return next;
     });
 
     const prodIds = new Set(demo.products.map((p) => p.id));
@@ -731,7 +748,7 @@ export const apiClient = {
 
   async submitProductReview(
     productId: string,
-    payload: { rating: number; comment: string; photos?: string[] },
+    payload: { rating: number; comment: string; photos?: string[]; order_id?: string },
     token?: string | null
   ): Promise<ProductReview> {
     if (IS_DEMO_MODE) {
@@ -751,13 +768,20 @@ export const apiClient = {
         );
       }
       const userId = demo.buyerProfile.id;
-      const { completedOrders, remainingOrders } =
+      const { completedOrders, reviewedOrderIds, remainingOrders } =
         getDemoReviewQuotaForProduct(productId, userId);
       if (completedOrders.length === 0) {
         throw new ApiError(
           403,
           'REVIEW_NOT_ELIGIBLE',
           'Ulasan hanya dapat diberikan setelah pesanan berisi produk ini berstatus selesai.'
+        );
+      }
+      if (payload.order_id && reviewedOrderIds.has(payload.order_id)) {
+        throw new ApiError(
+          409,
+          'REVIEW_ALREADY_SUBMITTED',
+          'Anda sudah memberikan ulasan untuk produk ini pada pesanan tersebut. Ulasan tidak dapat diedit.'
         );
       }
       if (remainingOrders.length === 0) {
@@ -768,6 +792,10 @@ export const apiClient = {
         );
       }
 
+      const targetOrder = payload.order_id
+        ? remainingOrders.find((o) => o.id === payload.order_id) || remainingOrders[0]
+        : remainingOrders[0];
+
       const now = new Date().toISOString();
       const reviewerName =
         demo.demoRole === 'admin'
@@ -777,7 +805,7 @@ export const apiClient = {
       const created = {
         id: `rev-${Date.now()}`,
         product_id: productId,
-        order_id: remainingOrders[0].id,
+        order_id: targetOrder.id,
         user_id: userId,
         reviewer_name: reviewerName,
         rating: payload.rating,
@@ -792,9 +820,10 @@ export const apiClient = {
       const { user_id: _uid, ...rest } = created;
       return rest;
     }
+    const { order_id: _oid, ...apiBody } = payload;
     return request<ProductReview>(
       `/api/products/${productId}/reviews`,
-      { method: 'POST', body: JSON.stringify(payload) },
+      { method: 'POST', body: JSON.stringify(apiBody) },
       token
     );
   },
@@ -909,17 +938,48 @@ export const apiClient = {
   },
 
   async getCheckoutQuote(
-    payload: { items: { product_id: string; quantity: number }[]; latitude: number; longitude: number },
+    payload: {
+      items: { product_id: string; variant_id?: string; quantity: number }[];
+      latitude: number;
+      longitude: number;
+    },
     token?: string | null
   ): Promise<CheckoutQuoteResponse> {
     if (IS_DEMO_MODE) {
       let subtotal = 0;
       for (const it of payload.items) {
         const p = demo.products.find((pr) => pr.id === it.product_id);
-        if (!p || p.stock < it.quantity) {
-          throw new ApiError(409, 'INSUFFICIENT_STOCK', `Stok ${p?.name || 'produk'} tidak mencukupi.`);
+        if (!p) {
+          throw new ApiError(409, 'INSUFFICIENT_STOCK', 'Produk tidak ditemukan.');
         }
-        subtotal += p.price_idr * it.quantity;
+        const activeVariants = getActiveVariants(p);
+        if (it.variant_id) {
+          const variant = activeVariants.find((v) => v.id === it.variant_id);
+          if (!variant || variant.stock < it.quantity) {
+            throw new ApiError(
+              409,
+              'INSUFFICIENT_STOCK',
+              `Stok ${p.name}${variant ? ` (${variant.name})` : ''} tidak mencukupi.`
+            );
+          }
+          subtotal += variant.price_idr * it.quantity;
+        } else if (activeVariants.length > 0) {
+          const fallbackVar =
+            activeVariants.find((v) => v.stock >= it.quantity) || activeVariants[0];
+          if (!fallbackVar || fallbackVar.stock < it.quantity) {
+            throw new ApiError(
+              409,
+              'INSUFFICIENT_STOCK',
+              `Stok ${p.name} tidak mencukupi.`
+            );
+          }
+          subtotal += fallbackVar.price_idr * it.quantity;
+        } else {
+          if (p.stock < it.quantity) {
+            throw new ApiError(409, 'INSUFFICIENT_STOCK', `Stok ${p.name} tidak mencukupi.`);
+          }
+          subtotal += p.price_idr * it.quantity;
+        }
       }
 
       if (
@@ -994,7 +1054,7 @@ export const apiClient = {
 
   async createOrder(
     payload: {
-      items: { product_id: string; quantity: number }[];
+      items: { product_id: string; variant_id?: string; quantity: number }[];
       recipient_name: string;
       phone: string;
       province: string;
@@ -1025,19 +1085,53 @@ export const apiClient = {
       });
 
       const orderItems = payload.items.map((it, idx) => {
-        const p = demo.products.find((pr) => pr.id === it.product_id)!;
-        p.stock -= it.quantity;
+        const pIdx = demo.products.findIndex((pr) => pr.id === it.product_id);
+        const p = demo.products[pIdx];
+        const activeVariants = getActiveVariants(p);
+        const matchedVariant = it.variant_id
+          ? activeVariants.find((v) => v.id === it.variant_id)
+          : activeVariants.length > 0
+          ? activeVariants.find((v) => v.stock >= it.quantity) || activeVariants[0]
+          : undefined;
+
+        let unitPrice = p.price_idr;
+        let unitCost = p.cost_price_idr ?? 0;
+        let variantNameSnapshot: string | undefined;
+
+        if (matchedVariant && Array.isArray(p.variants)) {
+          unitPrice = matchedVariant.price_idr;
+          unitCost = matchedVariant.cost_price_idr ?? p.cost_price_idr ?? 0;
+          variantNameSnapshot = formatVariantDisplayLabel(
+            p.variant_group_name,
+            matchedVariant.name
+          );
+          const updatedVariants = p.variants.map((v) =>
+            v.id === matchedVariant.id
+              ? { ...v, stock: Math.max(0, v.stock - it.quantity) }
+              : v
+          );
+          const nextProd = syncProductFromVariants({
+            ...p,
+            variants: updatedVariants,
+          });
+          demo.products[pIdx] = nextProd;
+        } else {
+          p.stock = Math.max(0, p.stock - it.quantity);
+        }
+
         return {
           id: `oi-${Date.now()}-${idx}`,
           order_id: '',
           product_id: p.id,
+          variant_id: matchedVariant?.id,
+          variant_name_snapshot: variantNameSnapshot,
           product_name_snapshot: p.name,
           product_image_snapshot: p.image_url || '',
           unit_snapshot: p.unit,
-          price_idr_snapshot: p.price_idr,
-          cost_price_idr_snapshot: p.cost_price_idr ?? 0,
+          price_idr_snapshot: unitPrice,
+          cost_price_idr_snapshot: unitCost,
           quantity: it.quantity,
-          subtotal_idr: p.price_idr * it.quantity,
+          subtotal_idr: unitPrice * it.quantity,
         };
       });
 
@@ -1129,10 +1223,22 @@ export const apiClient = {
           `Pesanan berstatus '${ord.status}' tidak dapat dibatalkan karena barang sudah disiapkan atau sedang dikirim.`
         );
       }
-      // Kembalikan stok
+      // Kembalikan stok (termasuk stok varian bila ada)
       ord.items?.forEach((it) => {
-        const p = demo.products.find((pr) => pr.id === it.product_id);
-        if (p) p.stock += it.quantity;
+        const pIdx = demo.products.findIndex((pr) => pr.id === it.product_id);
+        if (pIdx === -1) return;
+        const p = demo.products[pIdx];
+        if (it.variant_id && Array.isArray(p.variants) && p.variants.length > 0) {
+          const updatedVariants = p.variants.map((v) =>
+            v.id === it.variant_id ? { ...v, stock: v.stock + it.quantity } : v
+          );
+          demo.products[pIdx] = syncProductFromVariants({
+            ...p,
+            variants: updatedVariants,
+          });
+        } else {
+          p.stock += it.quantity;
+        }
       });
       const updated: Order = {
         ...ord,
@@ -1192,7 +1298,9 @@ export const apiClient = {
         ).length,
         completed_sales_idr: completedOrders.reduce((acc, o) => acc + o.total_cod_idr, 0),
         completed_profit_idr: completedProfitIdr,
-        low_stock_count: demo.products.filter((p) => p.is_active && p.stock <= 5).length,
+        low_stock_count: demo.products.filter(
+          (p) => p.is_active && getProductTotalStock(p) <= 5
+        ).length,
       };
     }
     return request<AdminDashboardSummary>('/api/admin/dashboard', {}, token);
@@ -1211,15 +1319,18 @@ export const apiClient = {
     p: Omit<Product, 'id' | 'created_at' | 'updated_at'>,
     token?: string | null
   ): Promise<Product> {
+    const normalizedPayload = syncProductFromVariants(p);
     if (IS_DEMO_MODE) {
       syncDemoStateFromStorage();
       const now = new Date().toISOString();
-      const cat = demo.categories.find((c) => c.id === p.category_id);
+      const cat = demo.categories.find((c) => c.id === normalizedPayload.category_id);
       const created: Product = {
-        ...p,
+        ...normalizedPayload,
         id: `prod-${Date.now()}`,
         category_name: cat?.name || '',
-        venue_slug: p.venue_slug || (cat ? resolveCategoryVenueSlug(cat) : DEFAULT_VENUE_SLUG),
+        venue_slug:
+          normalizedPayload.venue_slug ||
+          (cat ? resolveCategoryVenueSlug(cat) : DEFAULT_VENUE_SLUG),
         created_at: now,
         updated_at: now,
       };
@@ -1229,7 +1340,7 @@ export const apiClient = {
     }
     return request<Product>(
       '/api/admin/products',
-      { method: 'POST', body: JSON.stringify(p) },
+      { method: 'POST', body: JSON.stringify(normalizedPayload) },
       token
     );
   },
@@ -1239,16 +1350,19 @@ export const apiClient = {
     p: Omit<Product, 'id' | 'created_at' | 'updated_at'>,
     token?: string | null
   ): Promise<Product> {
+    const normalizedPayload = syncProductFromVariants(p);
     if (IS_DEMO_MODE) {
       syncDemoStateFromStorage();
       const idx = demo.products.findIndex((x) => x.id === id);
       if (idx === -1) throw new ApiError(404, 'NOT_FOUND', 'Produk tidak ditemukan.');
-      const cat = demo.categories.find((c) => c.id === p.category_id);
+      const cat = demo.categories.find((c) => c.id === normalizedPayload.category_id);
       const updated: Product = {
         ...demo.products[idx],
-        ...p,
+        ...normalizedPayload,
         category_name: cat?.name || '',
-        venue_slug: p.venue_slug || (cat ? resolveCategoryVenueSlug(cat) : DEFAULT_VENUE_SLUG),
+        venue_slug:
+          normalizedPayload.venue_slug ||
+          (cat ? resolveCategoryVenueSlug(cat) : DEFAULT_VENUE_SLUG),
         updated_at: new Date().toISOString(),
       };
       demo.products[idx] = updated;
@@ -1257,7 +1371,7 @@ export const apiClient = {
     }
     return request<Product>(
       `/api/admin/products/${id}`,
-      { method: 'PUT', body: JSON.stringify(p) },
+      { method: 'PUT', body: JSON.stringify(normalizedPayload) },
       token
     );
   },
@@ -1472,8 +1586,20 @@ export const apiClient = {
       const ord = demo.orders[idx];
       if (status === 'dibatalkan' && ord.status !== 'dibatalkan') {
         ord.items?.forEach((it) => {
-          const p = demo.products.find((pr) => pr.id === it.product_id);
-          if (p) p.stock += it.quantity;
+          const pIdx = demo.products.findIndex((pr) => pr.id === it.product_id);
+          if (pIdx === -1) return;
+          const p = demo.products[pIdx];
+          if (it.variant_id && Array.isArray(p.variants) && p.variants.length > 0) {
+            const updatedVariants = p.variants.map((v) =>
+              v.id === it.variant_id ? { ...v, stock: v.stock + it.quantity } : v
+            );
+            demo.products[pIdx] = syncProductFromVariants({
+              ...p,
+              variants: updatedVariants,
+            });
+          } else {
+            p.stock += it.quantity;
+          }
         });
       }
       if (status === 'selesai' && ord.status !== 'selesai') {

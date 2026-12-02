@@ -74,6 +74,16 @@ export interface Category {
   is_active: boolean;
 }
 
+export interface ProductVariant {
+  id: string;
+  name: string;
+  price_idr: number;
+  cost_price_idr?: number;
+  stock: number;
+  sku?: string;
+  is_active?: boolean;
+}
+
 export interface Product {
   id: string;
   category_id: string | null;
@@ -88,6 +98,8 @@ export interface Product {
   unit: string;
   image_url: string;
   estimated_delivery_text?: string;
+  variant_group_name?: string;
+  variants?: ProductVariant[];
   is_featured: boolean;
   is_active: boolean;
   avg_rating?: number;
@@ -127,6 +139,7 @@ export interface Address {
 
 export interface CartItem {
   product: Product;
+  variant?: ProductVariant | null;
   quantity: number;
 }
 
@@ -147,6 +160,8 @@ export interface OrderItem {
   id: string;
   order_id: string;
   product_id: string;
+  variant_id?: string;
+  variant_name_snapshot?: string;
   product_name_snapshot: string;
   product_image_snapshot?: string;
   unit_snapshot: string;

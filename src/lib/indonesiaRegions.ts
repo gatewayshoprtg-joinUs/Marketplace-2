@@ -784,20 +784,21 @@ export function getAccurateGpsCoordinates(
         handleInitialSuccess,
         (err) => {
           if (settled) return;
-          // Jika ditolak user (PERMISSION_DENIED = 1), jangan fallback agar error izin jelas
-          if (err && err.code === 1) {
+          // Jika kebijakan dokumen/frame secara eksplisit melarang geolokasi, jangan buang waktu fallback browser
+          if (isGeolocationBlockedByPolicy(err)) {
             fail(err);
             return;
           }
-          // Fallback cepat ke jaringan/Wi-Fi jika GPS akurasi tinggi timeout atau tidak tersedia
+          // Selalu coba mode jaringan/perkiraan (enableHighAccuracy: false)
+          // Termasuk saat err.code === 1 (Android "Perkiraan Lokasi") atau err.code === 2/3
           try {
             navigator.geolocation.getCurrentPosition(
               (fallbackPos) => {
                 finish(toSample(fallbackPos));
               },
               (fallbackErr) => {
-                // Pertahankan error asli (mis. code=2 GPS OFF) jika fallback hanya timeout
-                if (err && err.code === 2) {
+                // Pertahankan error asli (mis. code=2 GPS OFF atau code=1) jika fallback gagal
+                if (err && (err.code === 1 || err.code === 2)) {
                   fail(err);
                 } else {
                   fail(fallbackErr || err);
@@ -805,7 +806,7 @@ export function getAccurateGpsCoordinates(
               },
               {
                 enableHighAccuracy: false,
-                timeout: fresh ? 5500 : 9000,
+                timeout: fresh ? 6000 : 9000,
                 maximumAge: fresh ? 0 : 120000,
               }
             );
@@ -823,6 +824,193 @@ export function getAccurateGpsCoordinates(
       fail(syncErr);
     }
   });
+}
+
+export interface NetworkLocationResult {
+  lat: number;
+  lng: number;
+  accuracy: number;
+  address: ResolvedIndonesiaAddress | null;
+}
+
+async function fetchJsonWithTimeout<T>(url: string, timeoutMs = 4500): Promise<T | null> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      signal: controller.signal,
+      headers: { Accept: 'application/json' },
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as T;
+  } catch {
+    return null;
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+export async function detectApproximateLocationByNetwork(): Promise<NetworkLocationResult | null> {
+  type BdcIpResp = BigDataCloudResponse & {
+    latitude?: number;
+    longitude?: number;
+    countryCode?: string;
+  };
+  type IpWhoResp = {
+    success?: boolean;
+    latitude?: number;
+    longitude?: number;
+    region?: string;
+    city?: string;
+  };
+  type GeoJsResp = {
+    latitude?: string | number;
+    longitude?: string | number;
+    region?: string;
+    city?: string;
+  };
+
+  const [bdc, ipwho, geojs] = await Promise.all([
+    fetchJsonWithTimeout<BdcIpResp>(
+      'https://api.bigdatacloud.net/data/reverse-geocode-client?localityLanguage=id'
+    ),
+    fetchJsonWithTimeout<IpWhoResp>('https://ipwho.is/'),
+    fetchJsonWithTimeout<GeoJsResp>('https://get.geojs.io/v1/ip/geo.json'),
+  ]);
+
+  let lat = NaN;
+  let lng = NaN;
+  let regionHint = '';
+  let cityHint = '';
+
+  const isValidPair = (a: number, b: number) =>
+    Number.isFinite(a) &&
+    Number.isFinite(b) &&
+    Math.abs(a) <= 90 &&
+    Math.abs(b) <= 180 &&
+    !(a === 0 && b === 0);
+
+  if (bdc && isValidPair(Number(bdc.latitude), Number(bdc.longitude))) {
+    lat = Number(bdc.latitude);
+    lng = Number(bdc.longitude);
+    regionHint = bdc.principalSubdivision || '';
+    cityHint = bdc.city || bdc.locality || '';
+  } else if (
+    ipwho &&
+    ipwho.success !== false &&
+    isValidPair(Number(ipwho.latitude), Number(ipwho.longitude))
+  ) {
+    lat = Number(ipwho.latitude);
+    lng = Number(ipwho.longitude);
+    regionHint = ipwho.region || '';
+    cityHint = ipwho.city || '';
+  } else if (geojs && isValidPair(Number(geojs.latitude), Number(geojs.longitude))) {
+    lat = Number(geojs.latitude);
+    lng = Number(geojs.longitude);
+    regionHint = geojs.region || '';
+    cityHint = geojs.city || '';
+  }
+
+  if (!isValidPair(lat, lng)) {
+    return null;
+  }
+
+  const fixedLat = Number(lat.toFixed(6));
+  const fixedLng = Number(lng.toFixed(6));
+
+  let resolved: ResolvedIndonesiaAddress | null = null;
+  try {
+    resolved = await reverseGeocodeIndonesia(fixedLat, fixedLng);
+  } catch {
+    resolved = null;
+  }
+
+  if (!resolved || (!resolved.province && !resolved.regency)) {
+    let matchedProvName = resolved?.province || '';
+    let matchedRegName = resolved?.regency || '';
+    try {
+      if (!matchedProvName && regionHint) {
+        const provs = await getProvinces();
+        const aliasHint =
+          PROVINCE_ALIASES[normalizeRegionText(regionHint)] || regionHint;
+        matchedProvName = findBestRegionMatch(provs, aliasHint)?.name || regionHint;
+      }
+      if (!matchedRegName && cityHint) {
+        const allRegs = await getAllRegencies();
+        const foundReg = findBestRegionMatch(allRegs, cityHint, true);
+        if (foundReg) {
+          matchedRegName = foundReg.name;
+          if (!matchedProvName) matchedProvName = foundReg.provinceName;
+        } else {
+          matchedRegName = cityHint;
+        }
+      }
+    } catch {
+      // Abaikan jika daftar wilayah belum termuat
+    }
+
+    if (matchedProvName || matchedRegName) {
+      resolved = {
+        province: matchedProvName,
+        regency: matchedRegName,
+        district: resolved?.district || '',
+        village: resolved?.village || '',
+        streetAddress: resolved?.streetAddress || '',
+        landmarkHint: resolved?.landmarkHint || '',
+      };
+    }
+  }
+
+  return {
+    lat: fixedLat,
+    lng: fixedLng,
+    accuracy: 2500,
+    address: resolved,
+  };
+}
+
+export interface SmartLocationResult {
+  source: 'gps' | 'network';
+  lat: number;
+  lng: number;
+  accuracy: number;
+  preResolvedAddress?: ResolvedIndonesiaAddress | null;
+}
+
+export async function requestLocationSmart(options: {
+  fresh?: boolean;
+  allowNetworkFallback?: boolean;
+} = {}): Promise<SmartLocationResult> {
+  const { fresh = true, allowNetworkFallback = false } = options;
+  if (allowNetworkFallback) {
+    tryTriggerNativeGpsBridge();
+  }
+
+  try {
+    const pos = await getAccurateGpsCoordinates({ fresh });
+    return {
+      source: 'gps',
+      lat: pos.lat,
+      lng: pos.lng,
+      accuracy: pos.accuracy,
+      preResolvedAddress: null,
+    };
+  } catch (err) {
+    const policyBlocked = isGeolocationBlockedByPolicy(err);
+    if (allowNetworkFallback || policyBlocked) {
+      const networkLoc = await detectApproximateLocationByNetwork();
+      if (networkLoc) {
+        return {
+          source: 'network',
+          lat: networkLoc.lat,
+          lng: networkLoc.lng,
+          accuracy: networkLoc.accuracy,
+          preResolvedAddress: networkLoc.address,
+        };
+      }
+    }
+    throw err;
+  }
 }
 
 export interface ResolvedIndonesiaAddress {

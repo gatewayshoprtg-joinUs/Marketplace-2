@@ -31,6 +31,7 @@ import {
   subscribeChatUpdates,
 } from '../lib/chatStore';
 import { DEFAULT_VENUES } from '../lib/venues';
+import { getProductTotalStock } from '../lib/variants';
 import { ORDER_STATUS_META } from '../lib/format';
 import { supabase } from '../lib/supabase';
 import { IS_DEMO_MODE } from '../config/storeConfig';
@@ -318,6 +319,11 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
         patch.estimated_delivery_text ?? product.estimated_delivery_text ?? '',
       is_featured: patch.is_featured ?? product.is_featured,
       is_active: patch.is_active ?? product.is_active,
+      variant_group_name:
+        patch.variant_group_name !== undefined
+          ? patch.variant_group_name
+          : product.variant_group_name,
+      variants: patch.variants !== undefined ? patch.variants : product.variants,
     };
     try {
       const updated = await apiClient.adminUpdateProduct(
@@ -476,7 +482,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
     (o) => o.status === 'menunggu_konfirmasi'
   ).length;
   const lowStockCount = products.filter(
-    (p) => p.is_active && p.stock <= 5
+    (p) => p.is_active && getProductTotalStock(p) <= 5
   ).length;
 
   const renderSidebarContent = (isMobile = false) => (

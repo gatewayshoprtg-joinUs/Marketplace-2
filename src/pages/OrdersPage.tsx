@@ -13,11 +13,19 @@ import {
   Receipt,
   RefreshCw,
   Star,
+  X,
   XCircle,
 } from 'lucide-react';
-import { Order, Profile, PublicStoreConfig } from '../types/marketplace';
+import {
+  Order,
+  OrderItem,
+  Profile,
+  PublicStoreConfig,
+  ReviewEligibilityResponse,
+} from '../types/marketplace';
 import { IS_DEMO_MODE } from '../config/storeConfig';
 import { ApiError, apiClient } from '../lib/apiClient';
+import { compressImageFile } from '../lib/imageCompression';
 import { supabase } from '../lib/supabase';
 import {
   getOrderThreadUnreadCount,
@@ -147,6 +155,14 @@ const SectionTitle: React.FC<{ children: React.ReactNode }> = ({ children }) => 
   <h3 className="text-sm font-bold text-zinc-900">{children}</h3>
 );
 
+const REVIEW_RATING_LABELS: Record<number, string> = {
+  1: 'Sangat Kurang',
+  2: 'Kurang Memuaskan',
+  3: 'Cukup Baik',
+  4: 'Bagus',
+  5: 'Sangat Puas',
+};
+
 /* ---------- Component ---------- */
 
 export const OrdersPage: React.FC<OrdersPageProps> = ({
@@ -158,7 +174,7 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
   onRequireLogin,
   onProductsChanged,
   onOrdersUpdated,
-  onReviewProduct,
+  onReviewProduct: _onReviewProduct,
   onOpenOrderChat,
   onOpenInbox,
   getProductImage,
@@ -176,6 +192,21 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [reviewedProductIds, setReviewedProductIds] = useState<string[]>([]);
   const [, setChatRevision] = useState(0);
+
+  const [reviewTarget, setReviewTarget] = useState<{
+    order: Order;
+    item: OrderItem;
+  } | null>(null);
+  const [reviewEligibility, setReviewEligibility] =
+    useState<ReviewEligibilityResponse | null>(null);
+  const [reviewEligibilityLoading, setReviewEligibilityLoading] = useState(false);
+  const [reviewRating, setReviewRating] = useState(5);
+  const [reviewHoverRating, setReviewHoverRating] = useState(0);
+  const [reviewComment, setReviewComment] = useState('');
+  const [reviewPhotos, setReviewPhotos] = useState<string[]>([]);
+  const [compressingReviewPhoto, setCompressingReviewPhoto] = useState(false);
+  const [submittingReview, setSubmittingReview] = useState(false);
+  const [reviewModalError, setReviewModalError] = useState<string | null>(null);
 
   useEffect(() => {
     return subscribeChatUpdates(() => setChatRevision((n) => n + 1));
@@ -322,6 +353,92 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
       cancelled = true;
     };
   }, [selectedOrder, profile, resolveActiveToken]);
+
+  const openReviewModal = async (order: Order, item: OrderItem) => {
+    setActionErr(null);
+    setActionMsg(null);
+    setReviewTarget({ order, item });
+    setReviewEligibility(null);
+    setReviewEligibilityLoading(true);
+    setReviewRating(5);
+    setReviewHoverRating(0);
+    setReviewComment('');
+    setReviewPhotos([]);
+    setReviewModalError(null);
+    try {
+      const activeToken = await resolveActiveToken();
+      const elig = await apiClient.getProductReviewEligibility(
+        item.product_id,
+        activeToken
+      );
+      setReviewEligibility(elig);
+    } catch (err) {
+      setReviewModalError(
+        err instanceof ApiError
+          ? err.message
+          : 'Gagal memeriksa kelayakan ulasan produk.'
+      );
+    } finally {
+      setReviewEligibilityLoading(false);
+    }
+  };
+
+  const closeReviewModal = () => {
+    if (submittingReview) return;
+    setReviewTarget(null);
+    setReviewEligibility(null);
+    setReviewModalError(null);
+  };
+
+  const handleSubmitOrderItemReview = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reviewTarget) return;
+    setReviewModalError(null);
+
+    const trimmed = reviewComment.trim();
+    if (reviewRating < 1 || reviewRating > 5) {
+      setReviewModalError('Pilih rating 1 hingga 5 bintang terlebih dahulu.');
+      return;
+    }
+    if (trimmed.length < 5) {
+      setReviewModalError('Tulis ulasan singkat minimal 5 karakter.');
+      return;
+    }
+
+    setSubmittingReview(true);
+    try {
+      const activeToken = await resolveActiveToken();
+      await apiClient.submitProductReview(
+        reviewTarget.item.product_id,
+        {
+          rating: reviewRating,
+          comment: trimmed,
+          photos: reviewPhotos.length > 0 ? reviewPhotos : undefined,
+          order_id: reviewTarget.order.id,
+        },
+        activeToken
+      );
+      const reviewedIds = await apiClient.getOrderReviewedProductIds(
+        reviewTarget.order,
+        activeToken
+      );
+      setReviewedProductIds(reviewedIds);
+      setActionMsg(
+        `Terima kasih! Ulasan untuk "${reviewTarget.item.product_name_snapshot}" berhasil dikirim.`
+      );
+      setReviewTarget(null);
+      setReviewEligibility(null);
+      onProductsChanged?.();
+    } catch (err) {
+      setReviewModalError(
+        err instanceof ApiError
+          ? err.message
+          : 'Gagal mengirim ulasan. Pastikan pesanan berstatus Selesai.'
+      );
+    } finally {
+      setSubmittingReview(false);
+    }
+  };
 
   const handleSelectOrder = async (orderId: string) => {
     setActionErr(null);
@@ -728,7 +845,12 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
                             <p className="font-semibold text-zinc-900 break-words">
                               {it.product_name_snapshot}
                             </p>
-                            <p className="text-xs text-zinc-500 font-mono tabular-nums">
+                            {it.variant_name_snapshot && (
+                              <span className="mt-0.5 inline-flex items-center rounded-md border border-teal-200 bg-teal-50 px-2 py-0.5 text-[11px] font-semibold text-teal-900">
+                                {it.variant_name_snapshot}
+                              </span>
+                            )}
+                            <p className="text-xs text-zinc-500 font-mono tabular-nums mt-0.5">
                               {it.quantity} {it.unit_snapshot} ×{' '}
                               {formatRupiah(it.price_idr_snapshot)}
                             </p>
@@ -739,7 +861,6 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
                             {formatRupiah(it.subtotal_idr)}
                           </span>
                           {selectedOrder.status === 'selesai' &&
-                            onReviewProduct &&
                             (reviewedProductIds.includes(it.product_id) ? (
                               <span className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-800">
                                 <CheckCircle2 className="w-3.5 h-3.5" />
@@ -748,7 +869,7 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
                             ) : (
                               <button
                                 type="button"
-                                onClick={() => onReviewProduct(it.product_id)}
+                                onClick={() => void openReviewModal(selectedOrder, it)}
                                 className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-amber-400 to-orange-400 px-3 py-1.5 text-[11px] font-bold text-amber-950 shadow-md shadow-amber-500/30 transition hover:brightness-105 active:scale-[0.98] min-h-[36px] motion-reduce:transition-none"
                               >
                                 <Star className="w-3.5 h-3.5 fill-amber-950 text-amber-950" />
@@ -942,6 +1063,278 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
               </div>
             </div>
           )}
+        </div>
+      )}
+
+      {/* Modal Ulasan Khusus Produk yang Dibeli (Tanpa Pilihan Varian/Produk Lain) */}
+      {reviewTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-zinc-950/55 backdrop-blur-[2px] p-0 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="order-review-modal-title"
+        >
+          <div className="w-full max-w-lg rounded-t-3xl sm:rounded-2xl bg-white border border-zinc-200 shadow-2xl overflow-hidden max-h-[92dvh] flex flex-col">
+            <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-zinc-100">
+              <div className="min-w-0">
+                <h2
+                  id="order-review-modal-title"
+                  className="font-display text-base font-bold text-zinc-900"
+                >
+                  Beri Rating &amp; Ulasan
+                </h2>
+                <p className="text-[11px] text-zinc-500 font-mono truncate">
+                  Pesanan {reviewTarget.order.order_number}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={closeReviewModal}
+                disabled={submittingReview}
+                aria-label="Tutup form ulasan"
+                className="flex h-9 w-9 items-center justify-center rounded-lg text-zinc-500 hover:bg-stone-100 hover:text-zinc-900 disabled:opacity-50"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="overflow-y-auto p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4">
+              {/* Identitas Produk yang Dibeli (Terkunci pada produk pesanan ini) */}
+              <div className="flex items-center gap-3 rounded-xl border border-zinc-200 bg-stone-50/80 p-3">
+                <ProductThumb
+                  src={resolveItemImage(reviewTarget.item, getProductImage)}
+                  alt={reviewTarget.item.product_name_snapshot}
+                  className="h-14 w-14"
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-teal-800">
+                    Produk yang Anda Beli
+                  </p>
+                  <p className="text-sm font-bold text-zinc-900 break-words">
+                    {reviewTarget.item.product_name_snapshot}
+                  </p>
+                  <p className="text-[11px] text-zinc-500 font-mono tabular-nums">
+                    {reviewTarget.item.quantity} {reviewTarget.item.unit_snapshot} ·{' '}
+                    {formatRupiah(reviewTarget.item.subtotal_idr)}
+                  </p>
+                </div>
+              </div>
+
+              {reviewEligibilityLoading ? (
+                <div className="space-y-2.5 py-4">
+                  <div className="h-6 w-40 rounded-lg bg-stone-100 animate-pulse" />
+                  <div className="h-24 w-full rounded-xl bg-stone-100 animate-pulse" />
+                </div>
+              ) : reviewEligibility && !reviewEligibility.can_review ? (
+                <div className="space-y-3">
+                  <div className="rounded-xl bg-stone-50 border border-zinc-200 p-3.5 text-xs text-zinc-600 leading-relaxed">
+                    {reviewEligibility.reason ||
+                      'Ulasan untuk produk ini pada pesanan ini sudah dikirim.'}
+                  </div>
+                  {reviewEligibility.existing_review && (
+                    <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-800">
+                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                          <span>Ulasan Anda Sudah Terkirim</span>
+                        </span>
+                        <div className="flex items-center gap-0.5">
+                          {[1, 2, 3, 4, 5].map((star) => (
+                            <Star
+                              key={star}
+                              className={`w-3 h-3 ${
+                                star <= reviewEligibility.existing_review!.rating
+                                  ? 'text-amber-500 fill-amber-500'
+                                  : 'text-zinc-300'
+                              }`}
+                            />
+                          ))}
+                        </div>
+                      </div>
+                      <p className="text-xs text-zinc-700 leading-relaxed break-words">
+                        &ldquo;{reviewEligibility.existing_review.comment}&rdquo;
+                      </p>
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={closeReviewModal}
+                    className="w-full min-h-[42px] rounded-xl border border-zinc-300 bg-white px-4 py-2 text-xs font-semibold text-zinc-700 hover:bg-stone-50"
+                  >
+                    Tutup
+                  </button>
+                </div>
+              ) : (
+                <form onSubmit={handleSubmitOrderItemReview} className="space-y-4">
+                  <div>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <span className="text-xs font-semibold text-zinc-700">
+                        Rating Bintang
+                      </span>
+                      <span className="text-xs font-bold text-teal-800">
+                        {REVIEW_RATING_LABELS[reviewHoverRating || reviewRating]}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      {[1, 2, 3, 4, 5].map((star) => {
+                        const filled = star <= (reviewHoverRating || reviewRating);
+                        return (
+                          <button
+                            key={star}
+                            type="button"
+                            aria-label={`Beri ${star} bintang`}
+                            onMouseEnter={() => setReviewHoverRating(star)}
+                            onMouseLeave={() => setReviewHoverRating(0)}
+                            onClick={() => setReviewRating(star)}
+                            className="flex h-11 w-11 items-center justify-center rounded-xl hover:bg-stone-100 transition-colors"
+                          >
+                            <Star
+                              className={`w-6 h-6 transition-transform ${
+                                filled
+                                  ? 'text-amber-500 fill-amber-500 scale-105'
+                                  : 'text-zinc-300'
+                              }`}
+                            />
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label
+                        htmlFor="order-item-review-comment"
+                        className="text-xs font-semibold text-zinc-700"
+                      >
+                        Ulasan Produk
+                      </label>
+                      <span className="text-[11px] text-zinc-400 tabular-nums">
+                        {reviewComment.length}/500
+                      </span>
+                    </div>
+                    <textarea
+                      id="order-item-review-comment"
+                      required
+                      minLength={5}
+                      maxLength={500}
+                      rows={3}
+                      value={reviewComment}
+                      onChange={(e) => setReviewComment(e.target.value)}
+                      placeholder="Ceritakan kualitas produk yang Anda terima..."
+                      className="w-full rounded-xl border border-zinc-300 p-3 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-teal-800 focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label className="block text-xs font-semibold text-zinc-700">
+                        Foto Produk Diterima (Opsional, Maks. 3)
+                      </label>
+                      <span className="text-[11px] text-zinc-400">
+                        {reviewPhotos.length}/3 foto
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      {reviewPhotos.map((photoUrl, idx) => (
+                        <div
+                          key={idx}
+                          className="relative h-16 w-16 rounded-xl border border-zinc-200 overflow-hidden bg-stone-100"
+                        >
+                          <img
+                            src={photoUrl}
+                            alt={`Lampiran ulasan ${idx + 1}`}
+                            className="h-full w-full object-cover"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setReviewPhotos((prev) => prev.filter((_, i) => i !== idx))
+                            }
+                            aria-label="Hapus foto"
+                            className="absolute top-1 right-1 flex h-5 w-5 items-center justify-center rounded-full bg-zinc-900/75 text-white hover:bg-rose-700"
+                          >
+                            &times;
+                          </button>
+                        </div>
+                      ))}
+
+                      {reviewPhotos.length < 3 && (
+                        <label className="flex h-16 w-16 cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-zinc-300 bg-stone-50 hover:bg-teal-50/50 hover:border-teal-800 text-zinc-500 transition-colors">
+                          {compressingReviewPhoto ? (
+                            <div className="w-5 h-5 border-2 border-teal-800 border-t-transparent rounded-full animate-spin" />
+                          ) : (
+                            <>
+                              <span className="text-xl font-bold leading-none">+</span>
+                              <span className="text-[10px] font-medium mt-0.5">Foto</span>
+                            </>
+                          )}
+                          <input
+                            type="file"
+                            accept="image/*"
+                            disabled={compressingReviewPhoto}
+                            className="sr-only"
+                            onChange={async (e) => {
+                              const file = e.target.files?.[0];
+                              if (!file) return;
+                              if (file.size > 5 * 1024 * 1024) {
+                                setReviewModalError(
+                                  'Ukuran file maksimal 5MB sebelum kompresi.'
+                                );
+                                return;
+                              }
+                              setCompressingReviewPhoto(true);
+                              setReviewModalError(null);
+                              try {
+                                const compressed = await compressImageFile(file, 800, 0.78);
+                                setReviewPhotos((prev) =>
+                                  [...prev, compressed].slice(0, 3)
+                                );
+                              } catch {
+                                setReviewModalError('Gagal memproses gambar ulasan.');
+                              } finally {
+                                setCompressingReviewPhoto(false);
+                                e.target.value = '';
+                              }
+                            }}
+                          />
+                        </label>
+                      )}
+                    </div>
+                  </div>
+
+                  {reviewModalError && (
+                    <p className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs font-medium text-rose-800">
+                      {reviewModalError}
+                    </p>
+                  )}
+
+                  <p className="text-[11px] text-zinc-500 leading-relaxed">
+                    Ulasan hanya berlaku untuk produk yang Anda beli di atas dan tidak dapat diubah setelah dikirim.
+                  </p>
+
+                  <div className="grid grid-cols-2 gap-2.5 pt-1">
+                    <button
+                      type="button"
+                      disabled={submittingReview}
+                      onClick={closeReviewModal}
+                      className="min-h-[44px] rounded-xl border border-zinc-300 bg-white px-4 py-2 text-xs font-semibold text-zinc-700 hover:bg-stone-50 disabled:opacity-50"
+                    >
+                      Batal
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={submittingReview}
+                      style={{ background: gradient }}
+                      className="min-h-[44px] rounded-xl px-4 py-2 text-xs font-semibold text-white hover:brightness-110 disabled:opacity-60"
+                    >
+                      {submittingReview ? 'Mengirim...' : 'Kirim Ulasan'}
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
+          </div>
         </div>
       )}
     </div>

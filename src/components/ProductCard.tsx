@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Minus, Plus, Star, Zap } from 'lucide-react';
+import { Layers, Minus, Plus, Star, Zap } from 'lucide-react';
 import { Product } from '../types/marketplace';
 import { formatRupiah } from '../lib/format';
+import { getActiveVariants, getProductDisplayPrice } from '../lib/variants';
 import { CategoryIcon, getCategoryTheme } from './CategoryIcon';
 
 interface ProductCardProps {
@@ -35,14 +36,25 @@ export const ProductCard: React.FC<ProductCardProps> = ({
     setImgLoaded(false);
   }, [product.image_url]);
 
-  const outOfStock = product.stock <= 0;
-  const lowStock = !outOfStock && product.stock <= LOW_STOCK_THRESHOLD;
+  const activeVariants = getActiveVariants(product);
+  const hasVariants = activeVariants.length > 0;
+  const { minPrice, hasRange } = getProductDisplayPrice(product);
+  const totalStock = hasVariants
+    ? activeVariants.reduce((sum, v) => sum + Math.max(0, v.stock), 0)
+    : product.stock;
+
+  const outOfStock = totalStock <= 0;
+  const lowStock = !outOfStock && totalStock <= LOW_STOCK_THRESHOLD;
   const theme = getCategoryTheme(iconName);
   const hasImage = Boolean(product.image_url) && !imgError;
   const hasRating = (product.review_count ?? 0) > 0;
   const hasSold = (product.sold_count ?? 0) > 0;
 
   const handleAdd = () => {
+    if (hasVariants) {
+      onSelect(product);
+      return;
+    }
     setBumpKey((k) => k + 1);
     onAdd(product);
   };
@@ -110,7 +122,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
         {lowStock && (
           <span className="absolute right-2 top-2 sm:right-2.5 sm:top-2.5 inline-flex items-center gap-0.5 sm:gap-1 rounded-full bg-amber-400 px-1.5 sm:px-2 py-0.5 sm:py-1 text-[10px] sm:text-[10.5px] font-bold text-amber-950 shadow-[0_6px_14px_-6px_rgb(245_158_11/0.9)]">
             <Zap className="h-2.5 w-2.5 sm:h-3 sm:w-3 shrink-0" fill="currentColor" />
-            <span>Sisa {product.stock}</span>
+            <span>Sisa {totalStock}</span>
           </span>
         )}
 
@@ -120,6 +132,14 @@ export const ProductCard: React.FC<ProductCardProps> = ({
             <Star className="h-3 w-3 fill-amber-300 text-amber-300" />
             <span className="tabular-nums">{(product.avg_rating || 0).toFixed(1)}</span>
             <span className="font-normal text-white/70 tabular-nums">({product.review_count})</span>
+          </span>
+        )}
+
+        {/* Badge Varian */}
+        {hasVariants && !outOfStock && (
+          <span className="glass absolute bottom-2 right-2 sm:bottom-2.5 sm:right-2.5 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold text-zinc-800">
+            <Layers className="h-2.5 w-2.5 text-teal-800 shrink-0" />
+            <span>{activeVariants.length} Varian</span>
           </span>
         )}
 
@@ -143,21 +163,37 @@ export const ProductCard: React.FC<ProductCardProps> = ({
             {product.name}
           </button>
           <p className="mt-1 text-[11px] text-zinc-500 truncate">
-            {hasSold ? `Terjual ${product.sold_count}` : outOfStock ? 'Sedang habis' : `Stok ${product.stock}`}
+            {hasSold ? `Terjual ${product.sold_count}` : outOfStock ? 'Sedang habis' : `Stok ${totalStock}`}
+            {hasVariants ? ` · ${product.variant_group_name || 'Varian'}` : ''}
           </p>
         </div>
 
         <div className="flex items-end justify-between gap-1.5 pt-0.5">
           <div className="min-w-0 flex-1">
             <div className="text-[13.5px] sm:text-base font-extrabold leading-none tracking-tight text-zinc-900 tabular-nums truncate">
-              {formatRupiah(product.price_idr)}
+              {hasRange && (
+                <span className="mr-1 text-[10.5px] font-semibold text-zinc-500">
+                  Mulai
+                </span>
+              )}
+              {formatRupiah(minPrice)}
             </div>
             <div className="mt-1 text-[10.5px] sm:text-[11px] text-zinc-500 truncate">
               per {product.unit}
             </div>
           </div>
 
-          {cartQuantity > 0 ? (
+          {hasVariants ? (
+            <button
+              type="button"
+              disabled={outOfStock}
+              onClick={() => onSelect(product)}
+              aria-label={`Pilih varian ${product.name}`}
+              className="btn-brand inline-flex h-9 sm:h-10 shrink-0 items-center justify-center gap-1 rounded-full px-3 text-[11px] sm:text-xs font-bold hover:-translate-y-0.5 hover:brightness-110 active:scale-95 disabled:cursor-not-allowed disabled:opacity-35 disabled:shadow-none"
+            >
+              <span>{cartQuantity > 0 ? `${cartQuantity} · Pilih` : 'Pilih'}</span>
+            </button>
+          ) : cartQuantity > 0 ? (
             <div className="shrink-0 flex items-center rounded-full bg-brand-soft p-0.5 ring-1 ring-brand/15">
               <button
                 type="button"
@@ -176,7 +212,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
               <button
                 type="button"
                 aria-label={`Tambah ${product.name}`}
-                disabled={cartQuantity >= product.stock}
+                disabled={cartQuantity >= totalStock}
                 onClick={() => onChangeQty(product.id, cartQuantity + 1)}
                 className="flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-full text-brand-deep transition-colors hover:bg-white active:scale-95 disabled:opacity-35"
               >

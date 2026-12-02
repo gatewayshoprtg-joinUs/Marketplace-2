@@ -366,6 +366,11 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                                   <p className="font-semibold text-zinc-900 truncate">
                                     {it.product_name_snapshot}
                                   </p>
+                                  {it.variant_name_snapshot && (
+                                    <p className="text-[11px] font-semibold text-teal-800 truncate">
+                                      Varian: {it.variant_name_snapshot}
+                                    </p>
+                                  )}
                                   <p className="text-[11px] font-mono tabular-nums text-zinc-500">
                                     {it.quantity} {it.unit_snapshot} ×{' '}
                                     {formatRupiah(it.price_idr_snapshot)}
@@ -404,9 +409,16 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                                         alt={it.product_name_snapshot}
                                         sizeClass="h-10 w-10"
                                       />
-                                      <span className="min-w-0 break-words">
-                                        {it.product_name_snapshot}
-                                      </span>
+                                      <div className="min-w-0">
+                                        <span className="block break-words">
+                                          {it.product_name_snapshot}
+                                        </span>
+                                        {it.variant_name_snapshot && (
+                                          <span className="inline-block mt-0.5 rounded bg-teal-50 border border-teal-200/80 px-1.5 py-0.5 text-[10px] font-semibold text-teal-800">
+                                            {it.variant_name_snapshot}
+                                          </span>
+                                        )}
+                                      </div>
                                     </div>
                                   </td>
                                   <td className="py-2.5 px-3 text-right font-mono tabular-nums text-zinc-600 whitespace-nowrap">

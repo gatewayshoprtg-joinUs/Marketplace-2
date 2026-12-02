@@ -17,6 +17,7 @@ import {
   Product,
 } from '../../types/marketplace';
 import { ORDER_STATUS_META, formatRupiah, formatTanggalID } from '../../lib/format';
+import { getProductTotalStock, hasProductVariants } from '../../lib/variants';
 
 interface AdminOverviewViewProps {
   summary: AdminDashboardSummary | null;
@@ -108,8 +109,8 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
 
     const activeProducts = products.filter((p) => p.is_active);
     const lowStockProducts = products
-      .filter((p) => p.is_active && p.stock <= 5)
-      .sort((a, b) => a.stock - b.stock);
+      .filter((p) => p.is_active && getProductTotalStock(p) <= 5)
+      .sort((a, b) => getProductTotalStock(a) - getProductTotalStock(b));
 
     const stageStats = PIPELINE_STAGES.map((st) => {
       const matched = orders.filter((o) => o.status === st.status);
@@ -558,7 +559,10 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
                 </div>
               ) : (
                 <div className="divide-y divide-zinc-100 rounded-lg border border-zinc-200">
-                  {metrics.lowStockProducts.slice(0, 3).map((prod) => (
+                  {metrics.lowStockProducts.slice(0, 3).map((prod) => {
+                    const isVarProd = hasProductVariants(prod);
+                    const totalStock = getProductTotalStock(prod);
+                    return (
                     <div
                       key={prod.id}
                       className="p-3 flex items-center justify-between gap-2"
@@ -568,19 +572,31 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
                           {prod.name}
                         </p>
                         <p className="text-xs text-rose-700 font-mono tabular-nums">
-                          Sisa {prod.stock} {prod.unit}
+                          Sisa {totalStock} {prod.unit}
+                          {isVarProd ? ' · Multi varian' : ''}
                         </p>
                       </div>
-                      <button
-                        type="button"
-                        disabled={busyProductId === prod.id}
-                        onClick={() => handleRestock(prod, 10)}
-                        className="rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-zinc-800 hover:bg-stone-50 disabled:opacity-50 whitespace-nowrap shrink-0 min-h-[34px] font-mono tabular-nums"
-                      >
-                        {busyProductId === prod.id ? '...' : '+10 Stok'}
-                      </button>
+                      {isVarProd ? (
+                        <button
+                          type="button"
+                          onClick={() => onNavigateTab('products')}
+                          className="rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1.5 text-xs font-semibold text-teal-900 hover:bg-teal-100 whitespace-nowrap shrink-0 min-h-[34px]"
+                        >
+                          Atur Varian
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={busyProductId === prod.id}
+                          onClick={() => handleRestock(prod, 10)}
+                          className="rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-zinc-800 hover:bg-stone-50 disabled:opacity-50 whitespace-nowrap shrink-0 min-h-[34px] font-mono tabular-nums"
+                        >
+                          {busyProductId === prod.id ? '...' : '+10 Stok'}
+                        </button>
+                      )}
                     </div>
-                  ))}
+                  );
+                  })}
                 </div>
               )}
             </div>

@@ -25,8 +25,8 @@ import {
   GeolocationErrorInfo,
   ResolvedIndonesiaAddress,
   analyzeGeolocationError,
-  getAccurateGpsCoordinates,
   normalizeRegionText,
+  requestLocationSmart,
   reverseGeocodeIndonesia,
   tryTriggerNativeGpsBridge,
 } from '../lib/indonesiaRegions';
@@ -78,6 +78,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
   const [gpsFillStatus, setGpsFillStatus] = useState<'success' | 'warning' | null>(null);
   const [gpsAlertInfo, setGpsAlertInfo] = useState<GeolocationErrorInfo | null>(null);
   const [gpsModalInfo, setGpsModalInfo] = useState<GeolocationErrorInfo | null>(null);
+  const [gpsRetryNote, setGpsRetryNote] = useState<string | null>(null);
   const lastAutoRetryRef = useRef(0);
 
   const [confirmDeleteAccount, setConfirmDeleteAccount] = useState(false);
@@ -169,7 +170,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
     }
   };
 
-  const handleQuickGpsFill = async () => {
+  const handleQuickGpsFill = async (fromActivation = false) => {
     if (gpsFilling) return;
     if (typeof window !== 'undefined' && window.isSecureContext === false) {
       const info = analyzeGeolocationError(new Error('secure origin'));
@@ -177,34 +178,61 @@ export const AccountPage: React.FC<AccountPageProps> = ({
       setGpsFillMsg(info.message);
       setGpsAlertInfo(info);
       setGpsModalInfo(info);
+      setGpsRetryNote(null);
       return;
     }
-    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+    if (
+      !fromActivation &&
+      (typeof navigator === 'undefined' || !navigator.geolocation)
+    ) {
       const info = analyzeGeolocationError(new Error('UNSUPPORTED'));
       setGpsFillStatus('warning');
       setGpsFillMsg(info.message);
       setGpsAlertInfo(info);
       setGpsModalInfo(info);
+      setGpsRetryNote(null);
       return;
     }
+
     setGpsFilling(true);
-    setGpsFillMsg(null);
-    setGpsFillStatus(null);
+    setGpsRetryNote(null);
+    if (!fromActivation) {
+      setGpsFillMsg(null);
+      setGpsFillStatus(null);
+    }
+
     try {
-      const { lat, lng } = await getAccurateGpsCoordinates({ fresh: true });
-      setAddrLat(lat);
-      setAddrLng(lng);
+      const result = await requestLocationSmart({
+        fresh: true,
+        allowNetworkFallback: fromActivation,
+      });
+
+      setAddrLat(result.lat);
+      setAddrLng(result.lng);
       setAddrPinConfirmed(true);
       setGpsAlertInfo(null);
       setGpsModalInfo(null);
+      setGpsRetryNote(null);
 
-      let resolved: ResolvedIndonesiaAddress | null = null;
-      try {
-        resolved = await reverseGeocodeIndonesia(lat, lng);
-      } catch {
-        resolved = null;
+      let resolved: ResolvedIndonesiaAddress | null =
+        result.preResolvedAddress ?? null;
+      if (!resolved) {
+        try {
+          resolved = await reverseGeocodeIndonesia(result.lat, result.lng);
+        } catch {
+          resolved = null;
+        }
       }
-      if (resolved) {
+
+      if (result.source === 'network') {
+        if (resolved) {
+          applyResolvedAddress(resolved);
+        }
+        setGpsFillStatus('warning');
+        setGpsFillMsg(
+          'Lokasi wilayah terdeteksi otomatis via jaringan karena izin GPS presisi browser sedang dibatasi. Pastikan detail jalan & geser pin peta ke titik rumah Anda.'
+        );
+      } else if (resolved) {
         applyResolvedAddress(resolved);
         setGpsFillStatus('success');
         setGpsFillMsg('Alamat dan titik peta berhasil diisi otomatis dari GPS.');
@@ -214,13 +242,23 @@ export const AccountPage: React.FC<AccountPageProps> = ({
       }
     } catch (err) {
       const info = analyzeGeolocationError(err);
-      if (info.kind === 'gps_off' || info.kind === 'permission_denied') {
+      if (
+        !fromActivation &&
+        (info.kind === 'gps_off' || info.kind === 'permission_denied')
+      ) {
         tryTriggerNativeGpsBridge();
       }
       setGpsFillStatus('warning');
       setGpsFillMsg(info.message);
       setGpsAlertInfo(info);
       setGpsModalInfo(info);
+      if (fromActivation) {
+        setGpsRetryNote(
+          'Browser/perangkat masih menolak akses GPS dan deteksi jaringan belum merespons. Pastikan GPS & internet aktif, izinkan Lokasi di setelan browser, atau ketuk Isi Manual.'
+        );
+      } else {
+        setGpsRetryNote(null);
+      }
     } finally {
       setGpsFilling(false);
     }
@@ -273,6 +311,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
     setGpsFillStatus(null);
     setGpsAlertInfo(null);
     setGpsModalInfo(null);
+    setGpsRetryNote(null);
     setShowAddAddr(true);
   };
 
@@ -492,7 +531,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                   </p>
                   <button
                     type="button"
-                    onClick={handleQuickGpsFill}
+                    onClick={() => void handleQuickGpsFill(false)}
                     disabled={gpsFilling}
                     className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-lg border border-teal-800/30 bg-teal-50 hover:bg-teal-100 px-3.5 py-2 text-xs font-semibold text-teal-900 min-h-[42px] disabled:opacity-70 transition-colors"
                   >
@@ -526,11 +565,10 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                       <button
                         type="button"
                         onClick={() => {
-                          tryTriggerNativeGpsBridge();
-                          void handleQuickGpsFill();
+                          void handleQuickGpsFill(true);
                         }}
                         disabled={gpsFilling}
-                        className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 px-3 py-1.5 text-xs font-semibold text-white whitespace-nowrap shrink-0 min-h-[38px]"
+                        className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 px-3 py-1.5 text-xs font-semibold text-white whitespace-nowrap shrink-0 min-h-[38px] disabled:opacity-60"
                       >
                         <LocateFixed className="w-3.5 h-3.5" />
                         <span>Aktifkan &amp; Coba GPS</span>
@@ -749,11 +787,15 @@ export const AccountPage: React.FC<AccountPageProps> = ({
       <GpsActivationModal
         info={gpsModalInfo}
         busy={gpsFilling}
+        retryNote={gpsRetryNote}
         primaryColor={storeConfig.primary_color}
         onRetry={() => {
-          void handleQuickGpsFill();
+          void handleQuickGpsFill(true);
         }}
-        onClose={() => setGpsModalInfo(null)}
+        onClose={() => {
+          setGpsModalInfo(null);
+          setGpsRetryNote(null);
+        }}
       />
     </div>
   );
