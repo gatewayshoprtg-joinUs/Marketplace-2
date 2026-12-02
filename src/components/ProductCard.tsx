@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { memo, useEffect, useMemo, useState } from 'react';
 import { Layers, Minus, Plus, Star, Zap } from 'lucide-react';
 import { Product } from '../types/marketplace';
 import { formatRupiah } from '../lib/format';
@@ -18,7 +18,7 @@ interface ProductCardProps {
 
 const LOW_STOCK_THRESHOLD = 5;
 
-export const ProductCard: React.FC<ProductCardProps> = ({
+const ProductCardInner: React.FC<ProductCardProps> = ({
   product,
   cartQuantity,
   iconName,
@@ -36,12 +36,21 @@ export const ProductCard: React.FC<ProductCardProps> = ({
     setImgLoaded(false);
   }, [product.image_url]);
 
-  const activeVariants = getActiveVariants(product);
-  const hasVariants = activeVariants.length > 0;
-  const { minPrice, hasRange } = getProductDisplayPrice(product);
-  const totalStock = hasVariants
-    ? activeVariants.reduce((sum, v) => sum + Math.max(0, v.stock), 0)
-    : product.stock;
+  const { activeVariants, hasVariants, minPrice, hasRange, totalStock } = useMemo(() => {
+    const active = getActiveVariants(product);
+    const hasVar = active.length > 0;
+    const priceInfo = getProductDisplayPrice(product);
+    const stockSum = hasVar
+      ? active.reduce((sum, v) => sum + Math.max(0, v.stock), 0)
+      : product.stock;
+    return {
+      activeVariants: active,
+      hasVariants: hasVar,
+      minPrice: priceInfo.minPrice,
+      hasRange: priceInfo.hasRange,
+      totalStock: stockSum,
+    };
+  }, [product]);
 
   const outOfStock = totalStock <= 0;
   const lowStock = !outOfStock && totalStock <= LOW_STOCK_THRESHOLD;
@@ -60,7 +69,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   };
 
   return (
-    <article className="group relative flex flex-col overflow-hidden rounded-[1.4rem] bg-white ring-1 ring-black/[0.05] shadow-card transition-all duration-300 ease-out hover:-translate-y-1 hover:shadow-lift">
+    <article className="card-lazy group relative flex flex-col overflow-hidden rounded-[1.4rem] bg-white ring-1 ring-black/[0.05] shadow-card transition-all duration-300 ease-out hover:-translate-y-1 hover:shadow-lift">
       {/* ---------- Thumbnail ---------- */}
       <button
         type="button"
@@ -236,3 +245,5 @@ export const ProductCard: React.FC<ProductCardProps> = ({
     </article>
   );
 };
+
+export const ProductCard = memo(ProductCardInner);

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import {
   Edit3,
   Layers,
@@ -20,6 +20,8 @@ import {
 } from '../../types/marketplace';
 import { formatRupiah } from '../../lib/format';
 import { compressImageFile } from '../../lib/imageCompression';
+import { BatchedProductFooter } from '../BatchedProductFooter';
+import { useIncrementalBatch } from '../../hooks/useIncrementalBatch';
 import {
   DEFAULT_VENUE_SLUG,
   resolveCategoryVenueSlug,
@@ -239,8 +241,10 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
     return categories.filter((c) => resolveCategoryVenueSlug(c) === venueFilter);
   }, [categories, venueFilter]);
 
+  const deferredSearchQuery = useDeferredValue(searchQuery);
+
   const filteredProducts = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = deferredSearchQuery.trim().toLowerCase();
     return products.filter((p) => {
       if (venueFilter !== 'all' && resolveProductVenueSlug(p, categories) !== venueFilter) {
         return false;
@@ -265,7 +269,20 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
         (p.category_name || '').toLowerCase().includes(q)
       );
     });
-  }, [products, categories, searchQuery, venueFilter, categoryFilter, stockFilter]);
+  }, [products, categories, deferredSearchQuery, venueFilter, categoryFilter, stockFilter]);
+
+  const batch = useIncrementalBatch({
+    totalItems: filteredProducts.length,
+    initialCount: 12,
+    stepCount: 12,
+    resetKey: `${venueFilter}|${categoryFilter}|${stockFilter}|${deferredSearchQuery.trim().toLowerCase()}`,
+    autoLoadOnScroll: true,
+  });
+
+  const visibleProducts = useMemo(
+    () => filteredProducts.slice(0, batch.visibleCount),
+    [filteredProducts, batch.visibleCount]
+  );
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -433,7 +450,7 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
           </div>
 
           <span className="text-xs text-zinc-500 tabular-nums">
-            {filteredProducts.length} produk ditampilkan
+            Menampilkan {visibleProducts.length} dari {filteredProducts.length} produk
           </span>
         </div>
       </div>
@@ -926,7 +943,7 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
         <>
           {/* Kartu Produk Mobile (tampil di < md agar data lengkap tanpa scroll horizontal sempit) */}
           <div className="md:hidden space-y-3">
-            {filteredProducts.map((p) => {
+            {visibleProducts.map((p) => {
               const isBusy = busyProductId === p.id;
               const activeVariants = getActiveVariants(p);
               const isVariantProduct = hasProductVariants(p);
@@ -945,7 +962,7 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
               return (
                 <div
                   key={p.id}
-                  className="rounded-xl bg-white border border-zinc-200 p-3.5 space-y-3"
+                  className="card-lazy rounded-xl bg-white border border-zinc-200 p-3.5 space-y-3"
                 >
                   <div className="flex items-start gap-3">
                     <div className="h-16 w-16 shrink-0 rounded-lg border border-zinc-200 bg-stone-50 overflow-hidden flex items-center justify-center">
@@ -953,6 +970,8 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
                         <img
                           src={p.image_url}
                           alt={p.name}
+                          loading="lazy"
+                          decoding="async"
                           referrerPolicy="no-referrer"
                           className="h-full w-full object-cover"
                         />
@@ -1164,7 +1183,7 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-zinc-100 text-xs">
-                  {filteredProducts.map((p) => {
+                  {visibleProducts.map((p) => {
                     const isBusy = busyProductId === p.id;
                     const activeVariants = getActiveVariants(p);
                     const isVariantProduct = hasProductVariants(p);
@@ -1186,6 +1205,8 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
                                 <img
                                   src={p.image_url}
                                   alt={p.name}
+                                  loading="lazy"
+                                  decoding="async"
                                   referrerPolicy="no-referrer"
                                   className="h-full w-full object-cover"
                                 />
@@ -1388,7 +1409,7 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
         </>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filteredProducts.map((p) => {
+          {visibleProducts.map((p) => {
             const activeVariants = getActiveVariants(p);
             const isVariantProduct = hasProductVariants(p);
             const displayPrice = getProductDisplayPrice(p);
@@ -1396,7 +1417,7 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
             return (
             <div
               key={p.id}
-              className="rounded-xl bg-white border border-zinc-200 p-4 flex flex-col justify-between gap-3"
+              className="card-lazy rounded-xl bg-white border border-zinc-200 p-4 flex flex-col justify-between gap-3"
             >
               <div className="flex items-start gap-3">
                 <div className="h-16 w-16 shrink-0 rounded-lg bg-stone-50 border border-zinc-200 overflow-hidden flex items-center justify-center">
@@ -1404,6 +1425,8 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
                     <img
                       src={p.image_url}
                       alt={p.name}
+                      loading="lazy"
+                      decoding="async"
                       referrerPolicy="no-referrer"
                       className="h-full w-full object-cover"
                     />
@@ -1507,6 +1530,20 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
           );
           })}
         </div>
+      )}
+
+      {filteredProducts.length > 0 && (
+        <BatchedProductFooter
+          visibleCount={batch.visibleCount}
+          totalCount={filteredProducts.length}
+          hasMore={batch.hasMore}
+          nextBatchCount={batch.nextBatchCount}
+          remainingCount={batch.remainingCount}
+          isStepping={batch.isStepping}
+          accentColor={accentColor || '#0F4C46'}
+          onLoadMore={batch.loadMore}
+          sentinelRef={batch.sentinelRef}
+        />
       )}
     </div>
   );

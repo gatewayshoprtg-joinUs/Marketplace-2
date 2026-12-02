@@ -25,7 +25,7 @@ import {
 } from '../types/marketplace';
 import { IS_DEMO_MODE } from '../config/storeConfig';
 import { ApiError, apiClient } from '../lib/apiClient';
-import { compressImageFile } from '../lib/imageCompression';
+import { uploadReviewImage } from '../services/imageUploadService';
 import { supabase } from '../lib/supabase';
 import {
   getOrderThreadUnreadCount,
@@ -1277,21 +1277,25 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
                             onChange={async (e) => {
                               const file = e.target.files?.[0];
                               if (!file) return;
-                              if (file.size > 5 * 1024 * 1024) {
-                                setReviewModalError(
-                                  'Ukuran file maksimal 5MB sebelum kompresi.'
-                                );
-                                return;
-                              }
                               setCompressingReviewPhoto(true);
                               setReviewModalError(null);
                               try {
-                                const compressed = await compressImageFile(file, 800, 0.78);
-                                setReviewPhotos((prev) =>
-                                  [...prev, compressed].slice(0, 3)
+                                const existingPendingBytes = reviewPhotos.reduce(
+                                  (sum, url) => sum + url.length,
+                                  0
                                 );
-                              } catch {
-                                setReviewModalError('Gagal memproses gambar ulasan.');
+                                const uploaded = await uploadReviewImage(file, {
+                                  existingPendingBytes,
+                                });
+                                setReviewPhotos((prev) =>
+                                  [...prev, uploaded.url].slice(0, 3)
+                                );
+                              } catch (err) {
+                                setReviewModalError(
+                                  err instanceof Error
+                                    ? err.message
+                                    : 'Gagal memproses gambar ulasan.'
+                                );
                               } finally {
                                 setCompressingReviewPhoto(false);
                                 e.target.value = '';

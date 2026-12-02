@@ -25,7 +25,7 @@ import {
 } from '../types/marketplace';
 import { ApiError, apiClient } from '../lib/apiClient';
 import { formatRupiah, formatTanggalID } from '../lib/format';
-import { compressImageFile } from '../lib/imageCompression';
+import { uploadReviewImage } from '../services/imageUploadService';
 import { getActiveVariants, getCartItemKey } from '../lib/variants';
 
 interface ProductDetailPageProps {
@@ -781,17 +781,25 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                             onChange={async (e) => {
                               const file = e.target.files?.[0];
                               if (!file) return;
-                              if (file.size > 5 * 1024 * 1024) {
-                                setReviewError('Ukuran file maksimal 5MB sebelum kompresi.');
-                                return;
-                              }
                               setCompressingPhoto(true);
                               setReviewError(null);
                               try {
-                                const compressed = await compressImageFile(file, 800, 0.78);
-                                setReviewPhotos((prev) => [...prev, compressed].slice(0, 3));
-                              } catch {
-                                setReviewError('Gagal memproses gambar ulasan.');
+                                const existingPendingBytes = reviewPhotos.reduce(
+                                  (sum, url) => sum + url.length,
+                                  0
+                                );
+                                const uploaded = await uploadReviewImage(file, {
+                                  existingPendingBytes,
+                                });
+                                setReviewPhotos((prev) =>
+                                  [...prev, uploaded.url].slice(0, 3)
+                                );
+                              } catch (err) {
+                                setReviewError(
+                                  err instanceof Error
+                                    ? err.message
+                                    : 'Gagal memproses gambar ulasan.'
+                                );
                               } finally {
                                 setCompressingPhoto(false);
                                 e.target.value = '';

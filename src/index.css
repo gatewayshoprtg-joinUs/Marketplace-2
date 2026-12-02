@@ -145,6 +145,11 @@
   animation: shimmer 1.35s linear infinite;
 }
 
+@utility card-lazy {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 315px;
+}
+
 /* ---------- Lapisan poles global ----------
    Memberi kartu, tombol teal, dan input lama tampilan modern tanpa
    mengubah setiap halaman satu per satu (utilitas Tailwind tetap menang). */

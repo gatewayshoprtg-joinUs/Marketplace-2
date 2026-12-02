@@ -36,6 +36,11 @@ import {
   getProductTotalStock,
   syncProductFromVariants,
 } from './variants';
+import {
+  ImageUploadError,
+  assertLocalStorageCapacity,
+  isQuotaExceededError,
+} from '../services/imageUploadService';
 
 export class ApiError extends Error {
   status: number;
@@ -117,6 +122,34 @@ function saveStoredArray<T>(key: string, items: T[]): void {
     window.localStorage.setItem(key, JSON.stringify(items));
   } catch {
     // Abaikan jika penyimpanan tidak tersedia / kuota penuh
+  }
+}
+
+function saveStoredArrayStrict<T>(key: string, items: T[]): void {
+  const serialized = JSON.stringify(items);
+  try {
+    const existingLen = (window.localStorage.getItem(key) || '').length;
+    const delta = Math.max(0, serialized.length - existingLen);
+    if (delta > 0) {
+      assertLocalStorageCapacity(delta);
+    }
+    window.localStorage.setItem(key, serialized);
+  } catch (err) {
+    if (err instanceof ImageUploadError) {
+      throw new ApiError(413, err.code, err.message);
+    }
+    if (isQuotaExceededError(err)) {
+      throw new ApiError(
+        413,
+        'STORAGE_QUOTA_EXCEEDED',
+        'Kapasitas penyimpanan lokal (localStorage) penuh. Kurangi jumlah foto ulasan agar dapat disimpan.'
+      );
+    }
+    throw new ApiError(
+      500,
+      'STORAGE_ERROR',
+      'Gagal menyimpan data ulasan ke penyimpanan browser.'
+    );
   }
 }
 
@@ -816,7 +849,12 @@ export const apiClient = {
         updated_at: now,
       };
       demo.reviews.unshift(created);
-      saveStoredArray(REVIEWS_STORAGE_KEY, demo.reviews);
+      try {
+        saveStoredArrayStrict(REVIEWS_STORAGE_KEY, demo.reviews);
+      } catch (err) {
+        demo.reviews.shift();
+        throw err;
+      }
       const { user_id: _uid, ...rest } = created;
       return rest;
     }

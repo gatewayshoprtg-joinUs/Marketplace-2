@@ -1,14 +1,19 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, {
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   ArrowLeft,
   ChevronRight,
   Compass,
   MessageCircle,
-  Search,
   ShoppingBag,
   ShoppingCart,
   SlidersHorizontal,
-  Truck,
 } from 'lucide-react';
 import {
   Category,
@@ -22,7 +27,9 @@ import { CategoryIcon } from '../components/CategoryIcon';
 import { PWAInstallButton } from '../components/PWAInstallButton';
 import { BuyerOrderNotifications } from '../components/BuyerOrderNotifications';
 import { PromoBannerCarousel } from '../components/PromoBannerCarousel';
-import { formatRupiah } from '../lib/format';
+import { SearchAutocompleteInput } from '../components/SearchAutocompleteInput';
+import { BatchedProductFooter } from '../components/BatchedProductFooter';
+import { useIncrementalBatch } from '../hooks/useIncrementalBatch';
 import {
   VenueIcon,
   getVenueTheme,
@@ -157,8 +164,30 @@ export const HomePage: React.FC<HomePageProps> = ({
     return { catCounts, prodCounts };
   }, [categories, products]);
 
+  const categoryProductStats = useMemo(() => {
+    const map: Record<string, { count: number; sampleImg?: string }> = {};
+    products.forEach((p) => {
+      if (!p.category_id) return;
+      const prev = map[p.category_id];
+      if (!prev) {
+        map[p.category_id] = {
+          count: 1,
+          sampleImg: p.image_url || undefined,
+        };
+      } else {
+        prev.count += 1;
+        if (!prev.sampleImg && p.image_url) {
+          prev.sampleImg = p.image_url;
+        }
+      }
+    });
+    return map;
+  }, [products]);
+
+  const deferredSearchQuery = useDeferredValue(searchQuery);
+
   const filteredProducts = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = deferredSearchQuery.trim().toLowerCase();
     const list = products.filter((p) => {
       const prodVenue = resolveProductVenueSlug(p, categories);
       if (selectedVenue && prodVenue !== selectedVenue) return false;
@@ -169,11 +198,15 @@ export const HomePage: React.FC<HomePageProps> = ({
       }
       if (q) {
         const venueLabel = (venueNameMap[prodVenue] || '').toLowerCase();
+        const variantMatch = Array.isArray(p.variants)
+          ? p.variants.some((v) => v.name.toLowerCase().includes(q))
+          : false;
         return (
           p.name.toLowerCase().includes(q) ||
           p.description.toLowerCase().includes(q) ||
           (p.category_name || '').toLowerCase().includes(q) ||
-          venueLabel.includes(q)
+          venueLabel.includes(q) ||
+          variantMatch
         );
       }
       return true;
@@ -190,10 +223,23 @@ export const HomePage: React.FC<HomePageProps> = ({
     selectedVenue,
     selectedCategory,
     activeCategoryObj,
-    searchQuery,
+    deferredSearchQuery,
     venueNameMap,
     sortBy,
   ]);
+
+  const batch = useIncrementalBatch({
+    totalItems: filteredProducts.length,
+    initialCount: 8,
+    stepCount: 8,
+    resetKey: `${selectedVenue}|${selectedCategory}|${deferredSearchQuery.trim().toLowerCase()}|${sortBy}`,
+    autoLoadOnScroll: true,
+  });
+
+  const visibleCatalogProducts = useMemo(
+    () => filteredProducts.slice(0, batch.visibleCount),
+    [filteredProducts, batch.visibleCount]
+  );
 
   const allSortedProducts = useMemo(
     () =>
@@ -205,16 +251,58 @@ export const HomePage: React.FC<HomePageProps> = ({
     [products, sortBy]
   );
 
-  const featuredProducts = allSortedProducts.filter((p) => p.is_featured);
-  const displayFeatured =
-    featuredProducts.length > 0 ? featuredProducts : allSortedProducts.slice(0, 4);
+  const displayFeatured = useMemo(() => {
+    const featured = allSortedProducts.filter((p) => p.is_featured);
+    return (featured.length > 0 ? featured : allSortedProducts).slice(0, 4);
+  }, [allSortedProducts]);
 
-  const handleSelectVenueTile = (slug: string) => {
-    onVenueChange(slug);
-    if (slug && catalogSectionRef.current) {
-      catalogSectionRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    }
-  };
+  const scrollToCatalog = useCallback(() => {
+    window.requestAnimationFrame(() => {
+      catalogSectionRef.current?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start',
+      });
+    });
+  }, []);
+
+  const handleSelectVenueTile = useCallback(
+    (slug: string) => {
+      onVenueChange(slug);
+      if (slug) {
+        scrollToCatalog();
+      }
+    },
+    [onVenueChange, scrollToCatalog]
+  );
+
+  const handleSearchKeywordSelect = useCallback(
+    (keyword: string) => {
+      onSearchChange(keyword);
+      scrollToCatalog();
+    },
+    [onSearchChange, scrollToCatalog]
+  );
+
+  const handleSearchCategorySelect = useCallback(
+    (categorySlug: string, venueSlug?: string) => {
+      if (venueSlug) {
+        onVenueChange(venueSlug);
+      }
+      onCategoryChange(categorySlug);
+      onSearchChange('');
+      scrollToCatalog();
+    },
+    [onVenueChange, onCategoryChange, onSearchChange, scrollToCatalog]
+  );
+
+  const handleSearchSubmit = useCallback(
+    (q: string) => {
+      if (q.trim()) {
+        scrollToCatalog();
+      }
+    },
+    [scrollToCatalog]
+  );
 
   return (
     <div className="pb-28 md:pb-14">
@@ -240,16 +328,21 @@ export const HomePage: React.FC<HomePageProps> = ({
         </div>
 
         <div className="flex-1 min-w-0">
-          <div className="relative">
-            <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="search"
-              value={searchQuery}
-              onChange={(e) => onSearchChange(e.target.value)}
-              placeholder={activeVenue ? `Cari di ${activeVenue.name}...` : 'Cari produk...'}
-              className="w-full h-9 bg-stone-100 rounded-lg pl-8 pr-2.5 py-1.5 text-sm text-zinc-900 placeholder:text-zinc-400 focus:outline-none focus:ring-1 focus:ring-teal-800"
-            />
-          </div>
+          <SearchAutocompleteInput
+            compact
+            isVisible={showStickyBar}
+            value={searchQuery}
+            onChange={onSearchChange}
+            products={products}
+            categories={categories}
+            venues={venues}
+            activeVenueName={activeVenue?.name}
+            placeholder={activeVenue ? `Cari di ${activeVenue.name}...` : 'Cari produk...'}
+            onSelectProduct={onSelectProduct}
+            onSelectKeyword={handleSearchKeywordSelect}
+            onSelectCategory={handleSearchCategorySelect}
+            onSubmitSearch={handleSearchSubmit}
+          />
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
@@ -372,38 +465,44 @@ export const HomePage: React.FC<HomePageProps> = ({
                 </p>
               </div>
 
-              {/* Large White Search Bar */}
-              <div className="space-y-2.5 max-w-2xl">
-                <div ref={heroSearchRef} className="bg-white rounded-xl p-1.5 flex items-center gap-1.5 shadow-sm">
-                  <Search className="w-5 h-5 text-zinc-400 ml-2 shrink-0" />
-                  <input
-                    type="search"
-                    value={searchQuery}
-                    onChange={(e) => onSearchChange(e.target.value)}
-                    placeholder={
-                      activeVenue
-                        ? `Cari produk di ${activeVenue.name}...`
-                        : 'Cari produk Pasar Inpres, Mall, Rombengan, Kios...'
-                    }
-                    className="flex-1 min-w-0 min-h-[40px] bg-transparent px-2 py-2 text-sm text-zinc-900 placeholder:text-zinc-400 focus:outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowFilters((v) => !v)}
-                    aria-label="Filter dan urutkan produk"
-                    aria-expanded={showFilters}
-                    className={`relative flex h-10 w-10 items-center justify-center rounded-lg border transition-colors shrink-0 ${
-                      showFilters || sortBy !== 'featured'
-                        ? 'border-teal-800 bg-teal-50 text-teal-900'
-                        : 'border-zinc-200 bg-stone-50 text-zinc-700 hover:bg-stone-100'
-                    }`}
-                  >
-                    <SlidersHorizontal className="w-4 h-4" />
-                    {sortBy !== 'featured' && (
-                      <span className="absolute top-1 right-1 h-2 w-2 rounded-full bg-teal-800" />
-                    )}
-                  </button>
-                </div>
+              {/* Large White Search Bar dengan Autocomplete Tulisan Terkait */}
+              <div className="space-y-2.5 max-w-2xl relative z-30">
+                <SearchAutocompleteInput
+                  inputContainerRef={heroSearchRef}
+                  value={searchQuery}
+                  onChange={onSearchChange}
+                  products={products}
+                  categories={categories}
+                  venues={venues}
+                  activeVenueName={activeVenue?.name}
+                  placeholder={
+                    activeVenue
+                      ? `Cari produk di ${activeVenue.name}...`
+                      : 'Cari produk Pasar Inpres, Mall, Rombengan, Kios...'
+                  }
+                  onSelectProduct={onSelectProduct}
+                  onSelectKeyword={handleSearchKeywordSelect}
+                  onSelectCategory={handleSearchCategorySelect}
+                  onSubmitSearch={handleSearchSubmit}
+                  rightSlot={
+                    <button
+                      type="button"
+                      onClick={() => setShowFilters((v) => !v)}
+                      aria-label="Filter dan urutkan produk"
+                      aria-expanded={showFilters}
+                      className={`relative flex h-10 w-10 items-center justify-center rounded-lg border transition-colors shrink-0 ${
+                        showFilters || sortBy !== 'featured'
+                          ? 'border-teal-800 bg-teal-50 text-teal-900'
+                          : 'border-zinc-200 bg-stone-50 text-zinc-700 hover:bg-stone-100'
+                      }`}
+                    >
+                      <SlidersHorizontal className="w-4 h-4" />
+                      {sortBy !== 'featured' && (
+                        <span className="absolute top-1 right-1 h-2 w-2 rounded-full bg-teal-800" />
+                      )}
+                    </button>
+                  }
+                />
 
                 {showFilters && (
                   <div className="flex flex-wrap items-center gap-2 rounded-xl bg-white/15 backdrop-blur-sm p-2.5 text-xs">
@@ -643,10 +742,9 @@ export const HomePage: React.FC<HomePageProps> = ({
 
               {visibleCategories.map((cat) => {
                 const active = selectedCategory === cat.slug;
-                const categorySampleImg = products.find(
-                  (p) => p.category_id === cat.id && p.image_url
-                )?.image_url;
-                const catCount = products.filter((p) => p.category_id === cat.id).length;
+                const stats = categoryProductStats[cat.id];
+                const categorySampleImg = stats?.sampleImg;
+                const catCount = stats?.count || 0;
                 const catVenueName = venueNameMap[resolveCategoryVenueSlug(cat)];
                 return (
                   <button
@@ -670,6 +768,8 @@ export const HomePage: React.FC<HomePageProps> = ({
                         <img
                           src={categorySampleImg}
                           alt={cat.name}
+                          loading="lazy"
+                          decoding="async"
                           referrerPolicy="no-referrer"
                           className="w-full h-full object-cover"
                         />
@@ -694,17 +794,6 @@ export const HomePage: React.FC<HomePageProps> = ({
 
       {/* Main Content Sections */}
       <div className="mx-auto max-w-7xl px-4 sm:px-6 space-y-8 mt-6">
-        {/* COD & Route Shipping Trust Strip */}
-        <section className="rounded-xl bg-white border border-zinc-200 px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs text-zinc-700">
-          <div className="flex items-center gap-2 font-semibold text-zinc-900">
-            <Truck className="w-4 h-4 text-teal-800 shrink-0" />
-            <span>Ongkir dihitung dari jarak rute jalan toko ke titik pin rumah Anda</span>
-          </div>
-          <span className="text-zinc-500 tabular-nums">
-            Tarif dasar mulai {formatRupiah(storeConfig.base_shipping_fee_idr)} · Bayar tunai COD saat barang tiba
-          </span>
-        </section>
-
         {/* Loading / Error / Empty States */}
         {loading ? (
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
@@ -776,8 +865,8 @@ export const HomePage: React.FC<HomePageProps> = ({
               </section>
             )}
 
-            {/* Section 2: Produk Sesuai Tujuan / Kategori / Semua Produk */}
-            <section ref={catalogSectionRef}>
+            {/* Section 2: Produk Sesuai Tujuan / Kategori / Semua Produk (Dicicil Bertahap) */}
+            <section ref={catalogSectionRef} className="scroll-mt-20">
               <div className="flex flex-wrap items-center justify-between gap-2 mb-3.5 sm:mb-4">
                 <div className="min-w-0">
                   <h2 className="font-display text-base sm:text-xl font-bold text-zinc-900 tracking-tight">
@@ -789,7 +878,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                       ? `${activeCategoryObj.name} (${filteredProducts.length})`
                       : searchQuery
                       ? `Hasil Pencarian (${filteredProducts.length})`
-                      : 'Semua Produk Toko'}
+                      : `Semua Produk Toko (${filteredProducts.length})`}
                   </h2>
                   {activeVenue && (
                     <p className="text-xs text-zinc-500 mt-0.5">
@@ -814,7 +903,7 @@ export const HomePage: React.FC<HomePageProps> = ({
               </div>
 
               <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5">
-                {filteredProducts.map((p) => (
+                {visibleCatalogProducts.map((p) => (
                   <ProductCard
                     key={p.id}
                     product={p}
@@ -827,6 +916,18 @@ export const HomePage: React.FC<HomePageProps> = ({
                   />
                 ))}
               </div>
+
+              <BatchedProductFooter
+                visibleCount={batch.visibleCount}
+                totalCount={filteredProducts.length}
+                hasMore={batch.hasMore}
+                nextBatchCount={batch.nextBatchCount}
+                remainingCount={batch.remainingCount}
+                isStepping={batch.isStepping}
+                accentColor={accent}
+                onLoadMore={batch.loadMore}
+                sentinelRef={batch.sentinelRef}
+              />
             </section>
           </>
         )}

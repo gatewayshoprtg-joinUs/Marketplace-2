@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useCallback, useDeferredValue, useMemo, useRef } from 'react';
 import { ChevronRight, Compass, Grid } from 'lucide-react';
 import {
   Category,
@@ -7,6 +7,9 @@ import {
   ShoppingVenue,
 } from '../types/marketplace';
 import { ProductCard } from '../components/ProductCard';
+import { SearchAutocompleteInput } from '../components/SearchAutocompleteInput';
+import { BatchedProductFooter } from '../components/BatchedProductFooter';
+import { useIncrementalBatch } from '../hooks/useIncrementalBatch';
 import {
   VenueIcon,
   resolveCategoryVenueSlug,
@@ -20,7 +23,9 @@ interface CategoriesPageProps {
   products: Product[];
   selectedVenue: string;
   selectedCategory: string;
+  searchQuery?: string;
   cartQuantities: Record<string, number>;
+  onSearchChange?: (q: string) => void;
   onSelectVenue: (slug: string) => void;
   onSelectCategory: (slug: string) => void;
   onSelectProduct: (p: Product) => void;
@@ -35,7 +40,9 @@ export const CategoriesPage: React.FC<CategoriesPageProps> = ({
   products,
   selectedVenue,
   selectedCategory,
+  searchQuery = '',
   cartQuantities,
+  onSearchChange = () => {},
   onSelectVenue,
   onSelectCategory,
   onSelectProduct,
@@ -43,6 +50,7 @@ export const CategoriesPage: React.FC<CategoriesPageProps> = ({
   onChangeCartQty,
 }) => {
   const accent = storeConfig.primary_color || '#0F4C46';
+  const gridRef = useRef<HTMLDivElement>(null);
 
   const categoryIconMap = useMemo(() => {
     const map: Record<string, string> = {};
@@ -51,6 +59,23 @@ export const CategoriesPage: React.FC<CategoriesPageProps> = ({
     });
     return map;
   }, [categories]);
+
+  const venueNameMap = useMemo(() => {
+    const map: Record<string, string> = {};
+    venues.forEach((v) => {
+      map[v.slug] = v.name;
+    });
+    return map;
+  }, [venues]);
+
+  const venueProductCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    products.forEach((p) => {
+      const slug = resolveProductVenueSlug(p, categories);
+      counts[slug] = (counts[slug] || 0) + 1;
+    });
+    return counts;
+  }, [products, categories]);
 
   const activeVenue = useMemo(
     () => venues.find((v) => v.slug === selectedVenue) || null,
@@ -63,18 +88,83 @@ export const CategoriesPage: React.FC<CategoriesPageProps> = ({
     return sorted.filter((c) => resolveCategoryVenueSlug(c) === selectedVenue);
   }, [categories, selectedVenue]);
 
+  const deferredSearch = useDeferredValue(searchQuery);
+
   const filtered = useMemo(() => {
     const selectedCat = categories.find((c) => c.slug === selectedCategory);
+    const q = deferredSearch.trim().toLowerCase();
     return products.filter((p) => {
-      if (selectedVenue && resolveProductVenueSlug(p, categories) !== selectedVenue) {
+      const prodVenue = resolveProductVenueSlug(p, categories);
+      if (selectedVenue && prodVenue !== selectedVenue) {
         return false;
       }
       if (selectedCategory && selectedCat && p.category_id !== selectedCat.id) {
         return false;
       }
+      if (q) {
+        const venueLabel = (venueNameMap[prodVenue] || '').toLowerCase();
+        const variantMatch = Array.isArray(p.variants)
+          ? p.variants.some((v) => v.name.toLowerCase().includes(q))
+          : false;
+        return (
+          p.name.toLowerCase().includes(q) ||
+          p.description.toLowerCase().includes(q) ||
+          (p.category_name || '').toLowerCase().includes(q) ||
+          venueLabel.includes(q) ||
+          variantMatch
+        );
+      }
       return true;
     });
-  }, [products, categories, selectedVenue, selectedCategory]);
+  }, [
+    products,
+    categories,
+    selectedVenue,
+    selectedCategory,
+    deferredSearch,
+    venueNameMap,
+  ]);
+
+  const batch = useIncrementalBatch({
+    totalItems: filtered.length,
+    initialCount: 8,
+    stepCount: 8,
+    resetKey: `${selectedVenue}|${selectedCategory}|${deferredSearch.trim().toLowerCase()}`,
+    autoLoadOnScroll: true,
+  });
+
+  const visibleProducts = useMemo(
+    () => filtered.slice(0, batch.visibleCount),
+    [filtered, batch.visibleCount]
+  );
+
+  const scrollToGrid = useCallback(() => {
+    window.requestAnimationFrame(() => {
+      gridRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  }, []);
+
+  const handleSelectKeyword = useCallback(
+    (kw: string) => {
+      onSearchChange(kw);
+      scrollToGrid();
+    },
+    [onSearchChange, scrollToGrid]
+  );
+
+  const handleSelectCategoryShortcut = useCallback(
+    (catSlug: string, venueSlug?: string) => {
+      if (venueSlug) onSelectVenue(venueSlug);
+      onSelectCategory(catSlug);
+      onSearchChange('');
+      scrollToGrid();
+    },
+    [onSelectVenue, onSelectCategory, onSearchChange, scrollToGrid]
+  );
+
+  const activeVenueProductTotal = selectedVenue
+    ? venueProductCounts[selectedVenue] || 0
+    : products.length;
 
   return (
     <div className="mx-auto max-w-7xl px-4 sm:px-6 py-5 sm:py-6 pt-[max(1.25rem,env(safe-area-inset-top))] md:pt-6 pb-28 md:pb-12 space-y-5">
@@ -85,6 +175,23 @@ export const CategoriesPage: React.FC<CategoriesPageProps> = ({
         <p className="mt-1 text-xs sm:text-sm text-zinc-500">
           Pilih tujuan seperti Pasar Inpres, Mall, Rombengan, Mini Market, atau Kios, lalu pilih kategori di dalamnya.
         </p>
+      </div>
+
+      {/* Kotak Pencarian Cepat dengan Tulisan Terkait */}
+      <div className="max-w-2xl relative z-30">
+        <SearchAutocompleteInput
+          value={searchQuery}
+          onChange={onSearchChange}
+          products={products}
+          categories={categories}
+          venues={venues}
+          activeVenueName={activeVenue?.name}
+          placeholder="Cari nama produk atau merek (misal Dancow, beras, kopi)..."
+          onSelectProduct={onSelectProduct}
+          onSelectKeyword={handleSelectKeyword}
+          onSelectCategory={handleSelectCategoryShortcut}
+          onSubmitSearch={scrollToGrid}
+        />
       </div>
 
       {/* Layer 1: Filter Tujuan Belanja */}
@@ -107,9 +214,7 @@ export const CategoriesPage: React.FC<CategoriesPageProps> = ({
 
           {venues.map((v) => {
             const active = selectedVenue === v.slug;
-            const count = products.filter(
-              (p) => resolveProductVenueSlug(p, categories) === v.slug
-            ).length;
+            const count = venueProductCounts[v.slug] || 0;
             return (
               <button
                 key={v.id}
@@ -150,13 +255,7 @@ export const CategoriesPage: React.FC<CategoriesPageProps> = ({
           >
             <Grid className="w-4 h-4" />
             <span>
-              {activeVenue ? `Semua di ${activeVenue.name}` : 'Semua'} (
-              {
-                products.filter(
-                  (p) => !selectedVenue || resolveProductVenueSlug(p, categories) === selectedVenue
-                ).length
-              }
-              )
+              {activeVenue ? `Semua di ${activeVenue.name}` : 'Semua'} ({activeVenueProductTotal})
             </span>
           </button>
 
@@ -182,31 +281,60 @@ export const CategoriesPage: React.FC<CategoriesPageProps> = ({
         </div>
       </div>
 
-      {filtered.length === 0 ? (
-        <div className="rounded-xl bg-white border border-zinc-200 p-8 text-center">
-          <p className="font-display text-base font-bold text-zinc-900">
-            Belum ada produk tersedia pada pilihan ini
-          </p>
-          <p className="mt-1 text-sm text-zinc-500">
-            Pilih tujuan belanja atau kategori lain untuk melihat stok produk yang siap diantar.
-          </p>
-        </div>
-      ) : (
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5">
-          {filtered.map((p) => (
-            <ProductCard
-              key={p.id}
-              product={p}
-              iconName={categoryIconMap[p.category_id || '']}
-              cartQuantity={cartQuantities[p.id] || 0}
-              primaryColor={accent}
-              onSelect={onSelectProduct}
-              onAdd={onAddToCart}
-              onChangeQty={onChangeCartQty}
+      <div ref={gridRef} className="scroll-mt-20">
+        {filtered.length === 0 ? (
+          <div className="rounded-xl bg-white border border-zinc-200 p-8 text-center">
+            <p className="font-display text-base font-bold text-zinc-900">
+              Belum ada produk tersedia pada pilihan ini
+            </p>
+            <p className="mt-1 text-sm text-zinc-500">
+              Coba ubah kata kunci pencarian atau pilih tujuan belanja dan kategori lain.
+            </p>
+            {(selectedVenue || selectedCategory || searchQuery) && (
+              <button
+                type="button"
+                onClick={() => {
+                  onSelectVenue('');
+                  onSelectCategory('');
+                  onSearchChange('');
+                }}
+                className="mt-4 rounded-lg bg-teal-800 hover:bg-teal-900 px-4 py-2 text-xs font-semibold text-white min-h-[42px]"
+              >
+                Reset Pencarian &amp; Filter
+              </button>
+            )}
+          </div>
+        ) : (
+          <>
+            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5">
+              {visibleProducts.map((p) => (
+                <ProductCard
+                  key={p.id}
+                  product={p}
+                  iconName={categoryIconMap[p.category_id || '']}
+                  cartQuantity={cartQuantities[p.id] || 0}
+                  primaryColor={accent}
+                  onSelect={onSelectProduct}
+                  onAdd={onAddToCart}
+                  onChangeQty={onChangeCartQty}
+                />
+              ))}
+            </div>
+
+            <BatchedProductFooter
+              visibleCount={batch.visibleCount}
+              totalCount={filtered.length}
+              hasMore={batch.hasMore}
+              nextBatchCount={batch.nextBatchCount}
+              remainingCount={batch.remainingCount}
+              isStepping={batch.isStepping}
+              accentColor={accent}
+              onLoadMore={batch.loadMore}
+              sentinelRef={batch.sentinelRef}
             />
-          ))}
-        </div>
-      )}
+          </>
+        )}
+      </div>
     </div>
   );
 };

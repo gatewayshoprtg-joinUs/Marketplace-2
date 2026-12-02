@@ -270,92 +270,120 @@ export default function App() {
     [cart]
   );
 
-  const handleAddToCart = (
-    product: Product,
-    qtyToAdd = 1,
-    variant?: ProductVariant | null
-  ) => {
-    const resolvedVariant =
-      variant !== undefined ? variant : getDefaultVariant(product);
-    const maxStock = resolvedVariant ? resolvedVariant.stock : product.stock;
-    if (maxStock <= 0) return;
+  const handleAddToCart = useCallback(
+    (product: Product, qtyToAdd = 1, variant?: ProductVariant | null) => {
+      const resolvedVariant =
+        variant !== undefined ? variant : getDefaultVariant(product);
+      const maxStock = resolvedVariant ? resolvedVariant.stock : product.stock;
+      if (maxStock <= 0) return;
 
-    const targetKey = getCartItemKey(product.id, resolvedVariant?.id);
-    setCart((prev) => {
-      const idx = prev.findIndex(
-        (i) => getCartItemKey(i.product.id, i.variant?.id) === targetKey
-      );
-      if (idx === -1) {
-        return [
-          ...prev,
-          {
-            product,
-            variant: resolvedVariant || null,
-            quantity: Math.min(qtyToAdd, maxStock),
-          },
-        ];
-      }
-      const next = [...prev];
-      const newQty = Math.min(maxStock, next[idx].quantity + qtyToAdd);
-      next[idx] = {
-        ...next[idx],
-        product,
-        variant: resolvedVariant || null,
-        quantity: newQty,
-      };
-      return next;
-    });
-  };
+      const targetKey = getCartItemKey(product.id, resolvedVariant?.id);
+      setCart((prev) => {
+        const idx = prev.findIndex(
+          (i) => getCartItemKey(i.product.id, i.variant?.id) === targetKey
+        );
+        if (idx === -1) {
+          return [
+            ...prev,
+            {
+              product,
+              variant: resolvedVariant || null,
+              quantity: Math.min(qtyToAdd, maxStock),
+            },
+          ];
+        }
+        const next = [...prev];
+        const newQty = Math.min(maxStock, next[idx].quantity + qtyToAdd);
+        next[idx] = {
+          ...next[idx],
+          product,
+          variant: resolvedVariant || null,
+          quantity: newQty,
+        };
+        return next;
+      });
+    },
+    []
+  );
 
-  const handleChangeCartQty = (
-    productId: string,
-    qty: number,
-    variantId?: string | null
-  ) => {
-    const matchItem = (i: CartItem) =>
-      variantId !== undefined
-        ? getCartItemKey(i.product.id, i.variant?.id) ===
-          getCartItemKey(productId, variantId)
-        : i.product.id === productId;
+  const handleQuickAddOne = useCallback(
+    (product: Product) => {
+      handleAddToCart(product, 1);
+    },
+    [handleAddToCart]
+  );
 
-    if (qty <= 0) {
-      setCart((prev) => prev.filter((i) => !matchItem(i)));
-      return;
-    }
-    setCart((prev) =>
-      prev.map((i) => {
-        if (!matchItem(i)) return i;
-        const maxStock = i.variant ? i.variant.stock : i.product.stock;
-        return { ...i, quantity: Math.min(qty, maxStock) };
-      })
-    );
-  };
-
-  const handleRemoveCartItem = (productId: string, variantId?: string | null) => {
-    setCart((prev) =>
-      prev.filter((i) =>
+  const handleChangeCartQty = useCallback(
+    (productId: string, qty: number, variantId?: string | null) => {
+      const matchItem = (i: CartItem) =>
         variantId !== undefined
-          ? getCartItemKey(i.product.id, i.variant?.id) !==
+          ? getCartItemKey(i.product.id, i.variant?.id) ===
             getCartItemKey(productId, variantId)
-          : i.product.id !== productId
-      )
-    );
-  };
+          : i.product.id === productId;
 
-  const handleNavigate = (next: AppRoute) => {
+      if (qty <= 0) {
+        setCart((prev) => prev.filter((i) => !matchItem(i)));
+        return;
+      }
+      setCart((prev) =>
+        prev.map((i) => {
+          if (!matchItem(i)) return i;
+          const maxStock = i.variant ? i.variant.stock : i.product.stock;
+          return { ...i, quantity: Math.min(qty, maxStock) };
+        })
+      );
+    },
+    []
+  );
+
+  const handleRemoveCartItem = useCallback(
+    (productId: string, variantId?: string | null) => {
+      setCart((prev) =>
+        prev.filter((i) =>
+          variantId !== undefined
+            ? getCartItemKey(i.product.id, i.variant?.id) !==
+              getCartItemKey(productId, variantId)
+            : i.product.id !== productId
+        )
+      );
+    },
+    []
+  );
+
+  const handleNavigate = useCallback((next: AppRoute) => {
     setRoute(next);
     window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
+  }, []);
 
-  const handleVenueChange = (slug: string) => {
+  const handleSelectProduct = useCallback(
+    (p: Product) => {
+      setSelectedProduct(p);
+      handleNavigate('product');
+    },
+    [handleNavigate]
+  );
+
+  const handleVenueChange = useCallback((slug: string) => {
     setSelectedVenue(slug);
     setSelectedCategory('');
-  };
+  }, []);
 
-  const handleOpenBuyerInbox = () => {
+  const handleOpenBuyerInbox = useCallback(() => {
     setBuyerChatMode('inbox');
     setBuyerChatOpen(true);
-  };
+  }, []);
+
+  const handleOpenOrders = useCallback(() => {
+    handleNavigate('orders');
+  }, [handleNavigate]);
+
+  const handleOpenCart = useCallback(() => {
+    handleNavigate('cart');
+  }, [handleNavigate]);
+
+  const handleOpenCategories = useCallback(() => {
+    handleNavigate('categories');
+  }, [handleNavigate]);
 
   const handleOpenOrderChat = (order: Order) => {
     const thread = getOrCreateOrderThread(order);
@@ -458,18 +486,15 @@ export default function App() {
               handleNavigate('orders');
             }}
             onOpenInbox={handleOpenBuyerInbox}
-            onOpenOrders={() => handleNavigate('orders')}
+            onOpenOrders={handleOpenOrders}
             onSearchChange={setSearchQuery}
             onVenueChange={handleVenueChange}
             onCategoryChange={setSelectedCategory}
-            onSelectProduct={(p) => {
-              setSelectedProduct(p);
-              handleNavigate('product');
-            }}
-            onAddToCart={(p) => handleAddToCart(p, 1)}
+            onSelectProduct={handleSelectProduct}
+            onAddToCart={handleQuickAddOne}
             onChangeCartQty={handleChangeCartQty}
-            onOpenCart={() => handleNavigate('cart')}
-            onOpenCategories={() => handleNavigate('categories')}
+            onOpenCart={handleOpenCart}
+            onOpenCategories={handleOpenCategories}
           />
         )}
 
@@ -481,14 +506,13 @@ export default function App() {
             products={products}
             selectedVenue={selectedVenue}
             selectedCategory={selectedCategory}
+            searchQuery={searchQuery}
             cartQuantities={cartQuantities}
+            onSearchChange={setSearchQuery}
             onSelectVenue={handleVenueChange}
             onSelectCategory={setSelectedCategory}
-            onSelectProduct={(p) => {
-              setSelectedProduct(p);
-              handleNavigate('product');
-            }}
-            onAddToCart={(p) => handleAddToCart(p, 1)}
+            onSelectProduct={handleSelectProduct}
+            onAddToCart={handleQuickAddOne}
             onChangeCartQty={handleChangeCartQty}
           />
         )}

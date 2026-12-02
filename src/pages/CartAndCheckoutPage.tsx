@@ -702,8 +702,8 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
               </span>
             </div>
             <p className="text-xs text-zinc-500 leading-relaxed">
-              Ongkir COD akan dihitung pada langkah berikutnya berdasarkan
-              jarak rute jalan dari toko ke pin alamat Anda.
+              Ongkir COD akan ditampilkan pada langkah berikutnya sesuai alamat
+              pengantaran Anda.
             </p>
             <button
               type="button"
@@ -1002,11 +1002,11 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
             {!pinConfirmed ? (
               <div className="rounded-xl bg-stone-50 border border-zinc-200 p-3.5 text-xs text-zinc-600">
                 Ketuk peta dan klik <strong>Konfirmasi Titik Lokasi</strong>{' '}
-                untuk menghitung estimasi jarak rute jalan dan ongkir.
+                untuk menghitung estimasi ongkir pengantaran.
               </div>
             ) : quoteLoading ? (
               <div className="rounded-xl bg-stone-50 p-4 text-xs text-zinc-600 animate-pulse">
-                Menghitung jarak rute jalan dan ongkir...
+                Menghitung estimasi ongkir...
               </div>
             ) : quoteError ? (
               <div className="rounded-xl bg-rose-50 border border-rose-200 p-3.5 text-xs text-rose-800 flex items-start gap-2">

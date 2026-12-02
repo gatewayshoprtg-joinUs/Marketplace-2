@@ -320,7 +320,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
             </div>
             <p className="text-xs text-zinc-600 leading-relaxed">
               {legalModal === 'terms'
-                ? `${storeConfig.store_name} melayani pembelian kebutuhan harian dalam satu wilayah kabupaten dengan metode pembayaran tunai di tempat (COD) saat pesanan tiba dan ongkos kirim dihitung sesuai jarak rute jalan.`
+                ? `${storeConfig.store_name} melayani pembelian kebutuhan harian dalam satu wilayah kabupaten dengan metode pembayaran tunai di tempat (COD) saat pesanan tiba.`
                 : `${storeConfig.store_name} hanya menggunakan data profil dan titik lokasi GPS Anda untuk keperluan pengisian alamat pengantaran, perhitungan estimasi ongkir COD, serta kelancaran pengantaran pesanan.`}
             </p>
             <button
