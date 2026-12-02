@@ -26,6 +26,7 @@ import {
   DEFAULT_VENUE_SLUG,
   VENUE_ICON_OPTIONS,
   VenueIcon,
+  getVenueTheme,
   resolveCategoryVenueSlug,
 } from '../../lib/venues';
 
@@ -684,13 +685,22 @@ export const AdminCategoriesView: React.FC<AdminCategoriesViewProps> = ({
             </form>
 
             <div className="lg:col-span-7 divide-y divide-slate-100 border border-slate-200 rounded-lg overflow-hidden">
-              {venues.map((v) => (
+              {venues.map((v) => {
+                const theme = getVenueTheme(v.icon_name);
+                return (
                 <div
                   key={v.id}
                   className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 px-4 py-3 text-xs bg-white hover:bg-slate-50/60"
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-9 h-9 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
+                    <div
+                      style={{
+                        backgroundColor: theme.bgSoft,
+                        borderColor: theme.border,
+                        color: theme.ink,
+                      }}
+                      className="w-9 h-9 rounded-lg border flex items-center justify-center shrink-0"
+                    >
                       <VenueIcon iconName={v.icon_name} className="w-4 h-4" />
                     </div>
                     <div className="min-w-0">
@@ -751,7 +761,8 @@ export const AdminCategoriesView: React.FC<AdminCategoriesViewProps> = ({
                     )}
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}

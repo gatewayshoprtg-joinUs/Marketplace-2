@@ -19,7 +19,12 @@ import {
   ShoppingVenue,
 } from '../../types/marketplace';
 import { formatRupiah } from '../../lib/format';
-import { compressImageFile } from '../../lib/imageCompression';
+import {
+  MAX_RAW_IMAGE_BYTES,
+  compressDataUrlIfOversized,
+  compressProductImage,
+  formatBytesCompact,
+} from '../../lib/imageCompression';
 import { BatchedProductFooter } from '../BatchedProductFooter';
 import { useIncrementalBatch } from '../../hooks/useIncrementalBatch';
 import {
@@ -107,6 +112,8 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
   const [variantGroupName, setVariantGroupName] = useState('Varian');
   const [variants, setVariants] = useState<ProductVariant[]>([]);
   const [imgError, setImgError] = useState<string | null>(null);
+  const [compressingImg, setCompressingImg] = useState(false);
+  const [imgCompressionInfo, setImgCompressionInfo] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [busyProductId, setBusyProductId] = useState<string | null>(null);
@@ -130,6 +137,7 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
       setVariantGroupName('Varian');
       setVariants([]);
       setImgError(null);
+      setImgCompressionInfo(null);
       setShowForm(true);
     }
   }, [showFormExternal, categories]);
@@ -156,6 +164,7 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
     setVariantGroupName('Varian');
     setVariants([]);
     setImgError(null);
+    setImgCompressionInfo(null);
     setShowForm(true);
   };
 
@@ -175,6 +184,7 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
     setVariantGroupName(p.variant_group_name || 'Varian');
     setVariants(Array.isArray(p.variants) ? p.variants.map((v) => ({ ...v })) : []);
     setImgError(null);
+    setImgCompressionInfo(null);
     setShowForm(true);
   };
 
@@ -182,6 +192,7 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
     setShowForm(false);
     setEditingId(null);
     setImgError(null);
+    setImgCompressionInfo(null);
     onCloseFormExternal?.();
   };
 
@@ -290,6 +301,7 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
     try {
       const selectedCat = categories.find((c) => c.id === catId);
       const normalizedVariants = normalizeVariantsForSave(variants);
+      const safeCompressedImage = await compressDataUrlIfOversized(imageUrl.trim());
       const basePayload: ProductFormPayload = {
         category_id: catId || null,
         venue_slug: selectedCat
@@ -306,7 +318,7 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
         cost_price_idr: Math.max(0, Number(costPrice) || 0),
         stock: Number(stock),
         unit: unit.trim() || 'pcs',
-        image_url: imageUrl.trim(),
+        image_url: safeCompressedImage,
         estimated_delivery_text: estimatedDelivery.trim(),
         is_featured: featured,
         is_active: active,
@@ -503,27 +515,46 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
               </div>
 
               <div className="space-y-2">
-                <label className="w-full inline-flex items-center justify-center gap-2 rounded-lg border border-zinc-300 bg-white px-3 py-2 text-xs font-semibold text-zinc-700 hover:bg-stone-50 cursor-pointer min-h-[38px]">
+                <label
+                  className={`w-full inline-flex items-center justify-center gap-2 rounded-lg border border-zinc-300 bg-white px-3 py-2 text-xs font-semibold text-zinc-700 hover:bg-stone-50 min-h-[38px] ${
+                    compressingImg ? 'opacity-60 cursor-wait' : 'cursor-pointer'
+                  }`}
+                >
                   <Upload className="w-3.5 h-3.5" />
-                  <span>Unggah dari Perangkat</span>
+                  <span>
+                    {compressingImg ? 'Mengompres foto...' : 'Unggah dari Perangkat'}
+                  </span>
                   <input
                     type="file"
                     accept="image/*"
+                    disabled={compressingImg}
                     className="sr-only"
                     onChange={async (e) => {
                       const file = e.target.files?.[0];
                       if (!file) return;
-                      if (file.size > 5 * 1024 * 1024) {
-                        setImgError('Ukuran foto maksimal 5MB.');
+                      if (file.size > MAX_RAW_IMAGE_BYTES) {
+                        setImgError('Ukuran foto mentah maksimal 15 MB.');
                         return;
                       }
+                      setCompressingImg(true);
+                      setImgError(null);
+                      setImgCompressionInfo(null);
                       try {
-                        setImgError(null);
-                        const compressed = await compressImageFile(file, 800, 0.82);
-                        setImageUrl(compressed);
+                        const result = await compressProductImage(file);
+                        setImageUrl(result.dataUrl);
+                        setImgCompressionInfo(
+                          `Dikompres otomatis: ${formatBytesCompact(
+                            result.originalSizeBytes
+                          )} → ${formatBytesCompact(result.compressedSizeBytes)}${
+                            result.savedPercent > 0
+                              ? ` (hemat ${result.savedPercent}%)`
+                              : ''
+                          } · Ringan saat di-scroll pembeli`
+                        );
                       } catch {
                         setImgError('Gagal memproses file gambar.');
                       } finally {
+                        setCompressingImg(false);
                         e.target.value = '';
                       }
                     }}
@@ -532,10 +563,18 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
                 <input
                   type="text"
                   value={imageUrl}
-                  onChange={(e) => setImageUrl(e.target.value)}
+                  onChange={(e) => {
+                    setImageUrl(e.target.value);
+                    setImgCompressionInfo(null);
+                  }}
                   placeholder="Atau tempel URL foto (https://...)"
                   className="w-full h-10 rounded-lg border border-zinc-300 bg-white px-3 text-sm focus:border-teal-800 focus:outline-none"
                 />
+                {imgCompressionInfo && (
+                  <p className="text-[11px] font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5">
+                    {imgCompressionInfo}
+                  </p>
+                )}
                 {imgError && <p className="text-xs text-rose-700">{imgError}</p>}
               </div>
             </div>

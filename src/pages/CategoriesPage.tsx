@@ -16,6 +16,7 @@ import {
 } from '../lib/featuredRanking';
 import {
   VenueIcon,
+  getVenueTheme,
   resolveCategoryVenueSlug,
   resolveProductVenueSlug,
 } from '../lib/venues';
@@ -225,19 +226,41 @@ export const CategoriesPage: React.FC<CategoriesPageProps> = ({
           {venues.map((v) => {
             const active = selectedVenue === v.slug;
             const count = venueProductCounts[v.slug] || 0;
+            const theme = getVenueTheme(v.icon_name);
             return (
               <button
                 key={v.id}
                 type="button"
                 onClick={() => onSelectVenue(active ? '' : v.slug)}
-                style={active ? { backgroundColor: accent } : undefined}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors min-h-[42px] whitespace-nowrap shrink-0 ${
+                style={
                   active
-                    ? 'text-white'
+                    ? {
+                        background: `linear-gradient(135deg, ${theme.from}, ${theme.to})`,
+                      }
+                    : undefined
+                }
+                className={`inline-flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold transition-colors min-h-[42px] whitespace-nowrap shrink-0 ${
+                  active
+                    ? 'text-white shadow-sm'
                     : 'bg-white border border-zinc-200 text-zinc-700 hover:bg-stone-50 hover:border-zinc-300'
                 }`}
               >
-                <VenueIcon iconName={v.icon_name} className="w-4 h-4" />
+                <span
+                  style={
+                    active
+                      ? undefined
+                      : {
+                          backgroundColor: theme.bgSoft,
+                          borderColor: theme.border,
+                          color: theme.ink,
+                        }
+                  }
+                  className={`flex h-6 w-6 items-center justify-center rounded-md ${
+                    active ? 'bg-white/20 text-white' : 'border'
+                  }`}
+                >
+                  <VenueIcon iconName={v.icon_name} className="w-3.5 h-3.5" />
+                </span>
                 <span>
                   {v.name} ({count})
                 </span>

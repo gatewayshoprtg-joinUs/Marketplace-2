@@ -45,6 +45,7 @@ import {
   emitTransactionSyncEvent,
   notifyBuyerOrderCreated,
 } from './externalNotifications';
+import { compressDataUrlIfOversized } from './imageCompression';
 
 export class ApiError extends Error {
   status: number;
@@ -1389,7 +1390,11 @@ export const apiClient = {
     p: Omit<Product, 'id' | 'created_at' | 'updated_at'>,
     token?: string | null
   ): Promise<Product> {
-    const normalizedPayload = syncProductFromVariants(p);
+    const compressedImageUrl = await compressDataUrlIfOversized(p.image_url || '');
+    const normalizedPayload = syncProductFromVariants({
+      ...p,
+      image_url: compressedImageUrl,
+    });
     if (IS_DEMO_MODE) {
       syncDemoStateFromStorage();
       const now = new Date().toISOString();
@@ -1420,7 +1425,11 @@ export const apiClient = {
     p: Omit<Product, 'id' | 'created_at' | 'updated_at'>,
     token?: string | null
   ): Promise<Product> {
-    const normalizedPayload = syncProductFromVariants(p);
+    const compressedImageUrl = await compressDataUrlIfOversized(p.image_url || '');
+    const normalizedPayload = syncProductFromVariants({
+      ...p,
+      image_url: compressedImageUrl,
+    });
     if (IS_DEMO_MODE) {
       syncDemoStateFromStorage();
       const idx = demo.products.findIndex((x) => x.id === id);

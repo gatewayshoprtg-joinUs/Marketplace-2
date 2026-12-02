@@ -37,6 +37,7 @@ import {
 } from '../lib/featuredRanking';
 import {
   VenueIcon,
+  getVenueTheme,
   resolveCategoryVenueSlug,
   resolveProductVenueSlug,
 } from '../lib/venues';
@@ -110,8 +111,11 @@ const CategoryThumb: React.FC<{
     <img
       src={src}
       alt={alt}
+      width={48}
+      height={48}
       loading="lazy"
       decoding="async"
+      fetchPriority="low"
       referrerPolicy="no-referrer"
       onError={() => setFailed(true)}
       className="w-full h-full object-cover"
@@ -664,20 +668,32 @@ export const HomePage: React.FC<HomePageProps> = ({
                 type="button"
                 onClick={() => handleSelectVenueTile('')}
                 aria-pressed={selectedVenue === ''}
+                style={
+                  selectedVenue === ''
+                    ? { borderColor: accent, backgroundColor: '#F0FDFA' }
+                    : undefined
+                }
                 className={`group col-span-2 sm:col-span-1 flex flex-row sm:flex-col items-center sm:items-start gap-3 sm:gap-0 text-left p-3 rounded-xl border transition-all min-h-[48px] ${
                   selectedVenue === ''
-                    ? 'border-teal-800 bg-teal-50/70 shadow-sm'
-                    : 'border-zinc-200/80 bg-white hover:bg-stone-50 hover:border-zinc-300'
+                    ? 'shadow-sm'
+                    : 'border-zinc-200/80 bg-white hover:bg-stone-50/90 hover:border-zinc-300'
                 }`}
               >
                 <div
                   style={
-                    selectedVenue === '' ? { backgroundColor: accent } : undefined
-                  }
-                  className={`w-10 h-10 shrink-0 rounded-xl flex items-center justify-center sm:mb-2 transition-colors ${
                     selectedVenue === ''
-                      ? 'text-white shadow-sm'
-                      : 'bg-stone-100/90 border border-zinc-200/80 text-zinc-700 group-hover:bg-teal-50 group-hover:border-teal-200 group-hover:text-teal-900'
+                      ? {
+                          background: `linear-gradient(135deg, ${accent}, #0D9488)`,
+                          boxShadow: '0 6px 14px -4px rgba(15, 76, 70, 0.35)',
+                        }
+                      : {
+                          backgroundColor: '#F0FDFA',
+                          borderColor: '#99F6E4',
+                          color: '#0F4C46',
+                        }
+                  }
+                  className={`w-10 h-10 shrink-0 rounded-xl flex items-center justify-center sm:mb-2 transition-all duration-200 group-hover:scale-[1.04] ${
+                    selectedVenue === '' ? 'text-white' : 'border'
                   }`}
                 >
                   <Compass className="w-5 h-5" strokeWidth={1.75} />
@@ -696,6 +712,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                 const isActive = selectedVenue === venue.slug;
                 const catTotal = venueStats.catCounts[venue.slug] || 0;
                 const prodTotal = venueStats.prodCounts[venue.slug] || 0;
+                const theme = getVenueTheme(venue.icon_name);
                 return (
                   <button
                     key={venue.id}
@@ -704,18 +721,35 @@ export const HomePage: React.FC<HomePageProps> = ({
                       handleSelectVenueTile(isActive ? '' : venue.slug)
                     }
                     aria-pressed={isActive}
+                    style={
+                      isActive
+                        ? {
+                            borderColor: theme.borderActive,
+                            backgroundColor: theme.bgSoft,
+                          }
+                        : undefined
+                    }
                     className={`group flex flex-col items-start text-left p-3 rounded-xl border transition-all min-h-[44px] min-w-0 ${
                       isActive
-                        ? 'border-teal-800 bg-teal-50/70 shadow-sm'
-                        : 'border-zinc-200/80 bg-white hover:bg-stone-50 hover:border-zinc-300'
+                        ? 'shadow-sm'
+                        : 'border-zinc-200/80 bg-white hover:bg-stone-50/90 hover:border-zinc-300'
                     }`}
                   >
                     <div
-                      style={isActive ? { backgroundColor: accent } : undefined}
-                      className={`w-10 h-10 rounded-xl flex items-center justify-center mb-2 transition-all duration-200 group-hover:scale-[1.03] shrink-0 ${
+                      style={
                         isActive
-                          ? 'text-white shadow-sm'
-                          : 'bg-stone-100/90 border border-zinc-200/80 text-zinc-700 group-hover:bg-teal-50 group-hover:border-teal-200 group-hover:text-teal-900'
+                          ? {
+                              background: `linear-gradient(135deg, ${theme.from}, ${theme.to})`,
+                              boxShadow: `0 6px 14px -4px ${theme.shadowGlow}`,
+                            }
+                          : {
+                              backgroundColor: theme.bgSoft,
+                              borderColor: theme.border,
+                              color: theme.ink,
+                            }
+                      }
+                      className={`w-10 h-10 rounded-xl flex items-center justify-center mb-2 transition-all duration-200 group-hover:scale-[1.04] shrink-0 ${
+                        isActive ? 'text-white' : 'border'
                       }`}
                     >
                       <VenueIcon
@@ -773,22 +807,43 @@ export const HomePage: React.FC<HomePageProps> = ({
                     : 'border-transparent hover:bg-stone-50'
                 }`}
               >
-                <div
-                  className={`w-12 h-12 rounded-2xl border overflow-hidden flex items-center justify-center mb-1.5 transition-colors ${
-                    selectedCategory === ''
-                      ? 'bg-teal-50 border-teal-700'
-                      : 'bg-stone-100 border-zinc-200 group-hover:border-teal-700'
-                  }`}
-                >
-                  {activeVenue ? (
-                    <VenueIcon
-                      iconName={activeVenue.icon_name}
-                      className="w-5 h-5 text-teal-800"
-                    />
-                  ) : (
-                    <ShoppingBag className="w-5 h-5 text-teal-800" />
-                  )}
-                </div>
+                {(() => {
+                  const activeVenueTheme = activeVenue
+                    ? getVenueTheme(activeVenue.icon_name)
+                    : null;
+                  return (
+                    <div
+                      style={
+                        activeVenueTheme
+                          ? {
+                              backgroundColor: activeVenueTheme.bgSoft,
+                              borderColor:
+                                selectedCategory === ''
+                                  ? activeVenueTheme.borderActive
+                                  : activeVenueTheme.border,
+                              color: activeVenueTheme.ink,
+                            }
+                          : undefined
+                      }
+                      className={`w-12 h-12 rounded-2xl border overflow-hidden flex items-center justify-center mb-1.5 transition-colors ${
+                        activeVenueTheme
+                          ? ''
+                          : selectedCategory === ''
+                          ? 'bg-teal-50 border-teal-700 text-teal-800'
+                          : 'bg-teal-50/60 border-teal-200 text-teal-800 group-hover:border-teal-700'
+                      }`}
+                    >
+                      {activeVenue ? (
+                        <VenueIcon
+                          iconName={activeVenue.icon_name}
+                          className="w-5 h-5"
+                        />
+                      ) : (
+                        <ShoppingBag className="w-5 h-5" />
+                      )}
+                    </div>
+                  );
+                })()}
                 <span className="text-xs font-semibold text-zinc-900 text-center leading-tight line-clamp-2">
                   {activeVenue ? `Semua ${activeVenue.name}` : 'Semua'}
                 </span>

@@ -89,8 +89,11 @@ const ProductCardInner: React.FC<ProductCardProps> = ({
             <img
               src={product.image_url}
               alt={product.name}
+              width={400}
+              height={300}
               loading="lazy"
               decoding="async"
+              fetchPriority="low"
               referrerPolicy="no-referrer"
               onLoad={() => setImgLoaded(true)}
               onError={() => setImgError(true)}

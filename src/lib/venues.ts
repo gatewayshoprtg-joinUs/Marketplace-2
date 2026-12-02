@@ -75,30 +75,85 @@ export interface VenueTheme {
   to: string;
   ink: string;
   bgSoft: string;
+  border: string;
   borderActive: string;
+  shadowGlow: string;
 }
 
-const MODERN_NEUTRAL_THEME: VenueTheme = {
-  from: '#F4F4F5',
-  to: '#E4E4E7',
-  ink: '#0F4C46',
+const DEFAULT_VENUE_THEME: VenueTheme = {
+  from: '#14B8A6',
+  to: '#0F766E',
+  ink: '#0F766E',
   bgSoft: '#F0FDFA',
-  borderActive: '#0F4C46',
+  border: '#99F6E4',
+  borderActive: '#0D9488',
+  shadowGlow: 'rgba(13, 148, 136, 0.28)',
 };
 
 const VENUE_THEMES: Record<string, VenueTheme> = {
-  store: MODERN_NEUTRAL_THEME,
-  building: MODERN_NEUTRAL_THEME,
-  tag: MODERN_NEUTRAL_THEME,
-  'shopping-basket': MODERN_NEUTRAL_THEME,
-  coffee: MODERN_NEUTRAL_THEME,
-  utensils: MODERN_NEUTRAL_THEME,
-  'map-pin': MODERN_NEUTRAL_THEME,
+  // Pasar Inpres: Botanical Emerald
+  store: {
+    from: '#10B981',
+    to: '#047857',
+    ink: '#047857',
+    bgSoft: '#ECFDF5',
+    border: '#A7F3D0',
+    borderActive: '#059669',
+    shadowGlow: 'rgba(5, 150, 105, 0.28)',
+  },
+  // Mall: Urban Indigo
+  building: {
+    from: '#6366F1',
+    to: '#4338CA',
+    ink: '#4338CA',
+    bgSoft: '#EEF2FF',
+    border: '#C7D2FE',
+    borderActive: '#4F46E5',
+    shadowGlow: 'rgba(79, 70, 229, 0.28)',
+  },
+  // Rombengan: Warm Ochre Amber
+  tag: {
+    from: '#F59E0B',
+    to: '#B45309',
+    ink: '#B45309',
+    bgSoft: '#FFFBEB',
+    border: '#FDE68A',
+    borderActive: '#D97706',
+    shadowGlow: 'rgba(217, 119, 6, 0.26)',
+  },
+  // Mini Market: Fresh Cerulean
+  'shopping-basket': {
+    from: '#0EA5E9',
+    to: '#0369A1',
+    ink: '#0369A1',
+    bgSoft: '#F0F9FF',
+    border: '#BAE6FD',
+    borderActive: '#0284C7',
+    shadowGlow: 'rgba(2, 132, 199, 0.26)',
+  },
+  // Kios: Warm Terracotta
+  coffee: {
+    from: '#F97316',
+    to: '#C2410C',
+    ink: '#C2410C',
+    bgSoft: '#FFF7ED',
+    border: '#FED7AA',
+    borderActive: '#EA580C',
+    shadowGlow: 'rgba(234, 88, 12, 0.26)',
+  },
+  // Kuliner & Jajanan: Coral Rose
+  utensils: {
+    from: '#F43F5E',
+    to: '#BE123C',
+    ink: '#BE123C',
+    bgSoft: '#FFF1F2',
+    border: '#FECDD3',
+    borderActive: '#E11D48',
+    shadowGlow: 'rgba(225, 29, 72, 0.26)',
+  },
+  // Lokasi Lainnya: Deep Teal
+  'map-pin': DEFAULT_VENUE_THEME,
 };
-
-export function getVenueTheme(iconName?: string): VenueTheme {
-  return VENUE_THEMES[iconName || ''] || MODERN_NEUTRAL_THEME;
-}
 
 export const VENUE_ICON_OPTIONS: {
   id: string;
@@ -128,16 +183,26 @@ const ICON_ALIASES: Record<string, string> = {
   location: 'map-pin',
 };
 
+export function resolveVenueIconId(iconName?: string): string {
+  const key = (iconName || '').trim();
+  return ICON_ALIASES[key] || key;
+}
+
+export function getVenueTheme(iconName?: string): VenueTheme {
+  const resolved = resolveVenueIconId(iconName);
+  return VENUE_THEMES[resolved] || DEFAULT_VENUE_THEME;
+}
+
 export const VenueIcon: React.FC<{
   iconName?: string;
   className?: string;
   strokeWidth?: number;
-}> = ({ iconName, className = 'w-5 h-5', strokeWidth = 1.75 }) => {
-  const key = (iconName || '').trim();
-  const resolvedId = ICON_ALIASES[key] || key;
+  style?: React.CSSProperties;
+}> = ({ iconName, className = 'w-5 h-5', strokeWidth = 1.75, style }) => {
+  const resolvedId = resolveVenueIconId(iconName);
   const matched = VENUE_ICON_OPTIONS.find((opt) => opt.id === resolvedId);
   const Icon = matched ? matched.Icon : MarketPavilionIcon;
-  return React.createElement(Icon, { className, strokeWidth });
+  return React.createElement(Icon, { className, strokeWidth, style });
 };
 
 export function resolveCategoryVenueSlug(category: Category): string {

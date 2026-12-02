@@ -6,7 +6,7 @@ export interface ModernVenueIconProps
   strokeWidth?: number;
 }
 
-const SOFT = 0.16;
+const SOFT = 0.18;
 
 const IconBase: React.FC<ModernVenueIconProps> = ({
   className = 'w-5 h-5',
