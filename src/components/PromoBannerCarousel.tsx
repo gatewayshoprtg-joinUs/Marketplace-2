@@ -194,7 +194,7 @@ export const PromoBannerCarousel: React.FC<PromoBannerCarouselProps> = ({
           return (
             <div
               key={slide.id}
-              className="relative w-full shrink-0 snap-center h-56 sm:h-64 lg:h-[280px]"
+              className="relative w-full shrink-0 snap-center h-56 sm:h-64 md:h-[252px] lg:h-[280px]"
             >
               {slide.imageUrl && !imgFailed ? (
                 <img
@@ -250,7 +250,7 @@ export const PromoBannerCarousel: React.FC<PromoBannerCarouselProps> = ({
             type="button"
             onClick={() => scrollToSlide(activeIndex - 1)}
             aria-label="Banner sebelumnya"
-            className="hidden sm:flex absolute left-2.5 top-1/2 -translate-y-1/2 h-9 w-9 items-center justify-center rounded-full bg-black/40 text-white backdrop-blur-sm border border-white/20 hover:bg-black/65 transition-all md:opacity-0 md:group-hover:opacity-100 focus:opacity-100"
+            className="hidden sm:flex absolute left-2.5 top-1/2 -translate-y-1/2 h-9 w-9 items-center justify-center rounded-full bg-black/40 text-white backdrop-blur-sm border border-white/20 hover:bg-black/65 transition-all md:opacity-75 lg:opacity-0 lg:group-hover:opacity-100 focus:opacity-100"
           >
             <ChevronLeft className="w-4 h-4" />
           </button>
@@ -258,7 +258,7 @@ export const PromoBannerCarousel: React.FC<PromoBannerCarouselProps> = ({
             type="button"
             onClick={() => scrollToSlide(activeIndex + 1)}
             aria-label="Banner berikutnya"
-            className="hidden sm:flex absolute right-2.5 top-1/2 -translate-y-1/2 h-9 w-9 items-center justify-center rounded-full bg-black/40 text-white backdrop-blur-sm border border-white/20 hover:bg-black/65 transition-all md:opacity-0 md:group-hover:opacity-100 focus:opacity-100"
+            className="hidden sm:flex absolute right-2.5 top-1/2 -translate-y-1/2 h-9 w-9 items-center justify-center rounded-full bg-black/40 text-white backdrop-blur-sm border border-white/20 hover:bg-black/65 transition-all md:opacity-75 lg:opacity-0 lg:group-hover:opacity-100 focus:opacity-100"
           >
             <ChevronRight className="w-4 h-4" />
           </button>

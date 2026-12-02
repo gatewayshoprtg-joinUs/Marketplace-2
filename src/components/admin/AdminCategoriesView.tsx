@@ -194,11 +194,11 @@ export const AdminCategoriesView: React.FC<AdminCategoriesViewProps> = ({
 
   return (
     <div className="space-y-5">
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
         {/* Kiri: Form Tambah / Ubah Kategori */}
         <form
           onSubmit={handleSubmit}
-          className="lg:col-span-5 rounded-xl bg-white border border-slate-200 p-5 space-y-4"
+          className="xl:col-span-5 rounded-xl bg-white border border-slate-200 p-4 sm:p-5 space-y-4"
         >
           <div>
             <h2 className="font-display text-base font-bold text-slate-900">
@@ -316,7 +316,7 @@ export const AdminCategoriesView: React.FC<AdminCategoriesViewProps> = ({
         </form>
 
         {/* Kanan: Tabel / Kartu Daftar Kategori */}
-        <div className="lg:col-span-7 rounded-xl bg-white border border-slate-200 overflow-hidden">
+        <div className="xl:col-span-7 rounded-xl bg-white border border-slate-200 overflow-hidden">
           <div className="px-4 sm:px-5 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h2 className="font-display text-base font-bold text-slate-900">
@@ -564,7 +564,7 @@ export const AdminCategoriesView: React.FC<AdminCategoriesViewProps> = ({
         <button
           type="button"
           onClick={() => setShowVenueManager((v) => !v)}
-          className="w-full px-5 py-4 flex items-center justify-between text-left hover:bg-slate-50/70 transition-colors"
+          className="w-full px-4 sm:px-5 py-4 flex items-center justify-between text-left hover:bg-slate-50/70 transition-colors"
         >
           <div>
             <h3 className="font-display text-sm sm:text-base font-bold text-slate-900">
@@ -585,10 +585,10 @@ export const AdminCategoriesView: React.FC<AdminCategoriesViewProps> = ({
         </button>
 
         {showVenueManager && (
-          <div className="p-4 sm:p-5 border-t border-slate-200 grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <div className="p-4 sm:p-5 border-t border-slate-200 grid grid-cols-1 xl:grid-cols-12 gap-5">
             <form
               onSubmit={handleVenueSubmit}
-              className="lg:col-span-5 space-y-3"
+              className="xl:col-span-5 space-y-3"
             >
               <p className="text-xs font-bold text-slate-900">
                 {editingVenueId ? 'Ubah Tujuan Belanja' : 'Tambah Tujuan Belanja Baru'}
@@ -684,7 +684,7 @@ export const AdminCategoriesView: React.FC<AdminCategoriesViewProps> = ({
               </div>
             </form>
 
-            <div className="lg:col-span-7 divide-y divide-slate-100 border border-slate-200 rounded-lg overflow-hidden">
+            <div className="xl:col-span-7 divide-y divide-slate-100 border border-slate-200 rounded-lg overflow-hidden">
               {venues.map((v) => {
                 const theme = getVenueTheme(v.icon_name);
                 return (

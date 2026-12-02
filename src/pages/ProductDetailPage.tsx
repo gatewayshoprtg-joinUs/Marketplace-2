@@ -218,7 +218,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   const activeStarValue = hoverRating || ratingInput;
 
   return (
-    <div className="mx-auto max-w-6xl px-4 sm:px-6 pt-[max(0.75rem,env(safe-area-inset-top))] md:pt-6 pb-28 md:pb-12 space-y-6">
+    <div className="mx-auto max-w-7xl px-4 sm:px-6 pt-[max(0.75rem,env(safe-area-inset-top))] md:pt-7 pb-28 md:pb-12 space-y-6">
       <div>
         <div className="flex items-center justify-between gap-2">
           <button
@@ -264,9 +264,9 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
           </button>
         </div>
 
-        <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-6 lg:gap-8 items-start">
+        <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-6 lg:gap-10 items-start">
           {/* Foto Produk */}
-          <div className="aspect-[4/3] w-full rounded-2xl bg-stone-100 border border-zinc-200 overflow-hidden">
+          <div className="aspect-[4/3] w-full rounded-2xl bg-stone-100 border border-zinc-200 overflow-hidden md:sticky md:top-20">
             {!imgError && product.image_url ? (
               <img
                 src={product.image_url}
@@ -535,7 +535,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start">
           {/* Ringkasan Bintang & Form Testimoni */}
-          <div className="lg:col-span-5 space-y-5 min-w-0">
+          <div className="lg:col-span-5 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-1 gap-4 sm:gap-5 items-start lg:sticky lg:top-20 min-w-0">
             {/* Skor Rata-Rata & Distribusi */}
             <div className="rounded-xl bg-stone-50 border border-zinc-200 p-4 space-y-4">
               <div className="flex items-center gap-3 sm:gap-4">

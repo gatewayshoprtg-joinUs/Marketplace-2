@@ -1,18 +1,39 @@
 import React, { useState } from 'react';
-import { Eye, EyeOff, KeyRound, Loader2, MapPinned, Truck, Wallet, X } from 'lucide-react';
+import {
+  ArrowLeft,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Loader2,
+  Mail,
+  MapPinned,
+  Phone,
+  ShoppingBag,
+  Truck,
+  User,
+  Wallet,
+  X,
+} from 'lucide-react';
 import { IS_DEMO_MODE } from '../config/storeConfig';
 import { PublicStoreConfig } from '../types/marketplace';
 import {
   loginAdminWithUniqueCode,
   loginDemoBuyerWithGoogle,
+  registerDemoBuyer,
 } from '../lib/apiClient';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { StoreLogo } from '../components/StoreLogo';
 
 interface LoginPageProps {
   storeConfig: PublicStoreConfig;
+  redirectedFromCheckout?: boolean;
+  onBack?: () => void;
+  backLabel?: string;
   onLoginSuccess: () => Promise<void>;
 }
+
+const PHONE_REGEX = /^(\+62|62|0)8\d{7,12}$/;
+const normalizePhone = (raw: string) => raw.replace(/[\s().-]/g, '');
 
 const GoogleIcon: React.FC = () => (
   <svg viewBox="0 0 24 24" className="w-5 h-5" aria-hidden="true">
@@ -37,6 +58,9 @@ const GoogleIcon: React.FC = () => (
 
 export const LoginPage: React.FC<LoginPageProps> = ({
   storeConfig,
+  redirectedFromCheckout = false,
+  onBack,
+  backLabel = 'Kembali ke Toko',
   onLoginSuccess,
 }) => {
   const accent = storeConfig.primary_color || '#0F4C46';
@@ -45,6 +69,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   const [adminCode, setAdminCode] = useState('');
   const [showCode, setShowCode] = useState(false);
   const [stayLoggedIn, setStayLoggedIn] = useState(true);
+
+  const [regName, setRegName] = useState('');
+  const [regPhone, setRegPhone] = useState('');
+  const [regEmail, setRegEmail] = useState('');
 
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
@@ -78,6 +106,41 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     }
   };
 
+  const handleDemoRegister = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (loading) return;
+    setErrorMsg(null);
+
+    const cleanName = regName.trim();
+    const normalizedPhone = normalizePhone(regPhone.trim());
+
+    if (cleanName.length < 2) {
+      setErrorMsg('Masukkan nama lengkap minimal 2 karakter.');
+      return;
+    }
+    if (!PHONE_REGEX.test(normalizedPhone)) {
+      setErrorMsg(
+        'Masukkan nomor WhatsApp yang valid (contoh: 081234567890).'
+      );
+      return;
+    }
+
+    setLoading(true);
+    try {
+      registerDemoBuyer(
+        {
+          full_name: cleanName,
+          phone: normalizedPhone,
+          email: regEmail.trim(),
+        },
+        stayLoggedIn
+      );
+      await onLoginSuccess();
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const handleAdminCodeLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!adminCode.trim() || loading) return;
@@ -97,11 +160,25 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   };
 
   return (
-    <div className="relative isolate min-h-dvh overflow-hidden text-zinc-900 flex flex-col justify-between px-5 sm:px-8 pt-[max(2.5rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))]">
+    <div className="relative isolate min-h-dvh overflow-hidden text-zinc-900 flex flex-col justify-between px-5 sm:px-8 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))]">
       {/* Latar gradasi merek */}
       <div aria-hidden="true" className="absolute inset-x-0 top-0 -z-10 h-[46dvh] hero-surface" />
-      <div className="w-full max-w-md mx-auto flex-1 flex flex-col justify-center py-6">
-        <div className="animate-rise-in rounded-3xl bg-white/95 backdrop-blur border border-white shadow-lift p-6 sm:p-8 space-y-6">
+
+      <div className="w-full max-w-md mx-auto flex-1 flex flex-col justify-center py-2 sm:py-4">
+        {onBack && (
+          <div className="mb-3">
+            <button
+              type="button"
+              onClick={onBack}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-white/90 hover:bg-white px-3.5 py-2 text-xs font-semibold text-zinc-800 shadow-card backdrop-blur transition-colors min-h-[40px]"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span>{backLabel}</span>
+            </button>
+          </div>
+        )}
+
+        <div className="animate-rise-in rounded-3xl bg-white/95 backdrop-blur border border-white shadow-lift p-5 sm:p-7 space-y-4 sm:space-y-5">
           {/* Logo & Judul */}
           <div className="flex flex-col items-center text-center space-y-3">
             <div className="rounded-3xl bg-white p-2 shadow-card ring-1 ring-brand/10">
@@ -124,12 +201,14 @@ export const LoginPage: React.FC<LoginPageProps> = ({
             ) : (
               <div className="space-y-1 pt-1">
                 <h1 className="font-display text-xl font-bold text-zinc-900 tracking-tight">
-                  Masuk ke {storeConfig.store_name}
+                  {redirectedFromCheckout
+                    ? `Daftar Akun ${storeConfig.store_name}`
+                    : `Daftar atau Masuk ke ${storeConfig.store_name}`}
                 </h1>
                 <p className="text-xs text-zinc-500 leading-relaxed max-w-xs">
                   Belanja kebutuhan harian satu kabupaten, bayar tunai di tempat (COD) saat pesanan tiba.
                 </p>
-                <ul className="flex flex-wrap items-center justify-center gap-2 pt-2.5">
+                <ul className="flex flex-wrap items-center justify-center gap-2 pt-2">
                   {[
                     { Icon: Wallet, label: 'Bayar COD' },
                     { Icon: MapPinned, label: 'Antar ke pin rumah' },
@@ -148,6 +227,15 @@ export const LoginPage: React.FC<LoginPageProps> = ({
             )}
           </div>
 
+          {redirectedFromCheckout && !adminCodeMode && (
+            <div className="flex items-start gap-2.5 rounded-xl border border-teal-200 bg-teal-50/90 px-3.5 py-2.5 text-xs text-teal-950">
+              <ShoppingBag className="w-4 h-4 text-teal-800 shrink-0 mt-0.5" />
+              <span className="leading-relaxed">
+                Khusus pengguna baru, silakan daftar atau masuk terlebih dahulu untuk melanjutkan checkout COD. Keranjang Anda tetap tersimpan.
+              </span>
+            </div>
+          )}
+
           {errorMsg && (
             <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700">
               {errorMsg}
@@ -155,8 +243,95 @@ export const LoginPage: React.FC<LoginPageProps> = ({
           )}
 
           {!adminCodeMode ? (
-            /* Masuk Pembeli — Eksklusif Google */
             <div className="space-y-4">
+              {IS_DEMO_MODE && (
+                <form onSubmit={handleDemoRegister} className="space-y-3">
+                  <div>
+                    <label
+                      htmlFor="reg-full-name"
+                      className="block text-xs font-semibold text-zinc-700 mb-1"
+                    >
+                      Nama Lengkap *
+                    </label>
+                    <div className="flex items-center gap-2.5 rounded-xl border border-zinc-300 focus-within:border-teal-800 bg-white px-3.5 h-11 transition-colors">
+                      <User className="w-4 h-4 text-zinc-400 shrink-0" />
+                      <input
+                        id="reg-full-name"
+                        type="text"
+                        required
+                        value={regName}
+                        onChange={(e) => setRegName(e.target.value)}
+                        placeholder="Masukkan nama lengkap Anda"
+                        className="w-full min-w-0 bg-transparent text-sm text-zinc-900 placeholder:text-zinc-400 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="reg-phone"
+                      className="block text-xs font-semibold text-zinc-700 mb-1"
+                    >
+                      Nomor WhatsApp *
+                    </label>
+                    <div className="flex items-center gap-2.5 rounded-xl border border-zinc-300 focus-within:border-teal-800 bg-white px-3.5 h-11 transition-colors">
+                      <Phone className="w-4 h-4 text-zinc-400 shrink-0" />
+                      <input
+                        id="reg-phone"
+                        type="tel"
+                        required
+                        value={regPhone}
+                        onChange={(e) => setRegPhone(e.target.value)}
+                        placeholder="081234567890"
+                        className="w-full min-w-0 bg-transparent text-sm text-zinc-900 placeholder:text-zinc-400 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="reg-email"
+                      className="block text-xs font-semibold text-zinc-700 mb-1"
+                    >
+                      Email <span className="text-zinc-400 font-normal">(opsional)</span>
+                    </label>
+                    <div className="flex items-center gap-2.5 rounded-xl border border-zinc-300 focus-within:border-teal-800 bg-white px-3.5 h-11 transition-colors">
+                      <Mail className="w-4 h-4 text-zinc-400 shrink-0" />
+                      <input
+                        id="reg-email"
+                        type="email"
+                        value={regEmail}
+                        onChange={(e) => setRegEmail(e.target.value)}
+                        placeholder="nama@email.com"
+                        className="w-full min-w-0 bg-transparent text-sm text-zinc-900 placeholder:text-zinc-400 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={loading}
+                    style={{ backgroundColor: accent }}
+                    className="w-full h-12 rounded-xl text-sm font-semibold text-white hover:opacity-95 active:scale-[0.99] transition-all flex items-center justify-center gap-2 disabled:opacity-60"
+                  >
+                    {loading && <Loader2 className="w-4 h-4 animate-spin" />}
+                    <span>
+                      {redirectedFromCheckout
+                        ? 'Daftar & Lanjut Checkout'
+                        : 'Daftar Pengguna Baru'}
+                    </span>
+                  </button>
+
+                  <div className="relative flex items-center py-1">
+                    <div className="flex-grow border-t border-zinc-200" />
+                    <span className="mx-3 shrink-0 text-[11px] font-medium text-zinc-400">
+                      atau masuk cepat
+                    </span>
+                    <div className="flex-grow border-t border-zinc-200" />
+                  </div>
+                </form>
+              )}
+
               <button
                 type="button"
                 onClick={handleGoogleLogin}
@@ -170,7 +345,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                     <GoogleIcon />
                   )}
                 </span>
-                <span>Masuk dengan Google</span>
+                <span>Daftar / Masuk dengan Google</span>
               </button>
 
               <label className="flex items-center justify-center gap-2 cursor-pointer select-none text-xs text-zinc-600 pt-1">
@@ -198,7 +373,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                 </div>
               ) : (
                 <p className="pt-3 border-t border-zinc-100 text-center text-[11px] leading-relaxed text-zinc-400">
-                  Pemilik toko masuk memakai akun Google yang terdaftar sebagai admin.
+                  Pengguna baru otomatis terdaftar saat masuk pertama kali dengan Google. Pemilik toko masuk memakai akun Google yang terdaftar sebagai admin.
                 </p>
               )}
             </div>
@@ -272,7 +447,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                   }}
                   className="text-xs font-semibold text-teal-800 hover:underline py-1"
                 >
-                  Kembali ke Masuk Pembeli (Google)
+                  Kembali ke Daftar / Masuk Pembeli
                 </button>
               </div>
             </form>
@@ -282,7 +457,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
       {/* Footer Syarat Layanan & Kebijakan Privasi */}
       <footer className="w-full max-w-md mx-auto text-center text-xs text-zinc-500 leading-relaxed pt-4">
-        <p>Dengan masuk, kamu menyetujui</p>
+        <p>Dengan mendaftar atau masuk, kamu menyetujui</p>
         <p className="mt-0.5">
           <button
             type="button"

@@ -866,7 +866,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
         </header>
 
         {/* Main Viewport */}
-        <main className="flex-1 mx-auto w-full max-w-6xl px-3.5 sm:px-6 py-4 sm:py-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] space-y-4 sm:space-y-5">
+        <main className="flex-1 mx-auto w-full max-w-7xl px-3.5 sm:px-6 py-4 sm:py-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] space-y-4 sm:space-y-5">
           <NotificationPermissionControl
             role="admin"
             variant="banner"

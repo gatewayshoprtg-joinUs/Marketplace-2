@@ -459,6 +459,35 @@ export function loginDemoBuyerWithGoogle(remember = true): void {
   setDemoRole('buyer', remember);
 }
 
+export function registerDemoBuyer(
+  payload: { full_name: string; phone: string; email?: string },
+  remember = true
+): Profile {
+  const cleanName = payload.full_name.trim();
+  const cleanPhone = payload.phone.trim();
+  const cleanEmail = (payload.email || '').trim();
+  const updatedProfile: Profile = {
+    ...DEMO_BUYER_PROFILE,
+    full_name: cleanName || DEMO_BUYER_PROFILE.full_name,
+    phone: cleanPhone || DEMO_BUYER_PROFILE.phone,
+    email: cleanEmail || DEMO_BUYER_PROFILE.email,
+    updated_at: new Date().toISOString(),
+  };
+  demo.buyerProfile = updatedProfile;
+  try {
+    if (remember) {
+      window.localStorage.setItem(
+        SESSION_USER_KEY,
+        JSON.stringify(updatedProfile)
+      );
+    }
+  } catch {
+    // Abaikan
+  }
+  setDemoRole('buyer', remember);
+  return updatedProfile;
+}
+
 export async function loginAdminWithUniqueCode(
   code: string,
   remember = true

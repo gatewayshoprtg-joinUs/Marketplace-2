@@ -8,6 +8,7 @@ import React, {
 } from 'react';
 import {
   ArrowLeft,
+  ChevronLeft,
   ChevronRight,
   Compass,
   MessageCircle,
@@ -159,7 +160,17 @@ export const HomePage: React.FC<HomePageProps> = ({
 
   const heroSearchRef = useRef<HTMLDivElement>(null);
   const catalogSectionRef = useRef<HTMLDivElement>(null);
+  const categoryTrackRef = useRef<HTMLDivElement>(null);
   const [showStickyBar, setShowStickyBar] = useState(false);
+
+  const scrollCategoryTrack = useCallback((direction: 'left' | 'right') => {
+    const el = categoryTrackRef.current;
+    if (!el) return;
+    el.scrollBy({
+      left: direction === 'left' ? -320 : 320,
+      behavior: 'smooth',
+    });
+  }, []);
 
   useEffect(() => {
     const el = heroSearchRef.current;
@@ -477,7 +488,7 @@ export const HomePage: React.FC<HomePageProps> = ({
         }
         className="text-white"
       >
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-[max(0.85rem,env(safe-area-inset-top))] md:pt-5 pb-9 sm:pb-10 space-y-5 sm:space-y-6">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-[max(0.85rem,env(safe-area-inset-top))] md:pt-7 lg:pt-8 pb-9 sm:pb-10 space-y-5 sm:space-y-6">
           {/* Mobile Compact Header Row */}
           <div className="flex items-center justify-between gap-2 md:hidden">
             <div className="flex items-center gap-2.5 min-w-0 flex-1">
@@ -539,14 +550,14 @@ export const HomePage: React.FC<HomePageProps> = ({
           </div>
 
           {/* Hero Main Grid */}
-          <div className="grid lg:grid-cols-12 gap-5 lg:gap-8 items-center">
-            <div className="lg:col-span-6 space-y-4 sm:space-y-5">
+          <div className="grid md:grid-cols-12 gap-5 md:gap-6 lg:gap-8 items-center">
+            <div className="md:col-span-6 space-y-4 sm:space-y-5">
               <div>
-                <h1 className="text-[22px] sm:text-4xl font-display font-bold tracking-tight leading-[1.2] [text-wrap:balance]">
+                <h1 className="text-[22px] sm:text-3xl lg:text-4xl font-display font-bold tracking-tight leading-[1.2] [text-wrap:balance]">
                   Belanja dari Pasar Inpres, Mall, Rombengan hingga Kios
                   Terdekat
                 </h1>
-                <p className="mt-2 text-xs sm:text-sm text-teal-100/90 max-w-2xl leading-relaxed">
+                <p className="mt-2 text-xs sm:text-sm text-teal-100/90 max-w-xl leading-relaxed">
                   Pilih tujuan belanja favorit Anda, telusuri kategori di
                   dalamnya, lalu bayar COD langsung di rumah.
                 </p>
@@ -616,7 +627,7 @@ export const HomePage: React.FC<HomePageProps> = ({
             </div>
 
             {/* Right Swipeable Promo Banner Carousel */}
-            <div className="lg:col-span-6">
+            <div className="md:col-span-6">
               <PromoBannerCarousel onSelectVenue={handleSelectVenueTile} />
             </div>
           </div>
@@ -662,7 +673,7 @@ export const HomePage: React.FC<HomePageProps> = ({
               )}
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-2.5">
+            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5 sm:gap-3">
               {/* Tile: Semua Tujuan */}
               <button
                 type="button"
@@ -673,7 +684,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                     ? { borderColor: accent, backgroundColor: '#F0FDFA' }
                     : undefined
                 }
-                className={`group col-span-2 sm:col-span-1 flex flex-row sm:flex-col items-center sm:items-start gap-3 sm:gap-0 text-left p-3 rounded-xl border transition-all min-h-[48px] ${
+                className={`group col-span-2 sm:col-span-2 lg:col-span-1 flex flex-row lg:flex-col items-center lg:items-start gap-3 lg:gap-0 text-left p-3 rounded-xl border transition-all min-h-[48px] ${
                   selectedVenue === ''
                     ? 'shadow-sm'
                     : 'border-zinc-200/80 bg-white hover:bg-stone-50/90 hover:border-zinc-300'
@@ -692,13 +703,13 @@ export const HomePage: React.FC<HomePageProps> = ({
                           color: '#0F4C46',
                         }
                   }
-                  className={`w-10 h-10 shrink-0 rounded-xl flex items-center justify-center sm:mb-2 transition-all duration-200 group-hover:scale-[1.04] ${
+                  className={`w-10 h-10 shrink-0 rounded-xl flex items-center justify-center lg:mb-2 transition-all duration-200 group-hover:scale-[1.04] ${
                     selectedVenue === '' ? 'text-white' : 'border'
                   }`}
                 >
                   <Compass className="w-5 h-5" strokeWidth={1.75} />
                 </div>
-                <div className="min-w-0 flex-1 sm:w-full">
+                <div className="min-w-0 flex-1 lg:w-full">
                   <span className="block text-xs font-bold text-zinc-900 leading-tight truncate">
                     Semua Tujuan
                   </span>
@@ -785,18 +796,43 @@ export const HomePage: React.FC<HomePageProps> = ({
                   </p>
                 )}
               </div>
-              {selectedCategory && (
-                <button
-                  type="button"
-                  onClick={() => onCategoryChange('')}
-                  className="text-xs font-semibold text-teal-800 hover:underline whitespace-nowrap shrink-0 min-h-[36px] inline-flex items-center"
-                >
-                  {activeVenue ? `Semua di ${activeVenue.name}` : 'Semua Kategori'}
-                </button>
-              )}
+              <div className="flex items-center gap-2 shrink-0">
+                {selectedCategory && (
+                  <button
+                    type="button"
+                    onClick={() => onCategoryChange('')}
+                    className="text-xs font-semibold text-teal-800 hover:underline whitespace-nowrap shrink-0 min-h-[36px] inline-flex items-center"
+                  >
+                    {activeVenue ? `Semua di ${activeVenue.name}` : 'Semua Kategori'}
+                  </button>
+                )}
+                {visibleCategories.length > 4 && (
+                  <div className="hidden md:flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => scrollCategoryTrack('left')}
+                      aria-label="Geser kategori ke kiri"
+                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-600 hover:bg-stone-50 hover:text-zinc-900 transition-colors"
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => scrollCategoryTrack('right')}
+                      aria-label="Geser kategori ke kanan"
+                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-600 hover:bg-stone-50 hover:text-zinc-900 transition-colors"
+                    >
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
 
-            <div className="flex gap-2.5 sm:gap-3 overflow-x-auto pb-1 no-scrollbar -mx-4 px-4 sm:mx-0 sm:px-0">
+            <div
+              ref={categoryTrackRef}
+              className="flex gap-2.5 sm:gap-3 overflow-x-auto pb-1 no-scrollbar scroll-smooth -mx-4 px-4 sm:mx-0 sm:px-0"
+            >
               <button
                 type="button"
                 onClick={() => onCategoryChange('')}

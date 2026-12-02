@@ -304,9 +304,9 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
 
                 {/* Isi Detail 2 Kolom: Alamat + Rute/Ongkir */}
                 <div className="p-4 sm:p-5 space-y-4 sm:space-y-5">
-                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                  <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
                     {/* Kolom Kiri: Alamat & Item */}
-                    <div className="lg:col-span-7 space-y-4">
+                    <div className="xl:col-span-7 space-y-4 min-w-0">
                       <div className="space-y-1.5 text-xs">
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-semibold text-zinc-900">
@@ -439,7 +439,7 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                     </div>
 
                     {/* Kolom Kanan: Rincian Jarak & Penagihan COD */}
-                    <div className="lg:col-span-5 rounded-lg bg-stone-50 border border-zinc-200/80 p-4 flex flex-col justify-between gap-4 text-xs">
+                    <div className="xl:col-span-5 rounded-lg bg-stone-50 border border-zinc-200/80 p-4 flex flex-col justify-between gap-4 text-xs">
                       <div className="space-y-2">
                         <p className="font-semibold text-zinc-900">
                           Rincian Jarak &amp; Penagihan COD

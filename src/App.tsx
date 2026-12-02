@@ -25,7 +25,7 @@ import { AppRoute, Navbar } from './components/Navbar';
 import { getOrderNotificationSignature } from './components/BuyerOrderNotifications';
 import { ChatPopupModal } from './components/ChatPopupModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
-import { StoreLogo } from './components/StoreLogo';
+import { SplashScreen } from './components/SplashScreen';
 import {
   getOrCreateOrderThread,
   getUnreadChatCount,
@@ -70,8 +70,65 @@ const initialStoreConfig: PublicStoreConfig = {
   operating_close_time: '20:00',
 };
 
+const POST_LOGIN_ROUTE_KEY = 'pasar_lokal_post_login_route_v1';
+
+function readStoredPostLoginRoute(): AppRoute | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const val = window.sessionStorage.getItem(POST_LOGIN_ROUTE_KEY);
+    if (
+      val === 'home' ||
+      val === 'categories' ||
+      val === 'product' ||
+      val === 'cart' ||
+      val === 'checkout' ||
+      val === 'orders' ||
+      val === 'account'
+    ) {
+      return val;
+    }
+  } catch {
+    // Abaikan
+  }
+  return null;
+}
+
+function writeStoredPostLoginRoute(next: AppRoute | null): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (next) {
+      window.sessionStorage.setItem(POST_LOGIN_ROUTE_KEY, next);
+    } else {
+      window.sessionStorage.removeItem(POST_LOGIN_ROUTE_KEY);
+    }
+  } catch {
+    // Abaikan
+  }
+}
+
+function isReturningFromOAuthCallback(): boolean {
+  if (typeof window === 'undefined') return false;
+  const search = window.location.search || '';
+  const hash = window.location.hash || '';
+  return (
+    search.includes('code=') ||
+    hash.includes('access_token=') ||
+    hash.includes('refresh_token=')
+  );
+}
+
 export default function App() {
   const [route, setRoute] = useState<AppRoute>('home');
+  const [postLoginRoute, setPostLoginRoute] = useState<AppRoute | null>(() =>
+    readStoredPostLoginRoute()
+  );
+  const [splashMinDone, setSplashMinDone] = useState(() =>
+    isReturningFromOAuthCallback()
+  );
+  const [splashFading, setSplashFading] = useState(false);
+  const [splashDismissed, setSplashDismissed] = useState(() =>
+    isReturningFromOAuthCallback()
+  );
   const [storeConfig, setStoreConfig] =
     useState<PublicStoreConfig>(initialStoreConfig);
   const [venues, setVenues] = useState<ShoppingVenue[]>(DEFAULT_VENUES);
@@ -106,6 +163,23 @@ export default function App() {
   const [buyerChatOpen, setBuyerChatOpen] = useState(false);
   const [buyerChatMode, setBuyerChatMode] = useState<'inbox' | 'thread'>('inbox');
   const [buyerChatThreadId, setBuyerChatThreadId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (splashDismissed || splashMinDone) return;
+    const timer = window.setTimeout(() => {
+      setSplashMinDone(true);
+    }, 1500);
+    return () => window.clearTimeout(timer);
+  }, [splashDismissed, splashMinDone]);
+
+  useEffect(() => {
+    if (splashDismissed || !splashMinDone || !authChecked) return;
+    setSplashFading(true);
+    const fadeTimer = window.setTimeout(() => {
+      setSplashDismissed(true);
+    }, 320);
+    return () => window.clearTimeout(fadeTimer);
+  }, [splashDismissed, splashMinDone, authChecked]);
 
   useEffect(() => {
     const sync = () => {
@@ -403,13 +477,31 @@ export default function App() {
     loadAuthAndProfile().then((me) => {
       if (me?.role === 'admin') {
         setRoute('admin');
+      } else if (me) {
+        const pendingTarget = readStoredPostLoginRoute();
+        if (pendingTarget && pendingTarget !== 'login') {
+          writeStoredPostLoginRoute(null);
+          setPostLoginRoute(null);
+          setRoute(pendingTarget);
+        }
       }
     });
     if (!IS_DEMO_MODE && supabase) {
       const { data } = supabase.auth.onAuthStateChange((event) => {
         loadAuthAndProfile().then((me) => {
-          if (event === 'SIGNED_IN' && me?.role === 'admin') {
-            setRoute('admin');
+          if (event === 'SIGNED_IN') {
+            if (me?.role === 'admin') {
+              writeStoredPostLoginRoute(null);
+              setPostLoginRoute(null);
+              setRoute('admin');
+            } else if (me) {
+              const pendingTarget = readStoredPostLoginRoute();
+              if (pendingTarget && pendingTarget !== 'login') {
+                writeStoredPostLoginRoute(null);
+                setPostLoginRoute(null);
+                setRoute(pendingTarget);
+              }
+            }
           }
         });
         if (event === 'SIGNED_OUT') {
@@ -419,6 +511,8 @@ export default function App() {
           setSelectedProduct(null);
           setSelectedOrderId(null);
           setDetectedLocation(null);
+          writeStoredPostLoginRoute(null);
+          setPostLoginRoute(null);
           setRoute('home');
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }
@@ -522,10 +616,36 @@ export default function App() {
     []
   );
 
-  const handleNavigate = useCallback((next: AppRoute) => {
-    setRoute(next);
+  const openLoginPage = useCallback((returnTo: AppRoute = 'home') => {
+    const cleanReturn = returnTo === 'login' ? 'home' : returnTo;
+    setPostLoginRoute(cleanReturn);
+    writeStoredPostLoginRoute(cleanReturn);
+    setRoute('login');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
+
+  const clearPostLoginRoute = useCallback(() => {
+    setPostLoginRoute(null);
+    writeStoredPostLoginRoute(null);
+  }, []);
+
+  const handleNavigate = useCallback(
+    (next: AppRoute) => {
+      if (next === 'checkout' && !profile) {
+        openLoginPage('checkout');
+        return;
+      }
+      setRoute(next);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    [profile, openLoginPage]
+  );
+
+  useEffect(() => {
+    if (authChecked && !profile && route === 'checkout') {
+      openLoginPage('checkout');
+    }
+  }, [authChecked, profile, route, openLoginPage]);
 
   const handleSelectProduct = useCallback(
     (p: Product) => {
@@ -541,9 +661,13 @@ export default function App() {
   }, []);
 
   const handleOpenBuyerInbox = useCallback(() => {
+    if (!profile) {
+      openLoginPage('home');
+      return;
+    }
     setBuyerChatMode('inbox');
     setBuyerChatOpen(true);
-  }, []);
+  }, [profile, openLoginPage]);
 
   const handleOpenOrders = useCallback(() => {
     handleNavigate('orders');
@@ -566,26 +690,40 @@ export default function App() {
 
   if (!authChecked) {
     return (
-      <div className="min-h-dvh bg-[#F7F7F5] flex items-center justify-center">
-        <StoreLogo
-          size="lg"
-          logoUrl={storeConfig.logo_url}
-          logoText={storeConfig.logo_text}
-          primaryColor={storeConfig.primary_color}
-        />
-      </div>
+      <>
+        <SplashScreen storeConfig={storeConfig} fadingOut={false} />
+        <OfflineIndicator />
+      </>
     );
   }
 
-  if (!profile) {
+  if (route === 'login') {
+    const isCheckoutRedirect = postLoginRoute === 'checkout';
     return (
       <>
+        {!splashDismissed && (
+          <SplashScreen storeConfig={storeConfig} fadingOut={splashFading} />
+        )}
         <LoginPage
           storeConfig={storeConfig}
+          redirectedFromCheckout={isCheckoutRedirect}
+          backLabel={isCheckoutRedirect ? 'Kembali ke Keranjang' : 'Kembali ke Toko'}
+          onBack={() => {
+            const backTarget = isCheckoutRedirect ? 'cart' : 'home';
+            clearPostLoginRoute();
+            handleNavigate(backTarget);
+          }}
           onLoginSuccess={async () => {
             const me = await loadAuthAndProfile();
             await loadCatalogAndConfig();
-            setRoute(me?.role === 'admin' ? 'admin' : 'home');
+            const target =
+              me?.role === 'admin'
+                ? 'admin'
+                : postLoginRoute && postLoginRoute !== 'login'
+                ? postLoginRoute
+                : 'home';
+            clearPostLoginRoute();
+            setRoute(target);
             window.scrollTo({ top: 0 });
           }}
         />
@@ -594,25 +732,13 @@ export default function App() {
     );
   }
 
-  const isDedicatedAdminView = route === 'admin' && profile.role === 'admin';
+  const isDedicatedAdminView = route === 'admin' && profile?.role === 'admin';
 
   return (
     <div className="min-h-dvh flex flex-col bg-[#F7F7F5] text-zinc-900 overflow-x-clip">
-      {!isDedicatedAdminView && profile.role === 'admin' && (
-        <div className="bg-[#0F4C46] text-white px-4 py-2 text-xs flex items-center justify-between gap-3">
-          <span className="font-medium text-teal-100">
-            Pratinjau Etalase Pembeli
-          </span>
-          <button
-            type="button"
-            onClick={() => handleNavigate('admin')}
-            className="rounded-lg bg-white/15 hover:bg-white/25 px-3 py-1.5 font-semibold text-white transition-colors"
-          >
-            Kembali ke Pusat Penjual
-          </button>
-        </div>
+      {!splashDismissed && (
+        <SplashScreen storeConfig={storeConfig} fadingOut={splashFading} />
       )}
-
       {!isDedicatedAdminView && (
         <Navbar
           route={route}
@@ -634,7 +760,23 @@ export default function App() {
         />
       )}
 
-      <main className="flex-1 md:pt-16">
+      <main className={isDedicatedAdminView ? 'flex-1' : 'flex-1 md:pt-16'}>
+        {!isDedicatedAdminView && profile?.role === 'admin' && (
+          <div className="bg-[#0F4C46] border-b border-teal-900/40 text-white px-4 sm:px-6 py-2 text-xs">
+            <div className="mx-auto max-w-7xl flex items-center justify-between gap-3">
+              <span className="font-medium text-teal-100">
+                Pratinjau Etalase Pembeli
+              </span>
+              <button
+                type="button"
+                onClick={() => handleNavigate('admin')}
+                className="rounded-lg bg-white/15 hover:bg-white/25 px-3 py-1.5 font-semibold text-white transition-colors whitespace-nowrap"
+              >
+                Kembali ke Pusat Penjual
+              </button>
+            </div>
+          </div>
+        )}
         {route === 'home' && (
           <HomePage
             storeConfig={storeConfig}
@@ -712,7 +854,7 @@ export default function App() {
             onBack={() => handleNavigate('home')}
             onAddQty={(p, q, v) => handleAddToCart(p, q, v)}
             onGoToCart={() => handleNavigate('cart')}
-            onRequireLogin={() => handleNavigate('account')}
+            onRequireLogin={() => openLoginPage('product')}
             onReviewsUpdated={loadCatalogAndConfig}
           />
         )}
@@ -728,10 +870,16 @@ export default function App() {
             detectedLocation={detectedLocation}
             onChangeQty={handleChangeCartQty}
             onRemoveItem={handleRemoveCartItem}
-            onProceedToCheckout={() => handleNavigate('checkout')}
+            onProceedToCheckout={() => {
+              if (!profile) {
+                openLoginPage('checkout');
+                return;
+              }
+              handleNavigate('checkout');
+            }}
             onBackToCart={() => handleNavigate('cart')}
             onBackToHome={() => handleNavigate('home')}
-            onRequireLogin={() => handleNavigate('account')}
+            onRequireLogin={() => openLoginPage('checkout')}
             onOrderCreated={(ord) => {
               setCart([]);
               setSelectedOrderId(ord.id);
@@ -749,7 +897,7 @@ export default function App() {
             storeConfig={storeConfig}
             initialSelectedOrderId={selectedOrderId}
             unreadChatCount={unreadBuyerChats}
-            onRequireLogin={() => handleNavigate('account')}
+            onRequireLogin={() => openLoginPage('orders')}
             onProductsChanged={loadCatalogAndConfig}
             onOrdersUpdated={setBuyerOrders}
             onOpenOrderChat={handleOpenOrderChat}
@@ -765,6 +913,7 @@ export default function App() {
             storeConfig={storeConfig}
             addresses={addresses}
             detectedLocation={detectedLocation}
+            onOpenLogin={() => openLoginPage('account')}
             onRefreshAuthAndData={async () => {
               await loadAuthAndProfile();
               await loadCatalogAndConfig();
@@ -776,6 +925,7 @@ export default function App() {
               setSelectedProduct(null);
               setSelectedOrderId(null);
               setDetectedLocation(null);
+              clearPostLoginRoute();
               handleNavigate('home');
             }}
           />
@@ -815,6 +965,7 @@ export default function App() {
               setSelectedProduct(null);
               setSelectedOrderId(null);
               setDetectedLocation(null);
+              clearPostLoginRoute();
               await loadAuthAndProfile();
               handleNavigate('home');
             }}
@@ -835,7 +986,7 @@ export default function App() {
         </footer>
       )}
 
-      {!isDedicatedAdminView && (
+      {!isDedicatedAdminView && profile && (
         <ChatPopupModal
           isOpen={buyerChatOpen}
           mode={buyerChatMode}

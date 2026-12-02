@@ -743,7 +743,7 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
         </section>
 
         <section className="lg:col-span-5 rounded-xl bg-white border border-zinc-200 overflow-hidden">
-          <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-zinc-200">
+          <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3.5 sm:py-4 border-b border-zinc-200">
             <div>
               <h2 className="font-display text-base font-bold text-zinc-900">
                 Produk Terlaris
@@ -771,7 +771,7 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
                 const sold = p.sold_count || 0;
                 const barPct = Math.max(6, Math.round((sold / metrics.maxSold) * 100));
                 return (
-                  <div key={p.id} className="px-5 py-3 flex items-center gap-3">
+                  <div key={p.id} className="px-4 sm:px-5 py-3 flex items-center gap-3">
                     <div className="h-10 w-10 rounded-lg border border-zinc-200 bg-stone-50 overflow-hidden shrink-0 flex items-center justify-center">
                       {p.image_url ? (
                         <img

@@ -505,7 +505,7 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
   /* ---------- Belum login ---------- */
   if (!profile) {
     return (
-      <div className="mx-auto max-w-2xl px-4 py-12 pb-28 text-center">
+      <div className="mx-auto max-w-2xl px-4 py-12 pb-28 md:pb-14 text-center">
         <div className="relative overflow-hidden rounded-3xl bg-white border border-zinc-200/70 p-10 space-y-5 shadow-[0_20px_50px_-20px_rgba(15,76,70,0.35)]">
           <div
             aria-hidden
@@ -547,7 +547,7 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
     Number.isFinite(lng);
 
   return (
-    <div className="mx-auto max-w-6xl px-3.5 sm:px-4 md:px-6 pt-[max(1rem,env(safe-area-inset-top))] md:pt-6 pb-28 md:pb-12 space-y-5 sm:space-y-6">
+    <div className="mx-auto max-w-7xl px-3.5 sm:px-4 md:px-6 pt-[max(1rem,env(safe-area-inset-top))] md:pt-7 pb-28 md:pb-12 space-y-5 sm:space-y-6">
       <NotificationPermissionControl
         role="buyer"
         variant="banner"
@@ -700,7 +700,7 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
           {/* Daftar Pesanan */}
-          <div className="space-y-3 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto lg:pr-1 lg:pb-2">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-1 gap-3 lg:sticky lg:top-20 lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto lg:pr-1 lg:pb-2">
             {orders.map((ord) => {
               const meta = getMeta(ord.status);
               const active = selectedOrder?.id === ord.id;
@@ -782,7 +782,7 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
           {selectedOrder && selMeta && (
             <div
               ref={detailRef}
-              className="lg:col-span-2 min-w-0 scroll-mt-4 overflow-hidden rounded-3xl bg-white border border-zinc-200/70 shadow-[0_24px_50px_-24px_rgba(0,0,0,0.35)]"
+              className="lg:col-span-2 min-w-0 scroll-mt-20 overflow-hidden rounded-3xl bg-white border border-zinc-200/70 shadow-[0_24px_50px_-24px_rgba(0,0,0,0.35)]"
             >
               {/* Header gradien */}
               <div

@@ -16,6 +16,7 @@ export type AppRoute =
   | 'checkout'
   | 'orders'
   | 'account'
+  | 'login'
   | 'admin';
 
 interface NavbarProps {
@@ -226,20 +227,20 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   return (
     <>
-      {/* ============ Desktop: bilah atas kaca ============ */}
+      {/* ============ Desktop & Tablet: bilah atas kaca ============ */}
       <header className="hidden md:block fixed top-0 left-0 right-0 z-50 h-16 bg-white/75 backdrop-blur-xl backdrop-saturate-150 border-b border-black/[0.06] shadow-[0_8px_30px_-18px_rgba(13,36,33,0.35)] no-print">
-        <div className="mx-auto flex h-full max-w-7xl items-center justify-between gap-6 px-6">
+        <div className="mx-auto flex h-full max-w-7xl items-center justify-between gap-2.5 lg:gap-6 px-4 lg:px-6">
           <button
             type="button"
             onClick={() => onNavigate('home')}
             aria-label={`${logoText} — ke Beranda`}
-            className="inline-flex min-h-[44px] shrink-0 items-center gap-2.5 whitespace-nowrap font-display text-lg font-extrabold tracking-tight text-zinc-900 transition-opacity hover:opacity-80"
+            className="inline-flex min-h-[44px] min-w-0 max-w-[155px] lg:max-w-[230px] xl:max-w-none shrink items-center gap-2 lg:gap-2.5 whitespace-nowrap font-display text-base lg:text-lg font-extrabold tracking-tight text-zinc-900 transition-opacity hover:opacity-80"
           >
-            <StoreLogo size="md" logoUrl={logoUrl} logoText={logoText} primaryColor={accent} />
-            <span>{logoText}</span>
+            <StoreLogo size="md" logoUrl={logoUrl} logoText={logoText} primaryColor={accent} className="shrink-0" />
+            <span className="truncate">{logoText}</span>
           </button>
 
-          <nav aria-label="Navigasi utama" className="flex items-center gap-1 rounded-full bg-black/[0.04] p-1 text-sm font-semibold text-zinc-600">
+          <nav aria-label="Navigasi utama" className="flex shrink-0 items-center gap-0.5 lg:gap-1 rounded-full bg-black/[0.04] p-1 text-xs lg:text-sm font-semibold text-zinc-600">
             {desktopItems.map((item) => {
               const active =
                 route === item.id || (item.id === 'categories' && route === 'product');
@@ -250,7 +251,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   type="button"
                   onClick={() => onNavigate(item.id)}
                   aria-current={active ? 'page' : undefined}
-                  className={`relative inline-flex items-center gap-2 whitespace-nowrap rounded-full px-4 py-2 transition-all ${
+                  className={`relative inline-flex items-center gap-1.5 lg:gap-2 whitespace-nowrap rounded-full px-2.5 lg:px-4 py-1.5 lg:py-2 transition-all ${
                     active
                       ? 'bg-white text-brand-deep shadow-[0_4px_14px_-6px_rgba(13,36,33,0.35)]'
                       : 'hover:bg-white/60 hover:text-zinc-900'
@@ -268,7 +269,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             })}
           </nav>
 
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 lg:gap-2">
             <PWAInstallButton variant="header" />
             {onOpenInbox && (
               <button
@@ -300,10 +301,10 @@ export const Navbar: React.FC<NavbarProps> = ({
               type="button"
               onClick={() => onNavigate('cart')}
               aria-label={`Keranjang, ${cartCount} barang`}
-              className="btn-brand relative inline-flex min-h-[42px] items-center gap-2 whitespace-nowrap rounded-full py-2 pl-4 pr-3 text-sm font-semibold hover:-translate-y-px hover:brightness-110"
+              className="btn-brand relative inline-flex min-h-[40px] lg:min-h-[42px] items-center gap-1.5 lg:gap-2 whitespace-nowrap rounded-full py-1.5 lg:py-2 pl-3 pr-2.5 lg:pl-4 lg:pr-3 text-sm font-semibold hover:-translate-y-px hover:brightness-110"
             >
               <NavCartIcon active className="h-[18px] w-[18px] text-white" />
-              <span>Keranjang</span>
+              <span className="hidden lg:inline">Keranjang</span>
               <span
                 key={cartCount}
                 className={`flex h-6 min-w-[24px] items-center justify-center rounded-full bg-white px-1.5 font-mono text-xs font-bold text-brand-deep tabular-nums ${

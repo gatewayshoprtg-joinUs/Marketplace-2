@@ -398,7 +398,7 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
           </div>
 
           <div className="flex items-center justify-between md:justify-end gap-2.5">
-            <div className="hidden md:inline-flex items-center rounded-lg bg-stone-200/70 p-1">
+            <div className="hidden lg:inline-flex items-center rounded-lg bg-stone-200/70 p-1">
               <button
                 type="button"
                 onClick={() => setViewMode('table')}
@@ -980,8 +980,8 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
         </div>
       ) : viewMode === 'table' ? (
         <>
-          {/* Kartu Produk Mobile (tampil di < md agar data lengkap tanpa scroll horizontal sempit) */}
-          <div className="md:hidden space-y-3">
+          {/* Kartu Produk Mobile & Tablet (1 col mobile, 2 col tablet agar bebas scroll horizontal) */}
+          <div className="lg:hidden grid grid-cols-1 md:grid-cols-2 gap-3">
             {visibleProducts.map((p) => {
               const isBusy = busyProductId === p.id;
               const activeVariants = getActiveVariants(p);
@@ -1206,19 +1206,19 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
           </div>
 
           {/* Tabel Desktop */}
-          <div className="hidden md:block rounded-xl bg-white border border-zinc-200 overflow-hidden">
+          <div className="hidden lg:block rounded-xl bg-white border border-zinc-200 overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="border-b border-zinc-200 bg-stone-50 text-[11px] font-semibold text-zinc-500">
-                    <th className="py-3 px-4">Produk</th>
-                    <th className="py-3 px-4">Kategori</th>
-                    <th className="py-3 px-4 text-right">Harga Jual</th>
-                    <th className="py-3 px-4 text-right">Modal &amp; Profit</th>
-                    <th className="py-3 px-4 text-center">Stok &amp; Penyesuaian</th>
-                    <th className="py-3 px-4 text-right">Terjual</th>
-                    <th className="py-3 px-4">Status</th>
-                    <th className="py-3 px-4 text-right">Aksi</th>
+                    <th className="py-3 px-3 xl:px-4">Produk</th>
+                    <th className="py-3 px-3 xl:px-4">Kategori</th>
+                    <th className="py-3 px-3 xl:px-4 text-right">Harga Jual</th>
+                    <th className="hidden xl:table-cell py-3 px-4 text-right">Modal &amp; Profit</th>
+                    <th className="py-3 px-3 xl:px-4 text-center">Stok &amp; Penyesuaian</th>
+                    <th className="hidden xl:table-cell py-3 px-4 text-right">Terjual</th>
+                    <th className="py-3 px-3 xl:px-4">Status</th>
+                    <th className="py-3 px-3 xl:px-4 text-right">Aksi</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-zinc-100 text-xs">
@@ -1237,8 +1237,8 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
                         : 0;
                     return (
                       <tr key={p.id} className="hover:bg-stone-50/70 transition-colors">
-                        <td className="py-3 px-4">
-                          <div className="flex items-center gap-3 min-w-[200px]">
+                        <td className="py-3 px-3 xl:px-4">
+                          <div className="flex items-center gap-3 min-w-[165px] xl:min-w-[200px]">
                             <div className="h-11 w-11 rounded-lg border border-zinc-200 bg-stone-50 overflow-hidden shrink-0 flex items-center justify-center">
                               {p.image_url ? (
                                 <img
@@ -1255,7 +1255,7 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
                             </div>
                             <div className="min-w-0">
                               <div className="flex items-center gap-1.5">
-                                <span className="font-semibold text-zinc-900 truncate max-w-[220px]">
+                                <span className="font-semibold text-zinc-900 truncate max-w-[170px] xl:max-w-[220px]">
                                   {p.name}
                                 </span>
                                 {p.is_featured && (
@@ -1280,7 +1280,7 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
                             </div>
                           </div>
                         </td>
-                        <td className="py-3 px-4 text-zinc-600 whitespace-nowrap">
+                        <td className="py-3 px-3 xl:px-4 text-zinc-600 whitespace-nowrap">
                           <div className="font-medium text-zinc-900">
                             {p.category_name || '-'}
                           </div>
@@ -1288,11 +1288,21 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
                             {venueNameMap[resolveProductVenueSlug(p, categories)] || 'Pasar Inpres'}
                           </div>
                         </td>
-                        <td className="py-3 px-4 text-right font-mono font-semibold text-zinc-900 tabular-nums whitespace-nowrap">
-                          {displayPrice.hasRange ? 'Mulai ' : ''}
-                          {formatRupiah(displayPrice.minPrice)}
+                        <td className="py-3 px-3 xl:px-4 text-right font-mono font-semibold text-zinc-900 tabular-nums whitespace-nowrap">
+                          <div>
+                            {displayPrice.hasRange ? 'Mulai ' : ''}
+                            {formatRupiah(displayPrice.minPrice)}
+                          </div>
+                          <div
+                            className={`xl:hidden text-[10px] font-medium ${
+                              unitProfit >= 0 ? 'text-teal-800' : 'text-rose-700'
+                            }`}
+                          >
+                            {unitProfit >= 0 ? '+' : ''}
+                            {formatRupiah(unitProfit)} ({marginPct}%)
+                          </div>
                         </td>
-                        <td className="py-3 px-4 text-right font-mono tabular-nums whitespace-nowrap">
+                        <td className="hidden xl:table-cell py-3 px-4 text-right font-mono tabular-nums whitespace-nowrap">
                           <div className="text-zinc-500 text-[11px]">
                             Modal {formatRupiah(unitCost)}
                           </div>
@@ -1305,7 +1315,7 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
                             {formatRupiah(unitProfit)} ({marginPct}%)
                           </div>
                         </td>
-                        <td className="py-3 px-4 whitespace-nowrap">
+                        <td className="py-3 px-3 xl:px-4 whitespace-nowrap">
                           {isVariantProduct ? (
                             <div className="flex items-center justify-center gap-2">
                               <span
@@ -1377,10 +1387,10 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
                             </div>
                           )}
                         </td>
-                        <td className="py-3 px-4 text-right font-mono text-zinc-600 tabular-nums whitespace-nowrap">
+                        <td className="hidden xl:table-cell py-3 px-4 text-right font-mono text-zinc-600 tabular-nums whitespace-nowrap">
                           {p.sold_count || 0}
                         </td>
-                        <td className="py-3 px-4 whitespace-nowrap">
+                        <td className="py-3 px-3 xl:px-4 whitespace-nowrap">
                           <button
                             type="button"
                             disabled={isBusy}
@@ -1396,7 +1406,7 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
                             {p.is_active ? 'Aktif' : 'Nonaktif'}
                           </button>
                         </td>
-                        <td className="py-3 px-4 text-right whitespace-nowrap">
+                        <td className="py-3 px-3 xl:px-4 text-right whitespace-nowrap">
                           {confirmDeleteId === p.id ? (
                             <div className="inline-flex items-center gap-1.5">
                               <button
@@ -1447,7 +1457,7 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
           </div>
         </>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
           {visibleProducts.map((p) => {
             const activeVariants = getActiveVariants(p);
             const isVariantProduct = hasProductVariants(p);

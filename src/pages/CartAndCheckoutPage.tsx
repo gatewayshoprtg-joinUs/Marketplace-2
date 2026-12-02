@@ -556,7 +556,7 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
   // ---------------------------------------------------------------------------
   if (cart.length === 0) {
     return (
-      <div className="mx-auto max-w-3xl px-3.5 sm:px-4 pt-[max(2rem,env(safe-area-inset-top))] md:pt-12 pb-28 text-center">
+      <div className="mx-auto max-w-3xl px-3.5 sm:px-4 pt-[max(2rem,env(safe-area-inset-top))] md:pt-12 pb-28 md:pb-14 text-center">
         <div className="rounded-2xl bg-white border border-zinc-200 p-8 sm:p-10 space-y-4">
           <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-teal-50 text-teal-800 border border-teal-200">
             <ShoppingBag className="w-7 h-7" />
@@ -586,7 +586,7 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
   // ---------------------------------------------------------------------------
   if (mode === 'cart') {
     return (
-      <div className="mx-auto max-w-4xl px-3.5 sm:px-4 md:px-6 pt-[max(1rem,env(safe-area-inset-top))] md:pt-6 pb-28 md:pb-12 space-y-5 sm:space-y-6">
+      <div className="mx-auto max-w-6xl px-3.5 sm:px-4 md:px-6 pt-[max(1rem,env(safe-area-inset-top))] md:pt-7 pb-28 md:pb-12 space-y-5 sm:space-y-6">
         <div className="flex items-center gap-3">
           <button
             type="button"
@@ -602,8 +602,8 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
           </h1>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
-          <div className="lg:col-span-2 space-y-3">
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-5 lg:gap-6 items-start">
+          <div className="md:col-span-7 lg:col-span-8 space-y-3 min-w-0">
             {cart.map((item) => {
               const { product, variant, quantity } = item;
               const itemKey = getCartItemKey(product.id, variant?.id);
@@ -616,13 +616,13 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
               return (
                 <div
                   key={itemKey}
-                  className="flex gap-3 sm:gap-3.5 rounded-xl bg-white border border-zinc-200 p-3 sm:p-3.5"
+                  className="flex gap-3 sm:gap-4 rounded-xl bg-white border border-zinc-200 p-3 sm:p-4"
                 >
                   <img
                     src={product.image_url}
                     alt={product.name}
                     referrerPolicy="no-referrer"
-                    className="h-20 w-20 sm:w-24 rounded-lg object-cover bg-stone-100 shrink-0"
+                    className="h-20 w-20 sm:h-24 sm:w-24 rounded-lg object-cover bg-stone-100 shrink-0"
                   />
                   <div className="flex-1 min-w-0">
                     <h2 className="text-sm font-semibold text-zinc-900 line-clamp-2 break-words">
@@ -676,14 +676,19 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
                         </button>
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={() => onRemoveItem(product.id, variant?.id ?? null)}
-                        aria-label={`Hapus ${product.name}`}
-                        className="flex h-10 w-10 items-center justify-center rounded-lg text-rose-700 hover:bg-rose-50 transition-colors"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                      <div className="flex items-center gap-3">
+                        <span className="hidden sm:inline text-xs font-bold text-zinc-800 font-mono tabular-nums">
+                          {formatRupiah(unitPrice * quantity)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => onRemoveItem(product.id, variant?.id ?? null)}
+                          aria-label={`Hapus ${product.name}`}
+                          className="flex h-10 w-10 items-center justify-center rounded-lg text-rose-700 hover:bg-rose-50 transition-colors"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -691,7 +696,7 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
             })}
           </div>
 
-          <div className="rounded-2xl bg-white border border-zinc-200 p-5 space-y-4">
+          <div className="md:col-span-5 lg:col-span-4 rounded-2xl bg-white border border-zinc-200 p-5 space-y-4 md:sticky md:top-20">
             <h2 className="font-display text-base font-bold text-zinc-900">
               Ringkasan Belanja
             </h2>
@@ -718,7 +723,7 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
               style={{ backgroundColor: storeConfig.primary_color || '#0F4C46' }}
               className="w-full min-h-[48px] rounded-xl px-5 py-3 text-sm font-semibold text-white hover:opacity-95 disabled:opacity-50 transition-opacity"
             >
-              {profile ? 'Lanjut ke Checkout COD' : 'Masuk Google untuk Checkout'}
+              Lanjut ke Checkout COD
             </button>
           </div>
         </div>
@@ -730,7 +735,7 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
   // MODE CHECKOUT
   // ---------------------------------------------------------------------------
   return (
-    <div className="mx-auto max-w-5xl px-3.5 sm:px-4 md:px-6 pt-[max(1rem,env(safe-area-inset-top))] md:pt-5 pb-28 md:pb-12">
+    <div className="mx-auto max-w-6xl px-3.5 sm:px-4 md:px-6 pt-[max(1rem,env(safe-area-inset-top))] md:pt-7 pb-28 md:pb-12">
       <div className="flex items-center gap-3">
         <button
           type="button"
@@ -749,26 +754,26 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
       {!profile ? (
         <div className="mt-4 rounded-2xl bg-amber-50 border border-amber-200 p-6 space-y-3">
           <p className="text-sm font-bold text-amber-900">
-            Login Google Diperlukan Sebelum Checkout
+            Pendaftaran Akun Diperlukan Sebelum Checkout
           </p>
           <p className="text-sm text-amber-800">
-            Silakan masuk menggunakan akun Google Anda agar riwayat pesanan dan
-            alamat pengantaran terlindungi.
+            Silakan daftar atau masuk terlebih dahulu agar riwayat pesanan dan
+            alamat pengantaran Anda terlindungi.
           </p>
           <button
             type="button"
             onClick={onRequireLogin}
             className="rounded-xl bg-teal-800 hover:bg-teal-900 px-5 py-2.5 text-sm font-semibold text-white min-h-[44px]"
           >
-            Masuk dengan Google
+            Daftar / Masuk Sekarang
           </button>
         </div>
       ) : (
         <form
           onSubmit={handleSubmitOrder}
-          className="mt-5 grid grid-cols-1 lg:grid-cols-3 gap-6 items-start"
+          className="mt-5 grid grid-cols-1 md:grid-cols-12 gap-5 lg:gap-6 items-start"
         >
-          <div className="lg:col-span-2 space-y-6">
+          <div className="md:col-span-7 lg:col-span-8 space-y-5 sm:space-y-6 min-w-0">
             {/* Alamat Tersimpan */}
             {addresses.length > 0 && (
               <div className="rounded-2xl bg-white border border-zinc-200 p-4 sm:p-5 space-y-3">
@@ -977,7 +982,7 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
           </div>
           
           {/* Ringkasan & Total COD */}
-          <div className="rounded-2xl bg-white border border-zinc-200 p-5 space-y-4 lg:sticky lg:top-20">
+          <div className="md:col-span-5 lg:col-span-4 rounded-2xl bg-white border border-zinc-200 p-5 space-y-4 md:sticky md:top-20">
             <h2 className="font-display text-base font-bold text-zinc-900">
               Ringkasan &amp; Ongkir COD
             </h2>

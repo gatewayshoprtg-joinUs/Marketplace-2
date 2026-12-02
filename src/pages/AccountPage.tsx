@@ -42,6 +42,7 @@ interface AccountPageProps {
   addresses: Address[];
   detectedLocation?: DetectedGpsLocation | null;
   onRefreshAuthAndData: () => Promise<void>;
+  onOpenLogin?: () => void;
   onLoggedOut: () => void;
 }
 
@@ -52,6 +53,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
   addresses,
   detectedLocation,
   onRefreshAuthAndData,
+  onOpenLogin,
   onLoggedOut,
 }) => {
   const [fullName, setFullName] = useState(profile?.full_name || '');
@@ -406,7 +408,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
   };
 
   return (
-    <div className="mx-auto max-w-4xl px-3.5 sm:px-4 md:px-6 pt-[max(1rem,env(safe-area-inset-top))] md:pt-6 pb-28 md:pb-12 space-y-5 sm:space-y-6">
+    <div className="mx-auto max-w-5xl px-3.5 sm:px-4 md:px-6 pt-[max(1rem,env(safe-area-inset-top))] md:pt-7 pb-28 md:pb-12 space-y-5 sm:space-y-6">
       <h1 className="font-display text-xl font-bold text-zinc-900">Akun &amp; Alamat</h1>
 
       {msg && (
@@ -424,19 +426,25 @@ export const AccountPage: React.FC<AccountPageProps> = ({
         <div className="rounded-2xl bg-white border border-zinc-200 p-6 sm:p-8 text-center space-y-4">
           <User className="w-10 h-10 text-teal-800 mx-auto" />
           <h2 className="font-display text-lg font-bold text-zinc-900">
-            Masuk sebagai Pembeli
+            Daftar atau Masuk sebagai Pembeli
           </h2>
           <p className="text-sm text-zinc-600 max-w-md mx-auto">
-            Login menggunakan akun Google melalui Supabase Auth untuk menyimpan alamat pengiriman dan membuat pesanan COD. Tidak ada pendaftaran penjual baru karena toko ini dikelola oleh penjual tunggal.
+            Daftar akun baru atau masuk dengan Google untuk menyimpan alamat pengantaran dan menyelesaikan pesanan COD dengan lebih cepat.
           </p>
           <button
             type="button"
-            onClick={handleGoogleLogin}
+            onClick={() => {
+              if (onOpenLogin) {
+                onOpenLogin();
+              } else {
+                void handleGoogleLogin();
+              }
+            }}
             style={{ backgroundColor: storeConfig.primary_color || '#0F4C46' }}
             className="inline-flex items-center justify-center gap-2 rounded-xl px-6 py-3 text-sm font-semibold text-white min-h-[48px]"
           >
             <LogIn className="w-4 h-4" />
-            <span>Masuk dengan Google</span>
+            <span>Daftar / Masuk Akun</span>
           </button>
         </div>
       ) : (
@@ -695,7 +703,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                 Belum ada alamat tersimpan.
               </p>
             ) : (
-              <div className="space-y-3">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {addresses.map((a) => (
                   <div
                     key={a.id}
@@ -740,55 +748,57 @@ export const AccountPage: React.FC<AccountPageProps> = ({
             )}
           </div>
 
-          {/* Pengaturan Notifikasi di Luar Aplikasi */}
-          <NotificationPermissionControl
-            role="buyer"
-            variant="card"
-            storeName={storeConfig.store_name}
-            accentColor={storeConfig.primary_color}
-          />
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5 items-start">
+            {/* Pengaturan Notifikasi di Luar Aplikasi */}
+            <NotificationPermissionControl
+              role="buyer"
+              variant="card"
+              storeName={storeConfig.store_name}
+              accentColor={storeConfig.primary_color}
+            />
 
-          {/* Privasi & Kebijakan Penghapusan Data */}
-          <div className="rounded-2xl bg-white border border-zinc-200 p-4 sm:p-6 space-y-3">
-            <div className="flex items-center gap-2 text-sm font-bold text-zinc-900">
-              <ShieldAlert className="w-4 h-4 text-zinc-700 shrink-0" />
-              <span>Privasi Lokasi &amp; Penghapusan Akun</span>
-            </div>
-            <p className="text-xs text-zinc-600 leading-relaxed">
-              Aplikasi tidak melacak lokasi Anda di latar belakang. Izin GPS hanya digunakan saat Anda mengisi atau mendeteksi titik pengantaran untuk menghitung ongkir COD dan memandu kurir. Anda dapat menghapus alamat tersimpan kapan saja atau mengajukan penghapusan data akun berikut:
-            </p>
-
-            {!confirmDeleteAccount ? (
-              <button
-                type="button"
-                onClick={() => setConfirmDeleteAccount(true)}
-                className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 min-h-[42px]"
-              >
-                Hapus Profil &amp; Semua Alamat Saya
-              </button>
-            ) : (
-              <div className="rounded-xl bg-rose-50 border border-rose-200 p-4 space-y-3">
-                <p className="text-xs font-bold text-rose-900">
-                  Apakah Anda yakin ingin menghapus semua alamat tersimpan dan menganonimkan profil akun Anda?
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={handleDeleteAccount}
-                    className="rounded-lg bg-rose-700 hover:bg-rose-800 px-4 py-2 text-xs font-semibold text-white min-h-[40px]"
-                  >
-                    Ya, Hapus Data Saya
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmDeleteAccount(false)}
-                    className="rounded-lg bg-white border border-zinc-300 px-4 py-2 text-xs font-semibold text-zinc-700 min-h-[40px]"
-                  >
-                    Batal
-                  </button>
-                </div>
+            {/* Privasi & Kebijakan Penghapusan Data */}
+            <div className="rounded-2xl bg-white border border-zinc-200 p-4 sm:p-6 space-y-3">
+              <div className="flex items-center gap-2 text-sm font-bold text-zinc-900">
+                <ShieldAlert className="w-4 h-4 text-zinc-700 shrink-0" />
+                <span>Privasi Lokasi &amp; Penghapusan Akun</span>
               </div>
-            )}
+              <p className="text-xs text-zinc-600 leading-relaxed">
+                Aplikasi tidak melacak lokasi Anda di latar belakang. Izin GPS hanya digunakan saat Anda mengisi atau mendeteksi titik pengantaran untuk menghitung ongkir COD dan memandu kurir. Anda dapat menghapus alamat tersimpan kapan saja atau mengajukan penghapusan data akun berikut:
+              </p>
+
+              {!confirmDeleteAccount ? (
+                <button
+                  type="button"
+                  onClick={() => setConfirmDeleteAccount(true)}
+                  className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 min-h-[42px]"
+                >
+                  Hapus Profil &amp; Semua Alamat Saya
+                </button>
+              ) : (
+                <div className="rounded-xl bg-rose-50 border border-rose-200 p-4 space-y-3">
+                  <p className="text-xs font-bold text-rose-900">
+                    Apakah Anda yakin ingin menghapus semua alamat tersimpan dan menganonimkan profil akun Anda?
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={handleDeleteAccount}
+                      className="rounded-lg bg-rose-700 hover:bg-rose-800 px-4 py-2 text-xs font-semibold text-white min-h-[40px]"
+                    >
+                      Ya, Hapus Data Saya
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteAccount(false)}
+                      className="rounded-lg bg-white border border-zinc-300 px-4 py-2 text-xs font-semibold text-zinc-700 min-h-[40px]"
+                    >
+                      Batal
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         </>
       )}
