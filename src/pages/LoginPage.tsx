@@ -1,8 +1,6 @@
 import React, { useState } from 'react';
 import {
   ArrowLeft,
-  Eye,
-  EyeOff,
   KeyRound,
   Loader2,
   Mail,
@@ -17,7 +15,8 @@ import {
 import { IS_DEMO_MODE } from '../config/storeConfig';
 import { PublicStoreConfig } from '../types/marketplace';
 import {
-  loginAdminWithUniqueCode,
+  findSavedDemoBuyerByEmail,
+  loginDemoAdminByEmail,
   loginDemoBuyerWithGoogle,
   registerDemoBuyer,
 } from '../lib/apiClient';
@@ -32,6 +31,9 @@ interface LoginPageProps {
   onLoginSuccess: () => Promise<void>;
 }
 
+type LoginStep = 'email' | 'buyer_details' | 'otp';
+
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE_REGEX = /^(\+62|62|0)8\d{7,12}$/;
 const normalizePhone = (raw: string) => raw.replace(/[\s().-]/g, '');
 
@@ -65,22 +67,22 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 }) => {
   const accent = storeConfig.primary_color || '#0F4C46';
 
-  const [adminCodeMode, setAdminCodeMode] = useState(false);
-  const [adminCode, setAdminCode] = useState('');
-  const [showCode, setShowCode] = useState(false);
-  const [stayLoggedIn, setStayLoggedIn] = useState(true);
-
+  const [step, setStep] = useState<LoginStep>('email');
+  const [email, setEmail] = useState('');
   const [regName, setRegName] = useState('');
   const [regPhone, setRegPhone] = useState('');
-  const [regEmail, setRegEmail] = useState('');
+  const [otpCode, setOtpCode] = useState('');
+  const [stayLoggedIn, setStayLoggedIn] = useState(true);
 
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [infoMsg, setInfoMsg] = useState<string | null>(null);
   const [legalModal, setLegalModal] = useState<'terms' | 'privacy' | null>(null);
 
   const handleGoogleLogin = async () => {
     setErrorMsg(null);
+    setInfoMsg(null);
     setGoogleLoading(true);
     try {
       if (IS_DEMO_MODE) {
@@ -106,11 +108,76 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     }
   };
 
-  const handleDemoRegister = async (e: React.FormEvent) => {
+  const handleEmailSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (loading) return;
+    setErrorMsg(null);
+    setInfoMsg(null);
+
+    const cleanEmail = email.trim().toLowerCase();
+    if (!EMAIL_REGEX.test(cleanEmail)) {
+      setErrorMsg('Masukkan alamat email yang valid (contoh: nama@email.com).');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      if (IS_DEMO_MODE) {
+        if (loginDemoAdminByEmail(cleanEmail, stayLoggedIn)) {
+          await onLoginSuccess();
+          return;
+        }
+
+        const existingBuyer = findSavedDemoBuyerByEmail(cleanEmail);
+        if (existingBuyer) {
+          registerDemoBuyer(
+            {
+              full_name: existingBuyer.full_name,
+              phone: existingBuyer.phone,
+              email: cleanEmail,
+            },
+            stayLoggedIn
+          );
+          await onLoginSuccess();
+          return;
+        }
+
+        setStep('buyer_details');
+        return;
+      }
+
+      if (!supabase || !isSupabaseConfigured) {
+        setErrorMsg(
+          'VITE_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY belum dikonfigurasi.'
+        );
+        return;
+      }
+
+      const { error } = await supabase.auth.signInWithOtp({
+        email: cleanEmail,
+        options: {
+          shouldCreateUser: true,
+          emailRedirectTo: window.location.origin,
+        },
+      });
+      if (error) {
+        setErrorMsg(error.message);
+        return;
+      }
+
+      setInfoMsg(`Kode verifikasi telah dikirim ke ${cleanEmail}. Periksa kotak masuk atau folder spam.`);
+      setStep('otp');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleCompleteBuyerDetails = async (e: React.FormEvent) => {
     e.preventDefault();
     if (loading) return;
     setErrorMsg(null);
 
+    const cleanEmail = email.trim().toLowerCase();
     const cleanName = regName.trim();
     const normalizedPhone = normalizePhone(regPhone.trim());
 
@@ -131,7 +198,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
         {
           full_name: cleanName,
           phone: normalizedPhone,
-          email: regEmail.trim(),
+          email: cleanEmail,
         },
         stayLoggedIn
       );
@@ -141,16 +208,31 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     }
   };
 
-  const handleAdminCodeLogin = async (e: React.FormEvent) => {
+  const handleVerifyOtp = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!adminCode.trim() || loading) return;
-
+    if (loading) return;
     setErrorMsg(null);
+
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanToken = otpCode.trim();
+    if (cleanToken.length < 6) {
+      setErrorMsg('Masukkan kode verifikasi 6 digit dari email Anda.');
+      return;
+    }
+    if (!supabase || !isSupabaseConfigured) {
+      setErrorMsg('Konfigurasi autentikasi belum tersedia.');
+      return;
+    }
+
     setLoading(true);
     try {
-      const res = await loginAdminWithUniqueCode(adminCode, stayLoggedIn);
-      if (!res.ok) {
-        setErrorMsg(res.error || 'Kode unik tidak valid.');
+      const { error } = await supabase.auth.verifyOtp({
+        email: cleanEmail,
+        token: cleanToken,
+        type: 'email',
+      });
+      if (error) {
+        setErrorMsg('Kode verifikasi tidak valid atau sudah kedaluwarsa.');
         return;
       }
       await onLoginSuccess();
@@ -189,50 +271,46 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                 primaryColor={accent}
               />
             </div>
-            {adminCodeMode ? (
-              <div className="space-y-1 pt-1">
-                <h1 className="font-display text-xl font-bold text-zinc-900 tracking-tight">
-                  Kode Unik
-                </h1>
-                <p className="text-xs text-zinc-500 leading-relaxed">
-                  Masukkan kode unik untuk masuk ke dashboard pengelolaan.
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-1 pt-1">
-                <h1 className="font-display text-xl font-bold text-zinc-900 tracking-tight">
-                  {redirectedFromCheckout
-                    ? `Daftar Akun ${storeConfig.store_name}`
-                    : `Daftar atau Masuk ke ${storeConfig.store_name}`}
-                </h1>
-                <p className="text-xs text-zinc-500 leading-relaxed max-w-xs">
-                  Belanja kebutuhan harian satu kabupaten, bayar tunai di tempat (COD) saat pesanan tiba.
-                </p>
-                <ul className="flex flex-wrap items-center justify-center gap-2 pt-2">
-                  {[
-                    { Icon: Wallet, label: 'Bayar COD' },
-                    { Icon: MapPinned, label: 'Antar ke pin rumah' },
-                    { Icon: Truck, label: 'Ongkir sesuai rute' },
-                  ].map(({ Icon, label }) => (
-                    <li
-                      key={label}
-                      className="inline-flex items-center gap-1.5 rounded-full bg-brand-soft px-2.5 py-1 text-[11px] font-semibold text-brand-deep"
-                    >
-                      <Icon className="h-3.5 w-3.5" />
-                      {label}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
+
+            <div className="space-y-1 pt-1">
+              <h1 className="font-display text-xl font-bold text-zinc-900 tracking-tight">
+                {redirectedFromCheckout
+                  ? `Daftar Akun ${storeConfig.store_name}`
+                  : `Daftar atau Masuk ke ${storeConfig.store_name}`}
+              </h1>
+              <p className="text-xs text-zinc-500 leading-relaxed max-w-xs">
+                Belanja kebutuhan harian satu kabupaten, bayar tunai di tempat (COD) saat pesanan tiba.
+              </p>
+              <ul className="flex flex-wrap items-center justify-center gap-2 pt-2">
+                {[
+                  { Icon: Wallet, label: 'Bayar COD' },
+                  { Icon: MapPinned, label: 'Antar ke pin rumah' },
+                  { Icon: Truck, label: 'Ongkir sesuai rute' },
+                ].map(({ Icon, label }) => (
+                  <li
+                    key={label}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-brand-soft px-2.5 py-1 text-[11px] font-semibold text-brand-deep"
+                  >
+                    <Icon className="h-3.5 w-3.5" />
+                    {label}
+                  </li>
+                ))}
+              </ul>
+            </div>
           </div>
 
-          {redirectedFromCheckout && !adminCodeMode && (
+          {redirectedFromCheckout && (
             <div className="flex items-start gap-2.5 rounded-xl border border-teal-200 bg-teal-50/90 px-3.5 py-2.5 text-xs text-teal-950">
               <ShoppingBag className="w-4 h-4 text-teal-800 shrink-0 mt-0.5" />
               <span className="leading-relaxed">
                 Khusus pengguna baru, silakan daftar atau masuk terlebih dahulu untuk melanjutkan checkout COD. Keranjang Anda tetap tersimpan.
               </span>
+            </div>
+          )}
+
+          {infoMsg && (
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-medium text-emerald-800">
+              {infoMsg}
             </div>
           )}
 
@@ -242,95 +320,64 @@ export const LoginPage: React.FC<LoginPageProps> = ({
             </div>
           )}
 
-          {!adminCodeMode ? (
+          {step === 'email' && (
             <div className="space-y-4">
-              {IS_DEMO_MODE && (
-                <form onSubmit={handleDemoRegister} className="space-y-3">
-                  <div>
-                    <label
-                      htmlFor="reg-full-name"
-                      className="block text-xs font-semibold text-zinc-700 mb-1"
-                    >
-                      Nama Lengkap *
-                    </label>
-                    <div className="flex items-center gap-2.5 rounded-xl border border-zinc-300 focus-within:border-teal-800 bg-white px-3.5 h-11 transition-colors">
-                      <User className="w-4 h-4 text-zinc-400 shrink-0" />
-                      <input
-                        id="reg-full-name"
-                        type="text"
-                        required
-                        value={regName}
-                        onChange={(e) => setRegName(e.target.value)}
-                        placeholder="Masukkan nama lengkap Anda"
-                        className="w-full min-w-0 bg-transparent text-sm text-zinc-900 placeholder:text-zinc-400 focus:outline-none"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor="reg-phone"
-                      className="block text-xs font-semibold text-zinc-700 mb-1"
-                    >
-                      Nomor WhatsApp *
-                    </label>
-                    <div className="flex items-center gap-2.5 rounded-xl border border-zinc-300 focus-within:border-teal-800 bg-white px-3.5 h-11 transition-colors">
-                      <Phone className="w-4 h-4 text-zinc-400 shrink-0" />
-                      <input
-                        id="reg-phone"
-                        type="tel"
-                        required
-                        value={regPhone}
-                        onChange={(e) => setRegPhone(e.target.value)}
-                        placeholder="081234567890"
-                        className="w-full min-w-0 bg-transparent text-sm text-zinc-900 placeholder:text-zinc-400 focus:outline-none"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor="reg-email"
-                      className="block text-xs font-semibold text-zinc-700 mb-1"
-                    >
-                      Email <span className="text-zinc-400 font-normal">(opsional)</span>
-                    </label>
-                    <div className="flex items-center gap-2.5 rounded-xl border border-zinc-300 focus-within:border-teal-800 bg-white px-3.5 h-11 transition-colors">
-                      <Mail className="w-4 h-4 text-zinc-400 shrink-0" />
-                      <input
-                        id="reg-email"
-                        type="email"
-                        value={regEmail}
-                        onChange={(e) => setRegEmail(e.target.value)}
-                        placeholder="nama@email.com"
-                        className="w-full min-w-0 bg-transparent text-sm text-zinc-900 placeholder:text-zinc-400 focus:outline-none"
-                      />
-                    </div>
-                  </div>
-
-                  <button
-                    type="submit"
-                    disabled={loading}
-                    style={{ backgroundColor: accent }}
-                    className="w-full h-12 rounded-xl text-sm font-semibold text-white hover:opacity-95 active:scale-[0.99] transition-all flex items-center justify-center gap-2 disabled:opacity-60"
+              <form onSubmit={handleEmailSubmit} className="space-y-3.5">
+                <div>
+                  <label
+                    htmlFor="login-email"
+                    className="block text-xs font-semibold text-zinc-700 mb-1.5"
                   >
-                    {loading && <Loader2 className="w-4 h-4 animate-spin" />}
-                    <span>
-                      {redirectedFromCheckout
-                        ? 'Daftar & Lanjut Checkout'
-                        : 'Daftar Pengguna Baru'}
-                    </span>
-                  </button>
-
-                  <div className="relative flex items-center py-1">
-                    <div className="flex-grow border-t border-zinc-200" />
-                    <span className="mx-3 shrink-0 text-[11px] font-medium text-zinc-400">
-                      atau masuk cepat
-                    </span>
-                    <div className="flex-grow border-t border-zinc-200" />
+                    Alamat Email *
+                  </label>
+                  <div className="flex items-center gap-2.5 rounded-xl border border-zinc-300 focus-within:border-teal-800 bg-white px-3.5 h-12 transition-colors">
+                    <Mail className="w-4 h-4 text-zinc-400 shrink-0" />
+                    <input
+                      id="login-email"
+                      type="email"
+                      required
+                      autoComplete="email"
+                      autoFocus
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="nama@email.com"
+                      className="w-full min-w-0 bg-transparent text-sm text-zinc-900 placeholder:text-zinc-400 focus:outline-none"
+                    />
                   </div>
-                </form>
-              )}
+                </div>
+
+                <label className="flex items-center gap-2 cursor-pointer select-none text-xs text-zinc-600">
+                  <input
+                    type="checkbox"
+                    checked={stayLoggedIn}
+                    onChange={(e) => setStayLoggedIn(e.target.checked)}
+                    className="h-4 w-4 rounded border-zinc-300 accent-teal-800"
+                  />
+                  <span>Tetap login di perangkat ini</span>
+                </label>
+
+                <button
+                  type="submit"
+                  disabled={loading}
+                  style={{ backgroundColor: accent }}
+                  className="w-full h-12 rounded-xl text-sm font-semibold text-white hover:opacity-95 active:scale-[0.99] transition-all flex items-center justify-center gap-2 disabled:opacity-60"
+                >
+                  {loading && <Loader2 className="w-4 h-4 animate-spin" />}
+                  <span>
+                    {redirectedFromCheckout
+                      ? 'Lanjutkan ke Checkout'
+                      : 'Lanjutkan dengan Email'}
+                  </span>
+                </button>
+              </form>
+
+              <div className="relative flex items-center py-0.5">
+                <div className="flex-grow border-t border-zinc-200" />
+                <span className="mx-3 shrink-0 text-[11px] font-medium text-zinc-400">
+                  atau
+                </span>
+                <div className="flex-grow border-t border-zinc-200" />
+              </div>
 
               <button
                 type="button"
@@ -347,109 +394,135 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                 </span>
                 <span>Daftar / Masuk dengan Google</span>
               </button>
-
-              <label className="flex items-center justify-center gap-2 cursor-pointer select-none text-xs text-zinc-600 pt-1">
-                <input
-                  type="checkbox"
-                  checked={stayLoggedIn}
-                  onChange={(e) => setStayLoggedIn(e.target.checked)}
-                  className="h-4 w-4 rounded border-zinc-300 accent-teal-800"
-                />
-                <span>Tetap login di perangkat ini</span>
-              </label>
-
-              {IS_DEMO_MODE ? (
-                <div className="pt-3 border-t border-zinc-100 text-center">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAdminCodeMode(true);
-                      setErrorMsg(null);
-                    }}
-                    className="text-xs font-semibold text-teal-800 hover:text-teal-900 underline underline-offset-4 py-1"
-                  >
-                    Kode Unik (admin demo)
-                  </button>
-                </div>
-              ) : (
-                <p className="pt-3 border-t border-zinc-100 text-center text-[11px] leading-relaxed text-zinc-400">
-                  Pengguna baru otomatis terdaftar saat masuk pertama kali dengan Google. Pemilik toko masuk memakai akun Google yang terdaftar sebagai admin.
-                </p>
-              )}
             </div>
-          ) : (
-            /* Masuk Pengelola — Eksklusif Kode Unik */
-            <form onSubmit={handleAdminCodeLogin} className="space-y-4">
+          )}
+
+          {step === 'buyer_details' && (
+            <form onSubmit={handleCompleteBuyerDetails} className="space-y-3.5">
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-zinc-200 bg-stone-50 px-3.5 py-2.5 text-xs">
+                <span className="text-zinc-700 font-medium truncate">{email.trim().toLowerCase()}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStep('email');
+                    setErrorMsg(null);
+                  }}
+                  className="text-teal-800 font-semibold hover:underline shrink-0"
+                >
+                  Ubah email
+                </button>
+              </div>
+
               <div>
                 <label
-                  htmlFor="admin-unique-code"
+                  htmlFor="reg-full-name"
+                  className="block text-xs font-semibold text-zinc-700 mb-1"
+                >
+                  Nama Lengkap *
+                </label>
+                <div className="flex items-center gap-2.5 rounded-xl border border-zinc-300 focus-within:border-teal-800 bg-white px-3.5 h-11 transition-colors">
+                  <User className="w-4 h-4 text-zinc-400 shrink-0" />
+                  <input
+                    id="reg-full-name"
+                    type="text"
+                    required
+                    autoFocus
+                    value={regName}
+                    onChange={(e) => setRegName(e.target.value)}
+                    placeholder="Masukkan nama lengkap Anda"
+                    className="w-full min-w-0 bg-transparent text-sm text-zinc-900 placeholder:text-zinc-400 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="reg-phone"
+                  className="block text-xs font-semibold text-zinc-700 mb-1"
+                >
+                  Nomor WhatsApp *
+                </label>
+                <div className="flex items-center gap-2.5 rounded-xl border border-zinc-300 focus-within:border-teal-800 bg-white px-3.5 h-11 transition-colors">
+                  <Phone className="w-4 h-4 text-zinc-400 shrink-0" />
+                  <input
+                    id="reg-phone"
+                    type="tel"
+                    required
+                    value={regPhone}
+                    onChange={(e) => setRegPhone(e.target.value)}
+                    placeholder="081234567890"
+                    className="w-full min-w-0 bg-transparent text-sm text-zinc-900 placeholder:text-zinc-400 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={loading}
+                style={{ backgroundColor: accent }}
+                className="w-full h-12 rounded-xl text-sm font-semibold text-white hover:opacity-95 active:scale-[0.99] transition-all flex items-center justify-center gap-2 disabled:opacity-60"
+              >
+                {loading && <Loader2 className="w-4 h-4 animate-spin" />}
+                <span>
+                  {redirectedFromCheckout
+                    ? 'Daftar & Lanjut Checkout'
+                    : 'Daftar Akun Pembeli'}
+                </span>
+              </button>
+            </form>
+          )}
+
+          {step === 'otp' && (
+            <form onSubmit={handleVerifyOtp} className="space-y-4">
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-zinc-200 bg-stone-50 px-3.5 py-2.5 text-xs">
+                <span className="text-zinc-700 font-medium truncate">{email.trim().toLowerCase()}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStep('email');
+                    setOtpCode('');
+                    setErrorMsg(null);
+                    setInfoMsg(null);
+                  }}
+                  className="text-teal-800 font-semibold hover:underline shrink-0"
+                >
+                  Ubah email
+                </button>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="login-otp"
                   className="block text-xs font-semibold text-zinc-700 mb-1.5"
                 >
-                  Kode Unik
+                  Kode Verifikasi (6 Digit) *
                 </label>
                 <div className="flex items-center gap-2.5 rounded-xl border border-zinc-300 focus-within:border-teal-800 bg-white px-3.5 h-12 transition-colors">
                   <KeyRound className="w-4 h-4 text-zinc-400 shrink-0" />
                   <input
-                    id="admin-unique-code"
-                    type={showCode ? 'text' : 'password'}
+                    id="login-otp"
+                    type="text"
+                    inputMode="numeric"
                     autoComplete="one-time-code"
                     autoFocus
-                    value={adminCode}
-                    onChange={(e) => setAdminCode(e.target.value)}
-                    placeholder="Masukkan kode unik"
-                    className="w-full min-w-0 bg-transparent text-sm text-zinc-900 placeholder:text-zinc-400 focus:outline-none font-mono"
+                    maxLength={8}
+                    value={otpCode}
+                    onChange={(e) => setOtpCode(e.target.value)}
+                    placeholder="Masukkan 6 digit kode dari email"
+                    className="w-full min-w-0 bg-transparent text-sm text-zinc-900 placeholder:text-zinc-400 focus:outline-none font-mono tracking-widest"
                   />
-                  <button
-                    type="button"
-                    onClick={() => setShowCode((v) => !v)}
-                    aria-label={showCode ? 'Sembunyikan kode' : 'Lihat kode'}
-                    className="p-1 text-zinc-400 hover:text-zinc-700 shrink-0"
-                  >
-                    {showCode ? (
-                      <Eye className="w-4 h-4" />
-                    ) : (
-                      <EyeOff className="w-4 h-4" />
-                    )}
-                  </button>
                 </div>
               </div>
 
-              <label className="flex items-center gap-2 cursor-pointer select-none text-xs text-zinc-600">
-                <input
-                  type="checkbox"
-                  checked={stayLoggedIn}
-                  onChange={(e) => setStayLoggedIn(e.target.checked)}
-                  className="h-4 w-4 rounded border-zinc-300 accent-teal-800"
-                />
-                <span>Tetap login di perangkat ini</span>
-              </label>
-
               <button
                 type="submit"
-                disabled={!adminCode.trim() || loading}
-                style={adminCode.trim() ? { backgroundColor: accent } : undefined}
-                className={`w-full h-12 rounded-xl text-sm font-semibold transition-all flex items-center justify-center gap-2 ${
-                  adminCode.trim()
-                    ? 'text-white hover:opacity-95 active:scale-[0.99]'
-                    : 'bg-zinc-200 text-zinc-400 cursor-not-allowed'
-                }`}
+                disabled={loading || !otpCode.trim()}
+                style={{ backgroundColor: accent }}
+                className="w-full h-12 rounded-xl text-sm font-semibold text-white hover:opacity-95 active:scale-[0.99] transition-all flex items-center justify-center gap-2 disabled:opacity-60"
               >
                 {loading && <Loader2 className="w-4 h-4 animate-spin" />}
-                <span>Masuk dengan Kode Unik</span>
+                <span>Verifikasi &amp; Masuk</span>
               </button>
-
-              <div className="pt-2 border-t border-zinc-100 text-center">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAdminCodeMode(false);
-                    setErrorMsg(null);
-                  }}
-                  className="text-xs font-semibold text-teal-800 hover:underline py-1"
-                >
-                  Kembali ke Daftar / Masuk Pembeli
-                </button>
-              </div>
             </form>
           )}
         </div>

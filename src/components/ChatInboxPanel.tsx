@@ -1,17 +1,25 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  Check,
+  CheckCheck,
   ExternalLink,
   MessageCircle,
   MessageSquarePlus,
+  Package,
   Search,
   Send,
   Store,
   User,
 } from 'lucide-react';
 import {
+  ChatMessage,
+  ChatOrderItemPreview,
   ChatSenderRole,
   ChatThread,
+  Order,
+  OrderStatus,
+  Product,
   Profile,
 } from '../types/marketplace';
 import {
@@ -21,7 +29,11 @@ import {
   sendChatMessage,
   subscribeChatUpdates,
 } from '../lib/chatStore';
-import { formatTanggalID } from '../lib/format';
+import {
+  ORDER_STATUS_META,
+  formatRupiah,
+  formatTanggalID,
+} from '../lib/format';
 
 interface ChatInboxPanelProps {
   viewerRole: ChatSenderRole;
@@ -31,6 +43,8 @@ interface ChatInboxPanelProps {
   storeName: string;
   accentColor: string;
   activeThreadId: string | null;
+  orders?: Order[];
+  products?: Product[];
   onSelectThread: (threadId: string | null) => void;
   onOpenOrder?: (orderId: string) => void;
   mode?: 'inbox' | 'thread';
@@ -79,6 +93,64 @@ const formatBubbleTime = (iso: string): string => {
   });
 };
 
+const isMessageReadByRecipient = (
+  msg: ChatMessage,
+  thread: ChatThread,
+  index: number
+): boolean => {
+  if (typeof msg.is_read === 'boolean') return msg.is_read;
+  const unreadForRecipient =
+    msg.sender_role === 'admin'
+      ? thread.unread_for_buyer
+      : thread.unread_for_admin;
+  if (unreadForRecipient <= 0) return true;
+  let newerFromSameSender = 0;
+  for (let i = index + 1; i < thread.messages.length; i++) {
+    if (thread.messages[i].sender_role === msg.sender_role) {
+      newerFromSameSender += 1;
+    }
+  }
+  return newerFromSameSender >= unreadForRecipient;
+};
+
+interface OrderProductThumbProps {
+  src?: string;
+  alt: string;
+  sizeClass?: string;
+}
+
+const OrderProductThumb: React.FC<OrderProductThumbProps> = ({
+  src,
+  alt,
+  sizeClass = 'h-10 w-10 rounded-lg',
+}) => {
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
+
+  if (!src || failed) {
+    return (
+      <div
+        className={`${sizeClass} border border-zinc-200 bg-stone-100 flex items-center justify-center text-zinc-400 shrink-0`}
+      >
+        <Package className="w-4 h-4" />
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src={src}
+      alt={alt}
+      loading="lazy"
+      onError={() => setFailed(true)}
+      className={`${sizeClass} border border-zinc-200 bg-stone-100 object-cover shrink-0`}
+    />
+  );
+};
+
 export const ChatInboxPanel: React.FC<ChatInboxPanelProps> = ({
   viewerRole,
   viewerName,
@@ -87,6 +159,8 @@ export const ChatInboxPanel: React.FC<ChatInboxPanelProps> = ({
   storeName,
   accentColor,
   activeThreadId,
+  orders,
+  products,
   onSelectThread,
   onOpenOrder,
   mode = 'inbox',
@@ -114,12 +188,69 @@ export const ChatInboxPanel: React.FC<ChatInboxPanelProps> = ({
     return subscribeChatUpdates(sync);
   }, [viewerRole, buyerId]);
 
-  // Sinkronkan tampilan mobile ketika activeThreadId berubah dari luar
   useEffect(() => {
     if (activeThreadId) {
       setMobileShowConversation(true);
     }
   }, [activeThreadId]);
+
+  const productImageById = useMemo(() => {
+    const map = new Map<string, string>();
+    (products || []).forEach((p) => {
+      if (p.id && p.image_url) {
+        map.set(p.id, p.image_url);
+      }
+    });
+    return map;
+  }, [products]);
+
+  const orderByIdOrNumber = useMemo(() => {
+    const map = new Map<string, Order>();
+    (orders || []).forEach((ord) => {
+      if (ord.id) map.set(ord.id, ord);
+      if (ord.order_number) map.set(ord.order_number, ord);
+    });
+    return map;
+  }, [orders]);
+
+  const resolveThreadOrderMeta = (
+    thread: ChatThread
+  ): {
+    items: ChatOrderItemPreview[];
+    totalIdr?: number;
+    status?: OrderStatus;
+  } => {
+    const matchedOrder =
+      (thread.order_id && orderByIdOrNumber.get(thread.order_id)) ||
+      (thread.order_number && orderByIdOrNumber.get(thread.order_number)) ||
+      undefined;
+
+    const rawItems: ChatOrderItemPreview[] =
+      matchedOrder && matchedOrder.items && matchedOrder.items.length > 0
+        ? matchedOrder.items.map((item) => ({
+            product_id: item.product_id,
+            product_name: item.product_name_snapshot,
+            variant_name: item.variant_name_snapshot,
+            quantity: item.quantity,
+            unit: item.unit_snapshot,
+            price_idr: item.price_idr_snapshot,
+            image_url:
+              item.product_image_snapshot ||
+              productImageById.get(item.product_id) ||
+              '',
+          }))
+        : (thread.order_items || []).map((item) => ({
+            ...item,
+            image_url:
+              item.image_url || productImageById.get(item.product_id) || '',
+          }));
+
+    return {
+      items: rawItems,
+      totalIdr: matchedOrder?.total_cod_idr ?? thread.order_total_idr,
+      status: matchedOrder?.status ?? thread.order_status,
+    };
+  };
 
   const activeThread = useMemo(() => {
     if (activeThreadId) {
@@ -138,13 +269,17 @@ export const ChatInboxPanel: React.FC<ChatInboxPanelProps> = ({
       viewerRole === 'buyer'
         ? activeThread.unread_for_buyer
         : activeThread.unread_for_admin;
-    if (unread > 0) {
+    const hasUnreadCounterpartyMsg = activeThread.messages.some(
+      (m) => m.sender_role !== viewerRole && m.is_read !== true
+    );
+    if (unread > 0 || hasUnreadCounterpartyMsg) {
       markChatThreadRead(activeThread.id, viewerRole);
     }
   }, [
     activeThread?.id,
     activeThread?.unread_for_buyer,
     activeThread?.unread_for_admin,
+    activeThread?.messages.length,
     viewerRole,
   ]);
 
@@ -171,14 +306,26 @@ export const ChatInboxPanel: React.FC<ChatInboxPanelProps> = ({
         viewerRole === 'buyer' ? t.unread_for_buyer : t.unread_for_admin;
       if (filterUnreadOnly && unread === 0) return false;
       if (!q) return true;
+      const meta = resolveThreadOrderMeta(t);
+      const itemMatch = meta.items.some((item) =>
+        item.product_name.toLowerCase().includes(q)
+      );
       return (
+        itemMatch ||
         t.buyer_name.toLowerCase().includes(q) ||
         t.subject.toLowerCase().includes(q) ||
         (t.order_number || '').toLowerCase().includes(q) ||
         t.last_message_text.toLowerCase().includes(q)
       );
     });
-  }, [threads, viewerRole, filterUnreadOnly, searchQuery]);
+  }, [
+    threads,
+    viewerRole,
+    filterUnreadOnly,
+    searchQuery,
+    orderByIdOrNumber,
+    productImageById,
+  ]);
 
   const handleSend = (textToSend?: string) => {
     if (!activeThread) return;
@@ -239,8 +386,8 @@ export const ChatInboxPanel: React.FC<ChatInboxPanelProps> = ({
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder={
               viewerRole === 'admin'
-                ? 'Cari pembeli atau no. pesanan...'
-                : 'Cari pesan atau no. pesanan...'
+                ? 'Cari pembeli, produk, atau pesanan...'
+                : 'Cari produk, pesan, atau pesanan...'
             }
             className="w-full h-10 rounded-lg border border-zinc-200 bg-stone-50 pl-8 pr-3 text-sm text-zinc-900 placeholder:text-zinc-400 focus:bg-white focus:border-teal-800 focus:outline-none"
           />
@@ -296,6 +443,19 @@ export const ChatInboxPanel: React.FC<ChatInboxPanelProps> = ({
                 : t.unread_for_admin;
             const title =
               viewerRole === 'buyer' ? storeName : t.buyer_name || 'Pembeli';
+            const orderMeta = resolveThreadOrderMeta(t);
+            const firstItem = orderMeta.items[0];
+            const isLastFromMe =
+              t.last_sender_role === viewerRole && t.messages.length > 0;
+            const lastMsgIdx = t.messages.length - 1;
+            const lastMsgRead =
+              isLastFromMe && lastMsgIdx >= 0
+                ? isMessageReadByRecipient(
+                    t.messages[lastMsgIdx],
+                    t,
+                    lastMsgIdx
+                  )
+                : false;
 
             return (
               <button
@@ -312,19 +472,34 @@ export const ChatInboxPanel: React.FC<ChatInboxPanelProps> = ({
                 }`}
                 style={isSelected ? { borderLeftColor: accent } : undefined}
               >
-                <div
-                  className="h-9 w-9 rounded-full flex items-center justify-center shrink-0 text-white text-xs font-bold mt-0.5"
-                  style={{
-                    backgroundColor:
-                      viewerRole === 'buyer' ? accent : '#3F3F46',
-                  }}
-                >
-                  {viewerRole === 'buyer' ? (
-                    <Store className="w-4 h-4" />
-                  ) : (
-                    <User className="w-4 h-4" />
-                  )}
-                </div>
+                {firstItem ? (
+                  <div className="relative shrink-0 mt-0.5">
+                    <OrderProductThumb
+                      src={firstItem.image_url}
+                      alt={firstItem.product_name}
+                      sizeClass="h-10 w-10 rounded-xl"
+                    />
+                    {orderMeta.items.length > 1 && (
+                      <span className="absolute -bottom-1 -right-1 rounded-md bg-zinc-900 text-white px-1 py-0.5 text-[9px] font-mono font-bold leading-none border border-white">
+                        +{orderMeta.items.length - 1}
+                      </span>
+                    )}
+                  </div>
+                ) : (
+                  <div
+                    className="h-10 w-10 rounded-full flex items-center justify-center shrink-0 text-white text-xs font-bold mt-0.5"
+                    style={{
+                      backgroundColor:
+                        viewerRole === 'buyer' ? accent : '#3F3F46',
+                    }}
+                  >
+                    {viewerRole === 'buyer' ? (
+                      <Store className="w-4 h-4" />
+                    ) : (
+                      <User className="w-4 h-4" />
+                    )}
+                  </div>
+                )}
 
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between gap-2">
@@ -348,22 +523,57 @@ export const ChatInboxPanel: React.FC<ChatInboxPanelProps> = ({
                       : t.subject}
                   </p>
 
-                  <div className="flex items-center justify-between gap-2 mt-1">
-                    <p
-                      className={`text-[11px] truncate ${
-                        unread > 0
-                          ? 'font-semibold text-zinc-800'
-                          : 'text-zinc-500'
-                      }`}
-                    >
-                      {t.last_sender_role === viewerRole ? 'Anda: ' : ''}
-                      {t.last_message_text}
+                  {firstItem && (
+                    <p className="text-[10px] text-zinc-500 truncate mt-0.5">
+                      {firstItem.product_name}
+                      {orderMeta.items.length > 1
+                        ? ` (+${orderMeta.items.length - 1} produk)`
+                        : ''}
                     </p>
-                    {unread > 0 && (
-                      <span className="shrink-0 min-w-[18px] h-[18px] rounded-full bg-rose-600 px-1.5 text-[10px] font-mono font-bold text-white flex items-center justify-center tabular-nums">
-                        {unread > 99 ? '99+' : unread}
+                  )}
+
+                  <div className="flex items-center justify-between gap-2 mt-1">
+                    <div className="flex items-center gap-1 min-w-0">
+                      {isLastFromMe &&
+                        (lastMsgRead ? (
+                          <CheckCheck
+                            className="w-3.5 h-3.5 text-sky-600 shrink-0"
+                            aria-label="Dibaca"
+                          />
+                        ) : (
+                          <Check
+                            className="w-3.5 h-3.5 text-zinc-400 shrink-0"
+                            aria-label="Belum dibaca"
+                          />
+                        ))}
+                      <p
+                        className={`text-[11px] truncate ${
+                          unread > 0
+                            ? 'font-semibold text-zinc-800'
+                            : 'text-zinc-500'
+                        }`}
+                      >
+                        {t.last_sender_role === viewerRole ? 'Anda: ' : ''}
+                        {t.last_message_text}
+                      </p>
+                    </div>
+
+                    {unread > 0 ? (
+                      <span className="shrink-0 inline-flex items-center gap-1 rounded-full bg-rose-600 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                        <span className="font-mono font-bold tabular-nums">
+                          {unread > 99 ? '99+' : unread}
+                        </span>
+                        <span>Belum dibaca</span>
                       </span>
-                    )}
+                    ) : isLastFromMe ? (
+                      <span
+                        className={`shrink-0 text-[10px] font-medium whitespace-nowrap ${
+                          lastMsgRead ? 'text-sky-700' : 'text-zinc-500'
+                        }`}
+                      >
+                        {lastMsgRead ? 'Dibaca' : 'Belum dibaca'}
+                      </span>
+                    ) : null}
                   </div>
                 </div>
               </button>
@@ -397,6 +607,12 @@ export const ChatInboxPanel: React.FC<ChatInboxPanelProps> = ({
       viewerRole === 'buyer'
         ? storeName
         : activeThread.buyer_name || 'Pembeli';
+    const orderMeta = resolveThreadOrderMeta(activeThread);
+    const hasOrderContext =
+      Boolean(activeThread.order_number) || orderMeta.items.length > 0;
+    const statusMeta = orderMeta.status
+      ? ORDER_STATUS_META[orderMeta.status]
+      : null;
 
     return (
       <div className="flex-1 flex flex-col h-full bg-white min-w-0 min-h-0">
@@ -474,6 +690,73 @@ export const ChatInboxPanel: React.FC<ChatInboxPanelProps> = ({
           </div>
         </div>
 
+        {/* Kartu Produk Terkait Pesanan */}
+        {hasOrderContext && (
+          <div className="px-3 sm:px-4 py-2.5 border-b border-zinc-200 bg-stone-50/95 shrink-0 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="font-semibold text-zinc-700">
+                  Pesanan Terkait
+                </span>
+                {activeThread.order_number && (
+                  <span className="font-mono font-bold text-teal-900">
+                    {activeThread.order_number}
+                  </span>
+                )}
+                {statusMeta && (
+                  <span
+                    className={`rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${statusMeta.colorClass}`}
+                  >
+                    {statusMeta.label}
+                  </span>
+                )}
+              </div>
+              {typeof orderMeta.totalIdr === 'number' && orderMeta.totalIdr > 0 && (
+                <span className="font-mono font-bold text-zinc-900 tabular-nums">
+                  Total COD {formatRupiah(orderMeta.totalIdr)}
+                </span>
+              )}
+            </div>
+
+            {orderMeta.items.length > 0 && (
+              <div className="flex items-stretch gap-2 overflow-x-auto no-scrollbar pb-0.5">
+                {orderMeta.items.map((item, idx) => (
+                  <div
+                    key={`${item.product_id}-${item.variant_name || idx}`}
+                    className={`flex items-center gap-2.5 rounded-xl border border-zinc-200 bg-white p-2 shrink-0 ${
+                      orderMeta.items.length === 1
+                        ? 'w-full'
+                        : 'min-w-[210px] max-w-[260px]'
+                    }`}
+                  >
+                    <OrderProductThumb
+                      src={item.image_url}
+                      alt={item.product_name}
+                      sizeClass="h-11 w-11 rounded-lg"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-semibold text-zinc-900 truncate">
+                        {item.product_name}
+                      </p>
+                      {item.variant_name && (
+                        <p className="text-[10px] text-teal-800 font-medium truncate">
+                          Varian: {item.variant_name}
+                        </p>
+                      )}
+                      <p className="text-[11px] text-zinc-500 mt-0.5 tabular-nums truncate">
+                        {item.quantity} {item.unit || 'pcs'}
+                        {typeof item.price_idr === 'number'
+                          ? ` × ${formatRupiah(item.price_idr)}`
+                          : ''}
+                      </p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Daftar Pesan */}
         <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-[#F7F7F5]">
           <div className="text-center">
@@ -495,8 +778,21 @@ export const ChatInboxPanel: React.FC<ChatInboxPanelProps> = ({
               </p>
             </div>
           ) : (
-            activeThread.messages.map((msg) => {
+            activeThread.messages.map((msg, msgIdx) => {
               const isMine = msg.sender_role === viewerRole;
+              const isRead = isMessageReadByRecipient(
+                msg,
+                activeThread,
+                msgIdx
+              );
+              const statusTitle = isMine
+                ? isRead
+                  ? msg.read_at
+                    ? `Dibaca pada ${formatTanggalID(msg.read_at)}`
+                    : 'Dibaca oleh penerima'
+                  : 'Terkirim · Belum dibaca penerima'
+                : formatTanggalID(msg.created_at);
+
               return (
                 <div
                   key={msg.id}
@@ -522,14 +818,31 @@ export const ChatInboxPanel: React.FC<ChatInboxPanelProps> = ({
                     <p className="whitespace-pre-wrap break-words">
                       {msg.text}
                     </p>
-                    <p
-                      className={`mt-1 text-[10px] text-right tabular-nums ${
-                        isMine ? 'text-white/70' : 'text-zinc-400'
+                    <div
+                      className={`mt-1.5 flex items-center justify-end gap-1.5 text-[10px] tabular-nums ${
+                        isMine ? 'text-white/80' : 'text-zinc-400'
                       }`}
-                      title={formatTanggalID(msg.created_at)}
+                      title={statusTitle}
                     >
-                      {formatBubbleTime(msg.created_at)}
-                    </p>
+                      <span>{formatBubbleTime(msg.created_at)}</span>
+                      {isMine && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span
+                            className={`inline-flex items-center gap-1 font-medium ${
+                              isRead ? 'text-sky-200' : 'text-white/80'
+                            }`}
+                          >
+                            {isRead ? (
+                              <CheckCheck className="w-3.5 h-3.5 shrink-0" />
+                            ) : (
+                              <Check className="w-3.5 h-3.5 shrink-0" />
+                            )}
+                            <span>{isRead ? 'Dibaca' : 'Belum dibaca'}</span>
+                          </span>
+                        </>
+                      )}
+                    </div>
                   </div>
                 </div>
               );

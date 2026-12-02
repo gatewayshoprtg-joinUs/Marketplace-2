@@ -1,6 +1,11 @@
 import React, { useEffect } from 'react';
 import { Inbox, MessageCircle, X } from 'lucide-react';
-import { ChatSenderRole, Profile } from '../types/marketplace';
+import {
+  ChatSenderRole,
+  Order,
+  Product,
+  Profile,
+} from '../types/marketplace';
 import { ChatInboxPanel } from './ChatInboxPanel';
 
 interface ChatPopupModalProps {
@@ -14,6 +19,8 @@ interface ChatPopupModalProps {
   storeName: string;
   accentColor: string;
   activeThreadId: string | null;
+  orders?: Order[];
+  products?: Product[];
   onSelectThread: (threadId: string | null) => void;
   onOpenOrder?: (orderId: string) => void;
   onClose: () => void;
@@ -30,6 +37,8 @@ export const ChatPopupModal: React.FC<ChatPopupModalProps> = ({
   storeName,
   accentColor,
   activeThreadId,
+  orders,
+  products,
   onSelectThread,
   onOpenOrder,
   onClose,
@@ -127,6 +136,8 @@ export const ChatPopupModal: React.FC<ChatPopupModalProps> = ({
             storeName={storeName}
             accentColor={accent}
             activeThreadId={activeThreadId}
+            orders={orders}
+            products={products}
             onSelectThread={onSelectThread}
             onOpenOrder={onOpenOrder}
             mode={mode}

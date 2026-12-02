@@ -256,6 +256,16 @@ export interface ReviewEligibilityResponse {
 
 export type ChatSenderRole = 'buyer' | 'admin';
 
+export interface ChatOrderItemPreview {
+  product_id: string;
+  product_name: string;
+  variant_name?: string;
+  quantity: number;
+  unit?: string;
+  price_idr?: number;
+  image_url?: string;
+}
+
 export interface ChatMessage {
   id: string;
   thread_id: string;
@@ -263,6 +273,8 @@ export interface ChatMessage {
   sender_name: string;
   text: string;
   created_at: string;
+  is_read?: boolean;
+  read_at?: string;
 }
 
 export interface ChatThread {
@@ -272,6 +284,9 @@ export interface ChatThread {
   buyer_phone?: string;
   order_id?: string;
   order_number?: string;
+  order_status?: OrderStatus;
+  order_total_idr?: number;
+  order_items?: ChatOrderItemPreview[];
   subject: string;
   last_message_text: string;
   last_message_at: string;

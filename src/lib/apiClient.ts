@@ -59,6 +59,7 @@ export class ApiError extends Error {
 
 const SESSION_ROLE_KEY = 'pasar_lokal_session_role';
 const SESSION_USER_KEY = 'pasar_lokal_session_user';
+const DEMO_ADMIN_EMAIL_KEY = 'pasar_lokal_demo_admin_email_v1';
 const STORE_BRAND_STORAGE_KEY = 'pasar_lokal_store_brand_v1';
 const STORE_SETTINGS_STORAGE_KEY = 'pasar_lokal_store_settings_v1';
 const PRODUCTS_STORAGE_KEY = 'pasar_lokal_products_v1';
@@ -439,7 +440,76 @@ export function setDemoRole(
   }
 }
 
-export const DEMO_ADMIN_ACCESS_CODE = 'PASAR-ADMIN-2026';
+export const DEFAULT_DEMO_ADMIN_EMAIL = 'admin@pasarlokal.id';
+const LEGACY_DEMO_ADMIN_EMAIL = 'admin.demo@example.com';
+
+export function getDemoAdminEmail(): string {
+  if (typeof window !== 'undefined') {
+    try {
+      const stored = (window.localStorage.getItem(DEMO_ADMIN_EMAIL_KEY) || '')
+        .trim()
+        .toLowerCase();
+      if (stored) return stored;
+    } catch {
+      // Abaikan
+    }
+  }
+  const configured = (import.meta.env.VITE_ADMIN_EMAIL || '')
+    .trim()
+    .toLowerCase();
+  return configured || DEFAULT_DEMO_ADMIN_EMAIL;
+}
+
+export function setDemoAdminEmail(email: string): void {
+  const clean = email.trim().toLowerCase();
+  if (typeof window === 'undefined') return;
+  try {
+    if (clean) {
+      window.localStorage.setItem(DEMO_ADMIN_EMAIL_KEY, clean);
+    } else {
+      window.localStorage.removeItem(DEMO_ADMIN_EMAIL_KEY);
+    }
+  } catch {
+    // Abaikan
+  }
+}
+
+export function isDemoAdminEmail(email: string): boolean {
+  const clean = email.trim().toLowerCase();
+  if (!clean) return false;
+  const active = getDemoAdminEmail();
+  if (clean === active) return true;
+  // Jika belum ada override kustom/env, izinkan juga email demo bawaan lama
+  const hasOverride =
+    Boolean((import.meta.env.VITE_ADMIN_EMAIL || '').trim()) ||
+    Boolean(
+      typeof window !== 'undefined' &&
+        window.localStorage.getItem(DEMO_ADMIN_EMAIL_KEY)?.trim()
+    );
+  return !hasOverride && clean === LEGACY_DEMO_ADMIN_EMAIL;
+}
+
+export function loginDemoAdminByEmail(email: string, remember = true): boolean {
+  if (!IS_DEMO_MODE || !isDemoAdminEmail(email)) return false;
+  setDemoRole('admin', remember);
+  return true;
+}
+
+export function findSavedDemoBuyerByEmail(email: string): Profile | null {
+  const clean = email.trim().toLowerCase();
+  if (!clean || typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(SESSION_USER_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Profile;
+    if (parsed?.email && parsed.email.trim().toLowerCase() === clean) {
+      return parsed;
+    }
+  } catch {
+    // Abaikan
+  }
+  return null;
+}
 
 export function loginDemoBuyerWithGoogle(remember = true): void {
   const updatedProfile: Profile = {
@@ -465,7 +535,7 @@ export function registerDemoBuyer(
 ): Profile {
   const cleanName = payload.full_name.trim();
   const cleanPhone = payload.phone.trim();
-  const cleanEmail = (payload.email || '').trim();
+  const cleanEmail = (payload.email || '').trim().toLowerCase();
   const updatedProfile: Profile = {
     ...DEMO_BUYER_PROFILE,
     full_name: cleanName || DEMO_BUYER_PROFILE.full_name,
@@ -486,50 +556,6 @@ export function registerDemoBuyer(
   }
   setDemoRole('buyer', remember);
   return updatedProfile;
-}
-
-export async function loginAdminWithUniqueCode(
-  code: string,
-  remember = true
-): Promise<{ ok: boolean; error?: string }> {
-  const clean = code.trim();
-  if (!clean) {
-    return { ok: false, error: 'Masukkan kode unik terlebih dahulu.' };
-  }
-
-  if (IS_DEMO_MODE) {
-    const configured = (import.meta.env.VITE_ADMIN_ACCESS_CODE || '').trim();
-    const expected = configured || DEMO_ADMIN_ACCESS_CODE;
-    const isValid =
-      clean === expected ||
-      (!configured && clean.toUpperCase() === DEMO_ADMIN_ACCESS_CODE);
-
-    if (!isValid) {
-      return {
-        ok: false,
-        error: 'Kode unik tidak valid. Periksa kembali kode akses Anda.',
-      };
-    }
-
-    setDemoRole('admin', remember);
-    return { ok: true };
-  }
-
-  try {
-    await request<{ ok?: boolean }>('/api/admin/login-code', {
-      method: 'POST',
-      body: JSON.stringify({ code: clean }),
-    });
-    return { ok: true };
-  } catch (err) {
-    return {
-      ok: false,
-      error:
-        err instanceof ApiError
-          ? err.message
-          : 'Gagal memverifikasi kode unik.',
-    };
-  }
 }
 
 export function getDemoRoutingSimulated(): boolean {
@@ -930,7 +956,7 @@ export const apiClient = {
       if (demo.demoRole === 'guest') return null;
       return {
         ...demo.buyerProfile,
-        email: demo.demoRole === 'admin' ? 'admin.demo@example.com' : demo.buyerProfile.email,
+        email: demo.demoRole === 'admin' ? getDemoAdminEmail() : demo.buyerProfile.email,
         full_name: demo.demoRole === 'admin' ? 'Pemilik Toko' : demo.buyerProfile.full_name,
         role: demo.demoRole === 'admin' ? 'admin' : 'buyer',
       };

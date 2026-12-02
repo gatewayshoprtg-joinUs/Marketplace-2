@@ -1,5 +1,6 @@
 import {
   ChatMessage,
+  ChatOrderItemPreview,
   ChatSenderRole,
   ChatThread,
   Order,
@@ -19,6 +20,26 @@ const INITIAL_DEMO_THREADS: ChatThread[] = [
     buyer_phone: '081234567890',
     order_id: 'ord-demo-1',
     order_number: 'PL-261128-DEMO1',
+    order_status: 'menunggu_konfirmasi',
+    order_total_idr: 108000,
+    order_items: [
+      {
+        product_id: 'prod-1',
+        product_name: 'Beras Pandan Wangi Lokal 5 kg',
+        quantity: 1,
+        unit: 'karung',
+        price_idr: 74500,
+        image_url: '/src/assets/images/product_beras_pandan_wangi_1795863245736.jpg',
+      },
+      {
+        product_id: 'prod-2',
+        product_name: 'Bawang Merah Brebes Pilihan',
+        quantity: 1,
+        unit: '500 gr',
+        price_idr: 18500,
+        image_url: '/src/assets/images/product_bawang_merah_segar_1795863246008.jpg',
+      },
+    ],
     subject: 'Pesanan PL-261128-DEMO1',
     last_message_text:
       'Halo Kak Siti, pesanan PL-261128-DEMO1 sudah kami terima dan sedang disiapkan ya.',
@@ -34,6 +55,8 @@ const INITIAL_DEMO_THREADS: ChatThread[] = [
         sender_name: 'Siti Aminah',
         text: 'Permisi admin, untuk beras 5 kg apakah bisa diantar siang ini?',
         created_at: '2026-11-28T01:35:00Z',
+        is_read: true,
+        read_at: '2026-11-28T01:44:00Z',
       },
       {
         id: 'msg-demo-2',
@@ -42,6 +65,7 @@ const INITIAL_DEMO_THREADS: ChatThread[] = [
         sender_name: 'Admin Toko',
         text: 'Halo Kak Siti, pesanan PL-261128-DEMO1 sudah kami terima dan sedang disiapkan ya.',
         created_at: '2026-11-28T01:45:00Z',
+        is_read: false,
       },
     ],
   },
@@ -52,6 +76,26 @@ const INITIAL_DEMO_THREADS: ChatThread[] = [
     buyer_phone: '081234567890',
     order_id: 'ord-demo-selesai',
     order_number: 'PL-261124-SELESAI',
+    order_status: 'selesai',
+    order_total_idr: 110500,
+    order_items: [
+      {
+        product_id: 'prod-1',
+        product_name: 'Beras Pandan Wangi Lokal 5 kg',
+        quantity: 1,
+        unit: 'karung',
+        price_idr: 74500,
+        image_url: '/src/assets/images/product_beras_pandan_wangi_1795863245736.jpg',
+      },
+      {
+        product_id: 'prod-3',
+        product_name: 'Telur Ayam Negeri Segar Isi 10',
+        quantity: 1,
+        unit: 'pak',
+        price_idr: 21000,
+        image_url: '/src/assets/images/product_telur_ayam_kampung_1795863246054.jpg',
+      },
+    ],
     subject: 'Pesanan PL-261124-SELESAI',
     last_message_text:
       'Terima kasih sudah berbelanja COD bersama kami, Kak Siti!',
@@ -67,10 +111,31 @@ const INITIAL_DEMO_THREADS: ChatThread[] = [
         sender_name: 'Admin Toko',
         text: 'Terima kasih sudah berbelanja COD bersama kami, Kak Siti!',
         created_at: '2026-11-24T07:30:00Z',
+        is_read: true,
+        read_at: '2026-11-24T07:35:00Z',
       },
     ],
   },
 ];
+
+function buildOrderItemPreviews(
+  order: Order,
+  resolveProductImage?: (productId: string) => string | undefined
+): ChatOrderItemPreview[] {
+  if (!order.items || order.items.length === 0) return [];
+  return order.items.map((item) => ({
+    product_id: item.product_id,
+    product_name: item.product_name_snapshot,
+    variant_name: item.variant_name_snapshot,
+    quantity: item.quantity,
+    unit: item.unit_snapshot,
+    price_idr: item.price_idr_snapshot,
+    image_url:
+      item.product_image_snapshot ||
+      resolveProductImage?.(item.product_id) ||
+      '',
+  }));
+}
 
 function notifyChatUpdated(): void {
   if (typeof window !== 'undefined') {
@@ -86,6 +151,7 @@ function readThreadsRaw(): ChatThread[] {
       if (!initialized) {
         const seeded = INITIAL_DEMO_THREADS.map((t) => ({
           ...t,
+          order_items: t.order_items ? t.order_items.map((i) => ({ ...i })) : undefined,
           messages: t.messages.map((m) => ({ ...m })),
         }));
         window.localStorage.setItem(
@@ -102,6 +168,7 @@ function readThreadsRaw(): ChatThread[] {
   } catch {
     return INITIAL_DEMO_THREADS.map((t) => ({
       ...t,
+      order_items: t.order_items ? t.order_items.map((i) => ({ ...i })) : undefined,
       messages: t.messages.map((m) => ({ ...m })),
     }));
   }
@@ -162,12 +229,50 @@ export function getUnreadChatCount(
   );
 }
 
-export function getOrCreateOrderThread(order: Order): ChatThread {
+export function getOrCreateOrderThread(
+  order: Order,
+  resolveProductImage?: (productId: string) => string | undefined
+): ChatThread {
   const threads = readThreadsRaw();
-  const existing = threads.find(
+  const existingIdx = threads.findIndex(
     (t) => t.order_id === order.id || t.id === `thread-${order.id}`
   );
-  if (existing) return existing;
+  const itemPreviews = buildOrderItemPreviews(order, resolveProductImage);
+
+  if (existingIdx !== -1) {
+    const existing = threads[existingIdx];
+    const existingMissingImages =
+      !existing.order_items ||
+      existing.order_items.length === 0 ||
+      existing.order_items.some((item) => !item.image_url);
+    const shouldSyncMeta =
+      existing.order_status !== order.status ||
+      existing.order_total_idr !== order.total_cod_idr ||
+      existingMissingImages;
+
+    if (shouldSyncMeta) {
+      const mergedItems =
+        itemPreviews.length > 0
+          ? itemPreviews.map((fresh, i) => ({
+              ...fresh,
+              image_url:
+                fresh.image_url || existing.order_items?.[i]?.image_url || '',
+            }))
+          : existing.order_items;
+      const updated: ChatThread = {
+        ...existing,
+        order_number: order.order_number || existing.order_number,
+        order_status: order.status,
+        order_total_idr: order.total_cod_idr,
+        order_items: mergedItems,
+      };
+      const next = [...threads];
+      next[existingIdx] = updated;
+      saveThreadsRaw(next);
+      return updated;
+    }
+    return existing;
+  }
 
   const now = new Date().toISOString();
   const created: ChatThread = {
@@ -177,6 +282,9 @@ export function getOrCreateOrderThread(order: Order): ChatThread {
     buyer_phone: order.recipient_phone || '',
     order_id: order.id,
     order_number: order.order_number,
+    order_status: order.status,
+    order_total_idr: order.total_cod_idr,
+    order_items: itemPreviews,
     subject: `Pesanan ${order.order_number}`,
     last_message_text: 'Percakapan pesanan dimulai.',
     last_message_at: now,
@@ -234,9 +342,16 @@ export function sendChatMessage(
     sender_name: senderName || (senderRole === 'admin' ? 'Admin Toko' : 'Pembeli'),
     text,
     created_at: now,
+    is_read: false,
   };
 
   const current = threads[idx];
+  const syncedMessages = current.messages.map((m) =>
+    m.sender_role !== senderRole && !m.is_read
+      ? { ...m, is_read: true, read_at: m.read_at || now }
+      : m
+  );
+
   const updated: ChatThread = {
     ...current,
     last_message_text: text,
@@ -246,7 +361,7 @@ export function sendChatMessage(
       senderRole === 'admin' ? current.unread_for_buyer + 1 : 0,
     unread_for_admin:
       senderRole === 'buyer' ? current.unread_for_admin + 1 : 0,
-    messages: [...current.messages, newMsg],
+    messages: [...syncedMessages, newMsg],
   };
 
   const next = [...threads];
@@ -271,15 +386,26 @@ export function markChatThreadRead(
   if (idx === -1) return;
 
   const t = threads[idx];
-  const needsUpdate =
+  const hasUnreadCount =
     viewerRole === 'buyer' ? t.unread_for_buyer > 0 : t.unread_for_admin > 0;
-  if (!needsUpdate) return;
+  const hasUnreadMessages = t.messages.some(
+    (m) => m.sender_role !== viewerRole && m.is_read !== true
+  );
+  if (!hasUnreadCount && !hasUnreadMessages) return;
+
+  const now = new Date().toISOString();
+  const updatedMessages = t.messages.map((m) =>
+    m.sender_role !== viewerRole && m.is_read !== true
+      ? { ...m, is_read: true, read_at: m.read_at || now }
+      : m
+  );
 
   const next = [...threads];
   next[idx] = {
     ...t,
     unread_for_buyer: viewerRole === 'buyer' ? 0 : t.unread_for_buyer,
     unread_for_admin: viewerRole === 'admin' ? 0 : t.unread_for_admin,
+    messages: updatedMessages,
   };
   saveThreadsRaw(next);
 }

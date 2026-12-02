@@ -942,7 +942,11 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                   accentColor={accentColor}
                   onUpdateOrderStatus={handleUpdateOrderStatus}
                   onOpenOrderChat={(ord) => {
-                    const thread = getOrCreateOrderThread(ord);
+                    const thread = getOrCreateOrderThread(
+                      ord,
+                      (productId) =>
+                        products.find((p) => p.id === productId)?.image_url
+                    );
                     setActiveChatThreadId(thread.id);
                     setChatPopupMode('thread');
                     setChatPopupOpen(true);
@@ -958,6 +962,8 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                     storeName={settings.store_name || 'Pasar Lokal'}
                     accentColor={accentColor}
                     activeThreadId={activeChatThreadId}
+                    orders={orders}
+                    products={products}
                     onSelectThread={setActiveChatThreadId}
                     onOpenOrder={() => setTab('orders')}
                   />
@@ -1021,6 +1027,8 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
         storeName={settings.store_name || 'Pasar Lokal'}
         accentColor={accentColor}
         activeThreadId={activeChatThreadId}
+        orders={orders}
+        products={products}
         onSelectThread={setActiveChatThreadId}
         onOpenOrder={() => {
           setChatPopupOpen(false);

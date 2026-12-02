@@ -682,7 +682,10 @@ export default function App() {
   }, [handleNavigate]);
 
   const handleOpenOrderChat = (order: Order) => {
-    const thread = getOrCreateOrderThread(order);
+    const thread = getOrCreateOrderThread(
+      order,
+      (productId) => products.find((p) => p.id === productId)?.image_url
+    );
     setBuyerChatThreadId(thread.id);
     setBuyerChatMode('thread');
     setBuyerChatOpen(true);
@@ -998,6 +1001,8 @@ export default function App() {
           storeName={storeConfig.store_name}
           accentColor={storeConfig.primary_color}
           activeThreadId={buyerChatThreadId}
+          orders={buyerOrders}
+          products={products}
           onSelectThread={setBuyerChatThreadId}
           onOpenOrder={(orderId) => {
             setSelectedOrderId(orderId);
