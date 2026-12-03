@@ -8,18 +8,21 @@ import (
 )
 
 type Config struct {
-	Port                string
-	AppEnv              string
-	DatabaseURL         string
-	SupabaseURL         string
-	SupabaseJWTSecret   string
-	AdminEmail          string
-	CORSAllowedOrigins  []string
-	RoutingProvider     string
-	RoutingBaseURL      string
-	RoutingAPIKey       string
-	RateLimitPublicRPM  int
-	RateLimitOrderRPM   int
+	Port                 string
+	AppEnv               string
+	DatabaseURL          string
+	DBMaxConns           int
+	DBMinConns           int
+	DBMaxConnLifetimeMin int
+	SupabaseURL          string
+	SupabaseJWTSecret    string
+	AdminEmail           string
+	CORSAllowedOrigins   []string
+	RoutingProvider      string
+	RoutingBaseURL       string
+	RoutingAPIKey        string
+	RateLimitPublicRPM   int
+	RateLimitOrderRPM    int
 }
 
 func Load() (*Config, error) {
@@ -54,18 +57,21 @@ func Load() (*Config, error) {
 	}
 
 	return &Config{
-		Port:               port,
-		AppEnv:             appEnv,
-		DatabaseURL:        dbURL,
-		SupabaseURL:        supabaseURL,
-		SupabaseJWTSecret:  jwtSecret,
-		AdminEmail:         adminEmail,
-		CORSAllowedOrigins: origins,
-		RoutingProvider:    strings.ToLower(getEnv("ROUTING_PROVIDER", "unconfigured")),
-		RoutingBaseURL:     strings.TrimRight(strings.TrimSpace(os.Getenv("ROUTING_BASE_URL")), "/"),
-		RoutingAPIKey:      strings.TrimSpace(os.Getenv("ROUTING_API_KEY")),
-		RateLimitPublicRPM: getEnvInt("RATE_LIMIT_PUBLIC_RPM", 120),
-		RateLimitOrderRPM:  getEnvInt("RATE_LIMIT_ORDER_RPM", 20),
+		Port:                 port,
+		AppEnv:               appEnv,
+		DatabaseURL:          dbURL,
+		DBMaxConns:           getEnvInt("DB_MAX_CONNS", 50),
+		DBMinConns:           getEnvInt("DB_MIN_CONNS", 5),
+		DBMaxConnLifetimeMin: getEnvInt("DB_MAX_CONN_LIFETIME_MIN", 30),
+		SupabaseURL:          supabaseURL,
+		SupabaseJWTSecret:    jwtSecret,
+		AdminEmail:           adminEmail,
+		CORSAllowedOrigins:   origins,
+		RoutingProvider:      strings.ToLower(getEnv("ROUTING_PROVIDER", "unconfigured")),
+		RoutingBaseURL:       strings.TrimRight(strings.TrimSpace(os.Getenv("ROUTING_BASE_URL")), "/"),
+		RoutingAPIKey:        strings.TrimSpace(os.Getenv("ROUTING_API_KEY")),
+		RateLimitPublicRPM:   getEnvInt("RATE_LIMIT_PUBLIC_RPM", 120),
+		RateLimitOrderRPM:    getEnvInt("RATE_LIMIT_ORDER_RPM", 20),
 	}, nil
 }
 

@@ -59,6 +59,7 @@ export class ApiError extends Error {
 
 const SESSION_ROLE_KEY = 'pasar_lokal_session_role';
 const SESSION_USER_KEY = 'pasar_lokal_session_user';
+const DEMO_BUYERS_REGISTRY_KEY = 'pasar_lokal_demo_buyers_v1';
 const DEMO_ADMIN_EMAIL_KEY = 'pasar_lokal_demo_admin_email_v1';
 const STORE_BRAND_STORAGE_KEY = 'pasar_lokal_store_brand_v1';
 const STORE_SETTINGS_STORAGE_KEY = 'pasar_lokal_store_settings_v1';
@@ -500,9 +501,56 @@ export function loginDemoAdminByEmail(email: string, remember = true): boolean {
   return true;
 }
 
+function resolveDemoBuyerId(email?: string): string {
+  const clean = (email || '').trim().toLowerCase();
+  if (!clean || clean === DEMO_BUYER_PROFILE.email.toLowerCase()) {
+    return DEMO_BUYER_PROFILE.id;
+  }
+  let hash = 2166136261;
+  for (let i = 0; i < clean.length; i += 1) {
+    hash ^= clean.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `demo-buyer-${(hash >>> 0).toString(36)}`;
+}
+
+function readDemoBuyersRegistry(): Record<string, Profile> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(DEMO_BUYERS_REGISTRY_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, Profile>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveDemoBuyerToRegistry(profile: Profile): void {
+  if (typeof window === 'undefined') return;
+  const clean = (profile.email || '').trim().toLowerCase();
+  if (!clean) return;
+  try {
+    const reg = readDemoBuyersRegistry();
+    reg[clean] = profile;
+    window.localStorage.setItem(DEMO_BUYERS_REGISTRY_KEY, JSON.stringify(reg));
+  } catch {
+    // Abaikan jika penyimpanan tidak tersedia
+  }
+}
+
+function isAddressOwnedByBuyer(addr: Address, buyerId: string): boolean {
+  if (addr.user_id) return addr.user_id === buyerId;
+  return buyerId === DEMO_BUYER_PROFILE.id;
+}
+
 export function findSavedDemoBuyerByEmail(email: string): Profile | null {
   const clean = email.trim().toLowerCase();
   if (!clean || typeof window === 'undefined') return null;
+  const reg = readDemoBuyersRegistry();
+  if (reg[clean]) {
+    return reg[clean];
+  }
   try {
     const raw = window.localStorage.getItem(SESSION_USER_KEY);
     if (!raw) return null;
@@ -517,10 +565,12 @@ export function findSavedDemoBuyerByEmail(email: string): Profile | null {
 }
 
 export function loginDemoBuyerWithGoogle(remember = true): void {
-  const updatedProfile: Profile = {
-    ...DEMO_BUYER_PROFILE,
-  };
+  const saved = findSavedDemoBuyerByEmail(DEMO_BUYER_PROFILE.email);
+  const updatedProfile: Profile = saved
+    ? { ...DEMO_BUYER_PROFILE, ...saved, id: DEMO_BUYER_PROFILE.id }
+    : { ...DEMO_BUYER_PROFILE };
   demo.buyerProfile = updatedProfile;
+  saveDemoBuyerToRegistry(updatedProfile);
   try {
     if (remember) {
       window.localStorage.setItem(
@@ -540,22 +590,22 @@ export function registerDemoBuyer(
 ): Profile {
   const cleanName = payload.full_name.trim();
   const cleanPhone = payload.phone.trim();
-  const cleanEmail = (payload.email || '').trim().toLowerCase();
-  const prevEmail = (demo.buyerProfile.email || '').trim().toLowerCase();
-  const isDifferentBuyer = Boolean(cleanEmail && prevEmail && cleanEmail !== prevEmail);
+  const cleanEmail = (payload.email || '').trim().toLowerCase() || DEMO_BUYER_PROFILE.email;
+  const buyerId = resolveDemoBuyerId(cleanEmail);
+  const existing = findSavedDemoBuyerByEmail(cleanEmail);
 
   const updatedProfile: Profile = {
     ...DEMO_BUYER_PROFILE,
-    full_name: cleanName || DEMO_BUYER_PROFILE.full_name,
-    phone: cleanPhone || DEMO_BUYER_PROFILE.phone,
-    email: cleanEmail || DEMO_BUYER_PROFILE.email,
+    ...(existing || {}),
+    id: buyerId,
+    full_name: cleanName || existing?.full_name || DEMO_BUYER_PROFILE.full_name,
+    phone: cleanPhone || existing?.phone || DEMO_BUYER_PROFILE.phone,
+    email: cleanEmail,
+    role: 'buyer',
     updated_at: new Date().toISOString(),
   };
   demo.buyerProfile = updatedProfile;
-  if (isDifferentBuyer) {
-    demo.addresses = [];
-    saveStoredArray(ADDRESSES_STORAGE_KEY, []);
-  }
+  saveDemoBuyerToRegistry(updatedProfile);
   try {
     if (remember) {
       window.localStorage.setItem(
@@ -742,6 +792,7 @@ export const apiClient = {
     }
     const params = new URLSearchParams();
     if (categorySlug) params.set('category', categorySlug);
+    if (venueSlug) params.set('venue', venueSlug);
     if (search) params.set('q', search);
     const qs = params.toString() ? `?${params.toString()}` : '';
     const res = await request<{ items: Product[] }>(`/api/products${qs}`);
@@ -955,7 +1006,16 @@ export const apiClient = {
       const { user_id: _uid, ...rest } = created;
       return rest;
     }
-    const { order_id: _oid, ...apiBody } = payload;
+    const apiBody: Record<string, unknown> = {
+      rating: payload.rating,
+      comment: payload.comment,
+    };
+    if (payload.photos && payload.photos.length > 0) {
+      apiBody.photos = payload.photos;
+    }
+    if (payload.order_id) {
+      apiBody.order_id = payload.order_id;
+    }
     return request<ProductReview>(
       `/api/products/${productId}/reviews`,
       { method: 'POST', body: JSON.stringify(apiBody) },
@@ -1019,7 +1079,8 @@ export const apiClient = {
     if (IS_DEMO_MODE) {
       if (demo.demoRole === 'guest') return [];
       syncDemoStateFromStorage();
-      return [...demo.addresses];
+      const buyerId = demo.buyerProfile.id;
+      return demo.addresses.filter((a) => isAddressOwnedByBuyer(a, buyerId));
     }
     const res = await request<{ items: Address[] }>('/api/addresses', {}, token);
     return res.items || [];
@@ -1031,12 +1092,17 @@ export const apiClient = {
   ): Promise<Address> {
     if (IS_DEMO_MODE) {
       syncDemoStateFromStorage();
-      const shouldBePrimary = addr.is_primary || demo.addresses.length === 0;
+      const buyerId = demo.buyerProfile.id;
+      const myAddrs = demo.addresses.filter((a) => isAddressOwnedByBuyer(a, buyerId));
+      const shouldBePrimary = addr.is_primary || myAddrs.length === 0;
       if (shouldBePrimary) {
-        demo.addresses = demo.addresses.map((a) => ({ ...a, is_primary: false }));
+        demo.addresses = demo.addresses.map((a) =>
+          isAddressOwnedByBuyer(a, buyerId) ? { ...a, is_primary: false } : a
+        );
       }
       const created: Address = {
         ...addr,
+        user_id: buyerId,
         is_primary: shouldBePrimary,
         id: `addr-${Date.now()}`,
       };
@@ -1058,16 +1124,33 @@ export const apiClient = {
   ): Promise<Address> {
     if (IS_DEMO_MODE) {
       syncDemoStateFromStorage();
-      const idx = demo.addresses.findIndex((a) => a.id === id);
+      const buyerId = demo.buyerProfile.id;
+      const idx = demo.addresses.findIndex(
+        (a) => a.id === id && isAddressOwnedByBuyer(a, buyerId)
+      );
       if (idx === -1) throw new ApiError(404, 'NOT_FOUND', 'Alamat tidak ditemukan.');
-      const shouldBePrimary = addr.is_primary || demo.addresses.length === 1;
+      const myAddrs = demo.addresses.filter((a) => isAddressOwnedByBuyer(a, buyerId));
+      const shouldBePrimary = addr.is_primary || myAddrs.length === 1;
       if (shouldBePrimary) {
-        demo.addresses = demo.addresses.map((a) => ({ ...a, is_primary: false }));
+        demo.addresses = demo.addresses.map((a) =>
+          isAddressOwnedByBuyer(a, buyerId) ? { ...a, is_primary: false } : a
+        );
       }
-      const updated: Address = { ...addr, is_primary: shouldBePrimary, id };
+      const updated: Address = {
+        ...addr,
+        user_id: buyerId,
+        is_primary: shouldBePrimary,
+        id,
+      };
       demo.addresses[idx] = updated;
-      if (!demo.addresses.some((a) => a.is_primary) && demo.addresses.length > 0) {
-        demo.addresses[0] = { ...demo.addresses[0], is_primary: true };
+      const updatedMine = demo.addresses.filter((a) =>
+        isAddressOwnedByBuyer(a, buyerId)
+      );
+      if (!updatedMine.some((a) => a.is_primary) && updatedMine.length > 0) {
+        const firstIdx = demo.addresses.findIndex((a) => a.id === updatedMine[0].id);
+        if (firstIdx !== -1) {
+          demo.addresses[firstIdx] = { ...demo.addresses[firstIdx], is_primary: true };
+        }
       }
       saveStoredArray(ADDRESSES_STORAGE_KEY, demo.addresses);
       return updated;
@@ -1095,9 +1178,18 @@ export const apiClient = {
   async deleteAddress(id: string, token?: string | null): Promise<void> {
     if (IS_DEMO_MODE) {
       syncDemoStateFromStorage();
-      demo.addresses = demo.addresses.filter((a) => a.id !== id);
-      if (demo.addresses.length > 0 && !demo.addresses.some((a) => a.is_primary)) {
-        demo.addresses[0] = { ...demo.addresses[0], is_primary: true };
+      const buyerId = demo.buyerProfile.id;
+      demo.addresses = demo.addresses.filter(
+        (a) => !(a.id === id && isAddressOwnedByBuyer(a, buyerId))
+      );
+      const remainingMine = demo.addresses.filter((a) =>
+        isAddressOwnedByBuyer(a, buyerId)
+      );
+      if (remainingMine.length > 0 && !remainingMine.some((a) => a.is_primary)) {
+        const firstIdx = demo.addresses.findIndex((a) => a.id === remainingMine[0].id);
+        if (firstIdx !== -1) {
+          demo.addresses[firstIdx] = { ...demo.addresses[firstIdx], is_primary: true };
+        }
       }
       saveStoredArray(ADDRESSES_STORAGE_KEY, demo.addresses);
       return;
@@ -1114,39 +1206,69 @@ export const apiClient = {
     token?: string | null
   ): Promise<CheckoutQuoteResponse> {
     if (IS_DEMO_MODE) {
+      syncDemoStateFromStorage();
+      if (!payload.items || payload.items.length === 0) {
+        throw new ApiError(400, 'EMPTY_ITEMS', 'Keranjang belanja tidak boleh kosong.');
+      }
       let subtotal = 0;
-      for (const it of payload.items) {
+      const requestedQtyMap = new Map<string, number>();
+      const itemTargets = payload.items.map((it) => {
+        if (!Number.isFinite(it.quantity) || it.quantity <= 0) {
+          throw new ApiError(400, 'VALIDATION_ERROR', 'Jumlah pesanan minimal 1 unit.');
+        }
         const p = demo.products.find((pr) => pr.id === it.product_id);
-        if (!p) {
-          throw new ApiError(409, 'INSUFFICIENT_STOCK', 'Produk tidak ditemukan.');
+        if (!p || !p.is_active) {
+          throw new ApiError(409, 'INSUFFICIENT_STOCK', 'Produk tidak ditemukan atau nonaktif.');
         }
         const activeVariants = getActiveVariants(p);
-        if (it.variant_id) {
-          const variant = activeVariants.find((v) => v.id === it.variant_id);
-          if (!variant || variant.stock < it.quantity) {
+        let variantId = it.variant_id || '';
+        let unitPrice = p.price_idr;
+        let availStock = p.stock;
+        let label = p.name;
+
+        if (variantId) {
+          const variant = activeVariants.find((v) => v.id === variantId);
+          if (!variant) {
             throw new ApiError(
               409,
               'INSUFFICIENT_STOCK',
-              `Stok ${p.name}${variant ? ` (${variant.name})` : ''} tidak mencukupi.`
+              `Varian produk ${p.name} sudah tidak tersedia.`
             );
           }
-          subtotal += variant.price_idr * it.quantity;
+          unitPrice = variant.price_idr;
+          availStock = variant.stock;
+          label = `${p.name} (${variant.name})`;
         } else if (activeVariants.length > 0) {
           const fallbackVar =
             activeVariants.find((v) => v.stock >= it.quantity) || activeVariants[0];
-          if (!fallbackVar || fallbackVar.stock < it.quantity) {
+          if (!fallbackVar) {
             throw new ApiError(
               409,
               'INSUFFICIENT_STOCK',
               `Stok ${p.name} tidak mencukupi.`
             );
           }
-          subtotal += fallbackVar.price_idr * it.quantity;
-        } else {
-          if (p.stock < it.quantity) {
-            throw new ApiError(409, 'INSUFFICIENT_STOCK', `Stok ${p.name} tidak mencukupi.`);
-          }
-          subtotal += p.price_idr * it.quantity;
+          variantId = fallbackVar.id;
+          unitPrice = fallbackVar.price_idr;
+          availStock = fallbackVar.stock;
+          label = `${p.name} (${fallbackVar.name})`;
+        }
+
+        const key = `${p.id}::${variantId}`;
+        const accumulated = (requestedQtyMap.get(key) || 0) + it.quantity;
+        requestedQtyMap.set(key, accumulated);
+        subtotal += unitPrice * it.quantity;
+        return { key, availStock, label };
+      });
+
+      for (const target of itemTargets) {
+        const needed = requestedQtyMap.get(target.key) || 0;
+        if (target.availStock < needed) {
+          throw new ApiError(
+            409,
+            'INSUFFICIENT_STOCK',
+            `Stok ${target.label} tidak mencukupi.`
+          );
         }
       }
 
@@ -1377,7 +1499,10 @@ export const apiClient = {
     if (IS_DEMO_MODE) {
       if (demo.demoRole === 'guest') return [];
       syncDemoStateFromStorage();
-      return [...demo.orders];
+      if (demo.demoRole === 'admin') {
+        return [...demo.orders];
+      }
+      return demo.orders.filter((o) => o.user_id === demo.buyerProfile.id);
     }
     const res = await request<{ items: Order[] }>('/api/orders', {}, token);
     return res.items || [];
@@ -1385,8 +1510,15 @@ export const apiClient = {
 
   async getMyOrder(id: string, token?: string | null): Promise<Order> {
     if (IS_DEMO_MODE) {
+      if (demo.demoRole === 'guest') {
+        throw new ApiError(401, 'UNAUTHORIZED', 'Silakan masuk terlebih dahulu.');
+      }
       syncDemoStateFromStorage();
-      const o = demo.orders.find((ord) => ord.id === id);
+      const o = demo.orders.find(
+        (ord) =>
+          ord.id === id &&
+          (demo.demoRole === 'admin' || ord.user_id === demo.buyerProfile.id)
+      );
       if (!o) throw new ApiError(404, 'NOT_FOUND', 'Pesanan tidak ditemukan.');
       return o;
     }
@@ -1395,8 +1527,15 @@ export const apiClient = {
 
   async cancelMyOrder(id: string, reason: string, token?: string | null): Promise<Order> {
     if (IS_DEMO_MODE) {
+      if (demo.demoRole === 'guest') {
+        throw new ApiError(401, 'UNAUTHORIZED', 'Silakan masuk terlebih dahulu.');
+      }
       syncDemoStateFromStorage();
-      const idx = demo.orders.findIndex((o) => o.id === id);
+      const idx = demo.orders.findIndex(
+        (o) =>
+          o.id === id &&
+          (demo.demoRole === 'admin' || o.user_id === demo.buyerProfile.id)
+      );
       if (idx === -1) throw new ApiError(404, 'NOT_FOUND', 'Pesanan tidak ditemukan.');
       const ord = demo.orders[idx];
       if (ord.status !== 'menunggu_konfirmasi' && ord.status !== 'dikonfirmasi') {
@@ -1756,7 +1895,7 @@ export const apiClient = {
             order_id: ord.id,
             old_status: ord.status,
             new_status: ord.status,
-            actor_email: 'admin.demo@example.com',
+            actor_email: getDemoAdminEmail(),
             actor_role: 'admin',
             note: `Admin menetapkan ongkir final Rp${shippingFeeIDR.toLocaleString('id-ID')}`,
             created_at: new Date().toISOString(),
@@ -1841,7 +1980,7 @@ export const apiClient = {
             order_id: ord.id,
             old_status: ord.status,
             new_status: status,
-            actor_email: 'admin.demo@example.com',
+            actor_email: getDemoAdminEmail(),
             actor_role: 'admin',
             note: note || `Status diubah menjadi ${status}`,
             created_at: new Date().toISOString(),

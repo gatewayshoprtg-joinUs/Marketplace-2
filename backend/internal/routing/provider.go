@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"pasarlokal-api/internal/config"
@@ -18,6 +19,11 @@ import (
 
 var ErrRoutingNotConfigured = errors.New("layanan perhitungan jarak rute belum dikonfigurasi")
 var ErrRoutingFailed = errors.New("layanan perhitungan jarak rute gagal merespons")
+
+const (
+	routeCacheTTL        = 15 * time.Minute
+	routeCacheMaxEntries = 20000
+)
 
 type Coordinates struct {
 	Latitude  float64
@@ -37,14 +43,79 @@ type RouteDistanceProvider interface {
 	CalculateRoute(ctx context.Context, origin, dest Coordinates) (RouteResult, error)
 }
 
+type routeCacheEntry struct {
+	result    RouteResult
+	expiresAt time.Time
+}
+
+type CachedRouteProvider struct {
+	inner   RouteDistanceProvider
+	mu      sync.RWMutex
+	entries map[string]routeCacheEntry
+}
+
+func NewCachedRouteProvider(inner RouteDistanceProvider) *CachedRouteProvider {
+	return &CachedRouteProvider{
+		inner:   inner,
+		entries: make(map[string]routeCacheEntry),
+	}
+}
+
+func (c *CachedRouteProvider) Name() string       { return c.inner.Name() }
+func (c *CachedRouteProvider) IsConfigured() bool { return c.inner.IsConfigured() }
+func (c *CachedRouteProvider) CalculateRoute(ctx context.Context, origin, dest Coordinates) (RouteResult, error) {
+	// Pembulatan 4 desimal (~11m) menjaga hit-rate tinggi untuk koordinat area yang sama tanpa mengurangi akurasi tarif per km.
+	key := fmt.Sprintf("%.4f,%.4f->%.4f,%.4f", origin.Latitude, origin.Longitude, dest.Latitude, dest.Longitude)
+	now := time.Now()
+
+	c.mu.RLock()
+	if item, ok := c.entries[key]; ok && now.Before(item.expiresAt) {
+		c.mu.RUnlock()
+		return item.result, nil
+	}
+	c.mu.RUnlock()
+
+	res, err := c.inner.CalculateRoute(ctx, origin, dest)
+	if err != nil {
+		return RouteResult{}, err
+	}
+
+	c.mu.Lock()
+	if len(c.entries) >= routeCacheMaxEntries {
+		for k, v := range c.entries {
+			if now.After(v.expiresAt) {
+				delete(c.entries, k)
+			}
+		}
+		if len(c.entries) >= routeCacheMaxEntries {
+			clear(c.entries)
+		}
+	}
+	c.entries[key] = routeCacheEntry{
+		result:    res,
+		expiresAt: now.Add(routeCacheTTL),
+	}
+	c.mu.Unlock()
+	return res, nil
+}
+
 func NewProviderFromConfig(cfg *config.Config) RouteDistanceProvider {
-	client := &http.Client{Timeout: 8 * time.Second}
+	transport := &http.Transport{
+		MaxIdleConns:        200,
+		MaxIdleConnsPerHost: 100,
+		IdleConnTimeout:     90 * time.Second,
+		TLSHandshakeTimeout: 5 * time.Second,
+	}
+	client := &http.Client{
+		Timeout:   8 * time.Second,
+		Transport: transport,
+	}
 	switch cfg.RoutingProvider {
 	case "osrm":
 		if cfg.RoutingBaseURL == "" {
 			return &UnconfiguredProvider{reason: "ROUTING_BASE_URL untuk OSRM belum diisi"}
 		}
-		return &OSRMProvider{baseURL: cfg.RoutingBaseURL, client: client}
+		return NewCachedRouteProvider(&OSRMProvider{baseURL: cfg.RoutingBaseURL, client: client})
 	case "openrouteservice":
 		if cfg.RoutingAPIKey == "" {
 			return &UnconfiguredProvider{reason: "ROUTING_API_KEY untuk OpenRouteService belum diisi"}
@@ -53,12 +124,12 @@ func NewProviderFromConfig(cfg *config.Config) RouteDistanceProvider {
 		if base == "" {
 			base = "https://api.openrouteservice.org"
 		}
-		return &OpenRouteServiceProvider{baseURL: base, apiKey: cfg.RoutingAPIKey, client: client}
+		return NewCachedRouteProvider(&OpenRouteServiceProvider{baseURL: base, apiKey: cfg.RoutingAPIKey, client: client})
 	case "google_routes":
 		if cfg.RoutingAPIKey == "" {
 			return &UnconfiguredProvider{reason: "ROUTING_API_KEY untuk Google Routes API belum diisi"}
 		}
-		return &GoogleRoutesProvider{apiKey: cfg.RoutingAPIKey, client: client}
+		return NewCachedRouteProvider(&GoogleRoutesProvider{apiKey: cfg.RoutingAPIKey, client: client})
 	default:
 		return &UnconfiguredProvider{reason: "ROUTING_PROVIDER belum dikonfigurasi"}
 	}

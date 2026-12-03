@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"math/big"
 	"net"
@@ -42,6 +43,7 @@ type TokenVerifier struct {
 	httpClient  *http.Client
 
 	mu        sync.RWMutex
+	jwksMu    sync.Mutex
 	jwksKeys  map[string]any
 	jwksUntil time.Time
 }
@@ -120,6 +122,19 @@ func (v *TokenVerifier) getPublicKey(ctx context.Context, kid string) (any, erro
 		return nil, errors.New("SUPABASE_URL belum dikonfigurasi untuk JWKS")
 	}
 
+	v.jwksMu.Lock()
+	defer v.jwksMu.Unlock()
+
+	// Double-check setelah memperoleh lock agar tidak terjadi request JWKS berulang secara bersamaan.
+	v.mu.RLock()
+	if time.Now().Before(v.jwksUntil) {
+		if k, ok := v.jwksKeys[kid]; ok {
+			v.mu.RUnlock()
+			return k, nil
+		}
+	}
+	v.mu.RUnlock()
+
 	jwksURL := v.supabaseURL + "/auth/v1/.well-known/jwks.json"
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, jwksURL, nil)
 	if err != nil {
@@ -130,6 +145,10 @@ func (v *TokenVerifier) getPublicKey(ctx context.Context, kid string) (any, erro
 		return nil, err
 	}
 	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("JWKS mengembalikan status HTTP %d", resp.StatusCode)
+	}
 
 	var jwks struct {
 		Keys []struct {
@@ -142,7 +161,7 @@ func (v *TokenVerifier) getPublicKey(ctx context.Context, kid string) (any, erro
 			Y   string `json:"y"`
 		} `json:"keys"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&jwks); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 256*1024)).Decode(&jwks); err != nil {
 		return nil, err
 	}
 
@@ -283,7 +302,9 @@ func (sr *statusRecorder) WriteHeader(code int) {
 	sr.ResponseWriter.WriteHeader(code)
 }
 
-// IPRateLimiter memberikan pembatasan laju permintaan per alamat IP.
+const maxIPRateLimitVisitors = 50000
+
+// IPRateLimiter memberikan pembatasan laju permintaan per alamat IP dengan batas memori aman.
 type IPRateLimiter struct {
 	mu       sync.Mutex
 	visitors map[string]*visitorLimiter
@@ -303,18 +324,23 @@ func NewIPRateLimiter(rpm int) *IPRateLimiter {
 		burst:    max(5, rpm/6),
 	}
 	go func() {
-		for {
-			time.Sleep(5 * time.Minute)
+		ticker := time.NewTicker(5 * time.Minute)
+		defer ticker.Stop()
+		for range ticker.C {
 			rl.mu.Lock()
-			for ip, v := range rl.visitors {
-				if time.Since(v.lastSeen) > 10*time.Minute {
-					delete(rl.visitors, ip)
-				}
-			}
+			rl.evictExpiredLocked()
 			rl.mu.Unlock()
 		}
 	}()
 	return rl
+}
+
+func (rl *IPRateLimiter) evictExpiredLocked() {
+	for ip, v := range rl.visitors {
+		if time.Since(v.lastSeen) > 10*time.Minute {
+			delete(rl.visitors, ip)
+		}
+	}
 }
 
 func (rl *IPRateLimiter) Middleware(next http.Handler) http.Handler {
@@ -323,6 +349,22 @@ func (rl *IPRateLimiter) Middleware(next http.Handler) http.Handler {
 		rl.mu.Lock()
 		v, exists := rl.visitors[ip]
 		if !exists {
+			if len(rl.visitors) >= maxIPRateLimitVisitors {
+				rl.evictExpiredLocked()
+				if len(rl.visitors) >= maxIPRateLimitVisitors {
+					var oldestIP string
+					var oldestSeen time.Time
+					for k, item := range rl.visitors {
+						if oldestIP == "" || item.lastSeen.Before(oldestSeen) {
+							oldestIP = k
+							oldestSeen = item.lastSeen
+						}
+					}
+					if oldestIP != "" {
+						delete(rl.visitors, oldestIP)
+					}
+				}
+			}
 			v = &visitorLimiter{limiter: rate.NewLimiter(rl.rate, rl.burst)}
 			rl.visitors[ip] = v
 		}

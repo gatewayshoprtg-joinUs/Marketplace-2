@@ -1,11 +1,15 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -16,10 +20,18 @@ import (
 	"pasarlokal-api/internal/routing"
 )
 
+const publicConfigCacheTTL = 15 * time.Second
+
 type API struct {
 	store         repository.Store
 	routeProvider routing.RouteDistanceProvider
 	logger        *slog.Logger
+
+	cacheMu            sync.RWMutex
+	cachedSettings     *models.StoreSettings
+	settingsCachedAt   time.Time
+	cachedCategories   []models.Category
+	categoriesCachedAt time.Time
 }
 
 func NewAPI(store repository.Store, routeProvider routing.RouteDistanceProvider, logger *slog.Logger) *API {
@@ -28,6 +40,88 @@ func NewAPI(store repository.Store, routeProvider routing.RouteDistanceProvider,
 		routeProvider: routeProvider,
 		logger:        logger,
 	}
+}
+
+func (a *API) getStoreSettingsCached(ctx context.Context) (models.StoreSettings, error) {
+	now := time.Now()
+	a.cacheMu.RLock()
+	if a.cachedSettings != nil && now.Sub(a.settingsCachedAt) < publicConfigCacheTTL {
+		st := *a.cachedSettings
+		a.cacheMu.RUnlock()
+		return st, nil
+	}
+	a.cacheMu.RUnlock()
+
+	st, err := a.store.GetStoreSettings(ctx)
+	if err != nil {
+		return models.StoreSettings{}, err
+	}
+	a.cacheMu.Lock()
+	copySt := st
+	a.cachedSettings = &copySt
+	a.settingsCachedAt = time.Now()
+	a.cacheMu.Unlock()
+	return st, nil
+}
+
+func (a *API) invalidateStoreSettingsCache() {
+	a.cacheMu.Lock()
+	a.cachedSettings = nil
+	a.settingsCachedAt = time.Time{}
+	a.cacheMu.Unlock()
+}
+
+func (a *API) listPublicCategoriesCached(ctx context.Context) ([]models.Category, error) {
+	now := time.Now()
+	a.cacheMu.RLock()
+	if a.cachedCategories != nil && now.Sub(a.categoriesCachedAt) < publicConfigCacheTTL {
+		out := make([]models.Category, len(a.cachedCategories))
+		copy(out, a.cachedCategories)
+		a.cacheMu.RUnlock()
+		return out, nil
+	}
+	a.cacheMu.RUnlock()
+
+	cats, err := a.store.ListCategories(ctx, false)
+	if err != nil {
+		return nil, err
+	}
+	if cats == nil {
+		cats = []models.Category{}
+	}
+	a.cacheMu.Lock()
+	copyCats := make([]models.Category, len(cats))
+	copy(copyCats, cats)
+	a.cachedCategories = copyCats
+	a.categoriesCachedAt = time.Now()
+	a.cacheMu.Unlock()
+	return cats, nil
+}
+
+func (a *API) invalidateCategoriesCache() {
+	a.cacheMu.Lock()
+	a.cachedCategories = nil
+	a.categoriesCachedAt = time.Time{}
+	a.cacheMu.Unlock()
+}
+
+func parsePagination(r *http.Request) (int, int) {
+	limit := 0
+	offset := 0
+	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
+		if v, err := strconv.Atoi(raw); err == nil && v > 0 {
+			if v > 200 {
+				v = 200
+			}
+			limit = v
+		}
+	}
+	if raw := strings.TrimSpace(r.URL.Query().Get("offset")); raw != "" {
+		if v, err := strconv.Atoi(raw); err == nil && v >= 0 {
+			offset = v
+		}
+	}
+	return limit, offset
 }
 
 func (a *API) Health(w http.ResponseWriter, r *http.Request) {
@@ -42,7 +136,7 @@ func (a *API) Health(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) GetPublicStoreConfig(w http.ResponseWriter, r *http.Request) {
-	st, err := a.store.GetStoreSettings(r.Context())
+	st, err := a.getStoreSettingsCached(r.Context())
 	if err != nil {
 		a.handleInternalErr(w, "get_store_config", err)
 		return
@@ -51,6 +145,7 @@ func (a *API) GetPublicStoreConfig(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, models.PublicStoreConfig{
 		StoreName:              st.StoreName,
 		LogoText:               st.LogoText,
+		LogoURL:                st.LogoURL,
 		PrimaryColor:           st.PrimaryColor,
 		WhatsAppNumber:         st.WhatsAppNumber,
 		StoreAddress:           st.StoreAddress,
@@ -64,11 +159,14 @@ func (a *API) GetPublicStoreConfig(w http.ResponseWriter, r *http.Request) {
 		RoundUpKm:              st.RoundUpKm,
 		ProvisionalShippingIDR: st.ProvisionalShippingIDR,
 		RoutingConfigured:      a.routeProvider.IsConfigured(),
+		OperatingDays:          st.OperatingDays,
+		OperatingOpenTime:      st.OperatingOpenTime,
+		OperatingCloseTime:     st.OperatingCloseTime,
 	})
 }
 
 func (a *API) ListCategories(w http.ResponseWriter, r *http.Request) {
-	cats, err := a.store.ListCategories(r.Context(), false)
+	cats, err := a.listPublicCategoriesCached(r.Context())
 	if err != nil {
 		a.handleInternalErr(w, "list_categories", err)
 		return
@@ -81,8 +179,10 @@ func (a *API) ListCategories(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) ListProducts(w http.ResponseWriter, r *http.Request) {
 	cat := strings.TrimSpace(r.URL.Query().Get("category"))
+	venue := strings.TrimSpace(r.URL.Query().Get("venue"))
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
-	items, err := a.store.ListProducts(r.Context(), cat, q, false)
+	limit, offset := parsePagination(r)
+	items, err := a.store.ListProducts(r.Context(), cat, venue, q, false, limit, offset)
 	if err != nil {
 		a.handleInternalErr(w, "list_products", err)
 		return
@@ -160,11 +260,15 @@ func (a *API) UpsertProductReview(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 		return
 	}
+	if err := models.ValidateReviewPhotos(req.Photos); err != nil {
+		writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return
+	}
 	if _, err := a.store.UpsertProfile(r.Context(), user.ID, user.Email, user.FullName, user.IsAdmin); err != nil {
 		a.handleInternalErr(w, "ensure_profile_for_review", err)
 		return
 	}
-	rev, created, err := a.store.UpsertProductReview(r.Context(), id, user.ID, req.Rating, req.Comment)
+	rev, created, err := a.store.UpsertProductReview(r.Context(), id, user.ID, req.Rating, req.Comment, req.Photos, req.OrderID)
 	if errors.Is(err, repository.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "NOT_FOUND", "Produk tidak ditemukan.")
 		return
@@ -361,7 +465,7 @@ func (a *API) CheckoutQuote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	settings, err := a.store.GetStoreSettings(r.Context())
+	settings, err := a.getStoreSettingsCached(r.Context())
 	if err != nil {
 		a.handleInternalErr(w, "checkout_quote_settings", err)
 		return
@@ -430,7 +534,7 @@ func (a *API) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	settings, err := a.store.GetStoreSettings(r.Context())
+	settings, err := a.getStoreSettingsCached(r.Context())
 	if err != nil {
 		a.handleInternalErr(w, "create_order_settings", err)
 		return
@@ -539,7 +643,11 @@ func (a *API) AdminDashboard(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) AdminListProducts(w http.ResponseWriter, r *http.Request) {
-	items, err := a.store.ListProducts(r.Context(), "", "", true)
+	cat := strings.TrimSpace(r.URL.Query().Get("category"))
+	venue := strings.TrimSpace(r.URL.Query().Get("venue"))
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	limit, offset := parsePagination(r)
+	items, err := a.store.ListProducts(r.Context(), cat, venue, q, true, limit, offset)
 	if err != nil {
 		a.handleInternalErr(w, "admin_list_products", err)
 		return
@@ -647,6 +755,7 @@ func (a *API) AdminCreateCategory(w http.ResponseWriter, r *http.Request) {
 		a.handleInternalErr(w, "admin_create_category", err)
 		return
 	}
+	a.invalidateCategoriesCache()
 	writeJSON(w, http.StatusCreated, created)
 }
 
@@ -678,6 +787,7 @@ func (a *API) AdminUpdateCategory(w http.ResponseWriter, r *http.Request) {
 		a.handleInternalErr(w, "admin_update_category", err)
 		return
 	}
+	a.invalidateCategoriesCache()
 	writeJSON(w, http.StatusOK, updated)
 }
 
@@ -696,6 +806,7 @@ func (a *API) AdminDeleteCategory(w http.ResponseWriter, r *http.Request) {
 		a.handleInternalErr(w, "admin_delete_category", err)
 		return
 	}
+	a.invalidateCategoriesCache()
 	writeJSON(w, http.StatusOK, map[string]string{"message": "Kategori berhasil dihapus."})
 }
 
@@ -837,11 +948,21 @@ func (a *API) AdminUpdateStoreSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	st.PrimaryColor = models.ValidatePrimaryColorHex(st.PrimaryColor, "#0F4C46")
+	if strings.TrimSpace(st.OperatingOpenTime) != "" && !models.ValidateOperatingTime(st.OperatingOpenTime) {
+		writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Format jam buka harus HH:MM (contoh 07:00).")
+		return
+	}
+	if strings.TrimSpace(st.OperatingCloseTime) != "" && !models.ValidateOperatingTime(st.OperatingCloseTime) {
+		writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Format jam tutup harus HH:MM (contoh 20:00).")
+		return
+	}
 	updated, err := a.store.UpdateStoreSettings(r.Context(), st)
 	if err != nil {
 		a.handleInternalErr(w, "admin_update_store_settings", err)
 		return
 	}
+	a.invalidateStoreSettingsCache()
 	writeJSON(w, http.StatusOK, updated)
 }
 
@@ -853,6 +974,38 @@ func validateProductInput(p *models.Product) error {
 	p.Slug = strings.TrimSpace(p.Slug)
 	if p.Slug == "" {
 		p.Slug = slugify(p.Name)
+	}
+	if p.CostPriceIDR < 0 {
+		return errors.New("harga modal tidak boleh negatif")
+	}
+	if len(p.Variants) > 0 {
+		var minActivePrice int64
+		hasActiveVariant := false
+		for i := range p.Variants {
+			v := &p.Variants[i]
+			v.Name = strings.TrimSpace(v.Name)
+			if v.Name == "" {
+				return errors.New("nama varian tidak boleh kosong")
+			}
+			if v.PriceIDR <= 0 {
+				return errors.New("harga varian harus lebih dari Rp0")
+			}
+			if v.CostPriceIDR < 0 {
+				return errors.New("harga modal varian tidak boleh negatif")
+			}
+			if v.Stock < 0 {
+				return errors.New("stok varian tidak boleh negatif")
+			}
+			if v.Active() {
+				hasActiveVariant = true
+				if minActivePrice == 0 || v.PriceIDR < minActivePrice {
+					minActivePrice = v.PriceIDR
+				}
+			}
+		}
+		if hasActiveVariant && p.PriceIDR <= 0 {
+			p.PriceIDR = minActivePrice
+		}
 	}
 	if p.PriceIDR <= 0 {
 		return errors.New("harga produk harus lebih dari Rp0")

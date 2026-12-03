@@ -2,10 +2,12 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
+  ChevronDown,
   ChevronRight,
   Clock,
   ExternalLink,
   Inbox,
+  Loader2,
   MapPin,
   MessageCircle,
   Package,
@@ -24,6 +26,7 @@ import {
   ReviewEligibilityResponse,
 } from '../types/marketplace';
 import { IS_DEMO_MODE } from '../config/storeConfig';
+import { useIncrementalBatch } from '../hooks/useIncrementalBatch';
 import { ApiError, apiClient } from '../lib/apiClient';
 import { uploadReviewImage } from '../services/imageUploadService';
 import { supabase } from '../lib/supabase';
@@ -35,6 +38,7 @@ import {
   ORDER_STATUS_META,
   formatRupiah,
   formatTanggalID,
+  getOrderStatusCardTheme,
 } from '../lib/format';
 import { NotificationPermissionControl } from '../components/NotificationPermissionControl';
 
@@ -212,6 +216,21 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
   useEffect(() => {
     return subscribeChatUpdates(() => setChatRevision((n) => n + 1));
   }, []);
+
+  const {
+    visibleCount,
+    hasMore,
+    remainingCount,
+    nextBatchCount,
+    isStepping,
+    loadMore,
+    sentinelRef,
+  } = useIncrementalBatch({
+    totalItems: orders.length,
+    initialCount: 15,
+    stepCount: 15,
+    resetKey: profile?.id || 'guest',
+  });
 
   // Mencegah respons lama menimpa respons baru (race condition).
   const listSeq = useRef(0);
@@ -538,6 +557,9 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
   }
 
   const selMeta = selectedOrder ? getMeta(selectedOrder.status) : null;
+  const selTheme = selectedOrder
+    ? getOrderStatusCardTheme(selectedOrder.status)
+    : null;
   const lat = selectedOrder ? Number(selectedOrder.latitude) : NaN;
   const lng = selectedOrder ? Number(selectedOrder.longitude) : NaN;
   const hasCoords =
@@ -701,8 +723,9 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
           {/* Daftar Pesanan */}
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-1 gap-3 lg:sticky lg:top-20 lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto lg:pr-1 lg:pb-2">
-            {orders.map((ord) => {
+            {orders.slice(0, visibleCount).map((ord) => {
               const meta = getMeta(ord.status);
+              const cardTheme = getOrderStatusCardTheme(ord.status);
               const active = selectedOrder?.id === ord.id;
               return (
                 <button
@@ -710,26 +733,17 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
                   type="button"
                   aria-pressed={active}
                   onClick={() => handleSelectOrder(ord.id)}
-                  style={
-                    active
-                      ? {
-                          boxShadow: `0 14px 28px -14px ${primary}99`,
-                          borderColor: primary,
-                        }
-                      : undefined
-                  }
                   className={`group relative w-full overflow-hidden text-left rounded-2xl border p-4 pl-5 transition-all duration-200 motion-reduce:transition-none ${
                     active
-                      ? 'bg-gradient-to-br from-white to-teal-50/60'
-                      : 'bg-white border-zinc-200/70 shadow-sm hover:-translate-y-0.5 hover:shadow-lg hover:shadow-zinc-300/50'
+                      ? cardTheme.activeCardClass
+                      : `${cardTheme.cardClass} shadow-sm hover:-translate-y-0.5`
                   }`}
                 >
                   <span
                     aria-hidden
-                    className={`absolute inset-y-0 left-0 w-1.5 transition-opacity ${
-                      active ? 'opacity-100' : 'opacity-0 group-hover:opacity-40'
+                    className={`absolute inset-y-0 left-0 transition-all ${cardTheme.accentBarClass} ${
+                      active ? 'w-2 opacity-100' : 'w-1.5 opacity-85 group-hover:opacity-100'
                     }`}
-                    style={{ background: gradient }}
                   />
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-mono text-xs font-bold text-zinc-900 truncate">
@@ -752,7 +766,7 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
                         />
                       ))}
                       {(ord.items || []).length > 3 && (
-                        <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-zinc-100 text-xs font-bold text-zinc-500">
+                        <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/80 border border-black/5 text-xs font-bold text-zinc-600">
                           +{(ord.items || []).length - 3}
                         </span>
                       )}
@@ -769,20 +783,49 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
                     </div>
                     <ChevronRight
                       className={`w-4 h-4 transition-transform ${
-                        active ? 'text-zinc-700 translate-x-0.5' : 'text-zinc-300 group-hover:translate-x-0.5'
+                        active
+                          ? `${cardTheme.chevronActiveClass} translate-x-0.5`
+                          : 'text-zinc-400 group-hover:text-zinc-700 group-hover:translate-x-0.5'
                       }`}
                     />
                   </div>
                 </button>
               );
             })}
+            {hasMore && (
+              <div
+                ref={sentinelRef}
+                className="md:col-span-2 lg:col-span-1 flex justify-center pt-1"
+              >
+                <button
+                  type="button"
+                  onClick={loadMore}
+                  disabled={isStepping}
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-2xl border border-zinc-200 bg-white px-4 py-2.5 text-xs font-semibold text-zinc-700 shadow-xs hover:bg-stone-50 disabled:opacity-60 min-h-[42px]"
+                >
+                  {isStepping ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-teal-800" />
+                      <span>Memuat {nextBatchCount} pesanan...</span>
+                    </>
+                  ) : (
+                    <>
+                      <ChevronDown className="w-3.5 h-3.5 text-teal-800" />
+                      <span>
+                        Muat {nextBatchCount} Pesanan Lainnya (sisa {remainingCount})
+                      </span>
+                    </>
+                  )}
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Detail Pesanan */}
-          {selectedOrder && selMeta && (
+          {selectedOrder && selMeta && selTheme && (
             <div
               ref={detailRef}
-              className="lg:col-span-2 min-w-0 scroll-mt-20 overflow-hidden rounded-3xl bg-white border border-zinc-200/70 shadow-[0_24px_50px_-24px_rgba(0,0,0,0.35)]"
+              className={`lg:col-span-2 min-w-0 scroll-mt-20 overflow-hidden rounded-3xl bg-white border shadow-[0_24px_50px_-24px_rgba(0,0,0,0.35)] ${selTheme.borderClass}`}
             >
               {/* Header gradien */}
               <div
@@ -804,14 +847,16 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
 
               <div className="p-4 sm:p-6 space-y-5">
                 {/* Status */}
-                <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 rounded-2xl bg-gradient-to-r from-stone-50 to-white border border-zinc-200/70 p-4">
+                <div
+                  className={`flex flex-col sm:flex-row sm:items-center gap-2.5 rounded-2xl border p-4 ${selTheme.bannerClass}`}
+                >
                   <span
                     className={`self-start shrink-0 rounded-full border px-3.5 py-1 text-xs font-bold shadow-sm ${selMeta.colorClass}`}
                   >
                     {selMeta.label}
                   </span>
                   {selMeta.description && (
-                    <p className="text-xs text-zinc-600 leading-snug">
+                    <p className="text-xs text-zinc-700 leading-snug">
                       {selMeta.description}
                     </p>
                   )}

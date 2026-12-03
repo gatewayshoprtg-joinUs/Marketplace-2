@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -170,17 +171,43 @@ func (m *mockStore) enrichProductStatsLocked(p models.Product) models.Product {
 	return p
 }
 
-func (m *mockStore) ListProducts(_ context.Context, _, _ string, includeInactive bool) ([]models.Product, error) {
+func (m *mockStore) ListProducts(_ context.Context, categorySlug, venueSlug, search string, includeInactive bool, limit, offset int) ([]models.Product, error) {
 	if m.failDB {
 		return nil, errors.New("pq: SELECT * FROM products WHERE secret_col = 'x'")
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	catSlugByID := make(map[uuid.UUID]string, len(m.categories))
+	for id, c := range m.categories {
+		catSlugByID[id] = c.Slug
+	}
 	var out []models.Product
+	q := strings.ToLower(strings.TrimSpace(search))
 	for _, p := range m.products {
-		if includeInactive || (p.IsActive && p.Stock > 0) {
-			out = append(out, m.enrichProductStatsLocked(p))
+		if !includeInactive && (!p.IsActive || p.Stock <= 0) {
+			continue
 		}
+		if categorySlug != "" {
+			if p.CategoryID == nil || !strings.EqualFold(catSlugByID[*p.CategoryID], categorySlug) {
+				continue
+			}
+		}
+		if venueSlug != "" && !strings.EqualFold(p.VenueSlug, venueSlug) {
+			continue
+		}
+		if q != "" && !strings.Contains(strings.ToLower(p.Name), q) && !strings.Contains(strings.ToLower(p.Description), q) {
+			continue
+		}
+		out = append(out, m.enrichProductStatsLocked(p))
+	}
+	if offset > 0 {
+		if offset >= len(out) {
+			return []models.Product{}, nil
+		}
+		out = out[offset:]
+	}
+	if limit > 0 && limit < len(out) {
+		out = out[:limit]
 	}
 	return out, nil
 }
@@ -304,14 +331,33 @@ func (m *mockStore) GetProductsForQuote(_ context.Context, items []models.Checko
 	defer m.mu.Unlock()
 	var sub int64
 	for _, it := range items {
-		p, ok := m.products[it.ProductID]
-		if !ok {
-			return 0, repository.ErrNotFound
-		}
-		if p.Stock < it.Quantity {
+		if it.Quantity <= 0 {
 			return 0, repository.ErrInsufficientStock
 		}
-		sub += p.PriceIDR * int64(it.Quantity)
+		p, ok := m.products[it.ProductID]
+		if !ok || !p.IsActive {
+			return 0, repository.ErrNotFound
+		}
+		unitPrice := p.PriceIDR
+		availStock := p.Stock
+		if it.VariantID != "" {
+			found := false
+			for _, v := range p.Variants {
+				if v.ID == it.VariantID && v.Active() {
+					unitPrice = v.PriceIDR
+					availStock = v.Stock
+					found = true
+					break
+				}
+			}
+			if !found {
+				return 0, repository.ErrNotFound
+			}
+		}
+		if availStock < it.Quantity {
+			return 0, repository.ErrInsufficientStock
+		}
+		sub += unitPrice * int64(it.Quantity)
 	}
 	return sub, nil
 }
@@ -322,25 +368,62 @@ func (m *mockStore) CreateOrderTx(_ context.Context, req models.CreateOrderReque
 	var subtotal int64
 	var orderItems []models.OrderItem
 	for _, it := range req.Items {
-		p, ok := m.products[it.ProductID]
-		if !ok {
-			return models.Order{}, repository.ErrNotFound
-		}
-		if p.Stock < it.Quantity {
+		if it.Quantity <= 0 {
 			return models.Order{}, repository.ErrInsufficientStock
 		}
-		p.Stock -= it.Quantity
+		p, ok := m.products[it.ProductID]
+		if !ok || !p.IsActive {
+			return models.Order{}, repository.ErrNotFound
+		}
+		unitPrice := p.PriceIDR
+		unitCost := p.CostPriceIDR
+		variantName := ""
+		if it.VariantID != "" {
+			idx := -1
+			for i, v := range p.Variants {
+				if v.ID == it.VariantID && v.Active() {
+					idx = i
+					break
+				}
+			}
+			if idx < 0 {
+				return models.Order{}, repository.ErrNotFound
+			}
+			if p.Variants[idx].Stock < it.Quantity {
+				return models.Order{}, repository.ErrInsufficientStock
+			}
+			p.Variants[idx].Stock -= it.Quantity
+			unitPrice = p.Variants[idx].PriceIDR
+			unitCost = p.Variants[idx].CostPriceIDR
+			variantName = p.Variants[idx].Name
+			totalStock := 0
+			for _, v := range p.Variants {
+				if v.Active() && v.Stock > 0 {
+					totalStock += v.Stock
+				}
+			}
+			p.Stock = totalStock
+		} else {
+			if p.Stock < it.Quantity {
+				return models.Order{}, repository.ErrInsufficientStock
+			}
+			p.Stock -= it.Quantity
+		}
 		m.products[it.ProductID] = p
-		lineSub := p.PriceIDR * int64(it.Quantity)
+		lineSub := unitPrice * int64(it.Quantity)
 		subtotal += lineSub
 		orderItems = append(orderItems, models.OrderItem{
-			ID:                  uuid.New(),
-			ProductID:           p.ID,
-			ProductNameSnapshot: p.Name,
-			UnitSnapshot:        p.Unit,
-			PriceIDRSnapshot:    p.PriceIDR,
-			Quantity:            it.Quantity,
-			SubtotalIDR:         lineSub,
+			ID:                   uuid.New(),
+			ProductID:            p.ID,
+			VariantID:            it.VariantID,
+			VariantNameSnapshot:  variantName,
+			ProductNameSnapshot:  p.Name,
+			ProductImageSnapshot: p.ImageURL,
+			UnitSnapshot:         p.Unit,
+			PriceIDRSnapshot:     unitPrice,
+			CostPriceIDRSnapshot: unitCost,
+			Quantity:             it.Quantity,
+			SubtotalIDR:          lineSub,
 		})
 	}
 	ord := models.Order{
@@ -457,7 +540,29 @@ func (m *mockStore) UpdateOrderStatusAdmin(_ context.Context, orderID uuid.UUID,
 }
 
 func (m *mockStore) GetAdminDashboardSummary(_ context.Context) (models.AdminDashboardSummary, error) {
-	return models.AdminDashboardSummary{}, nil
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var sum models.AdminDashboardSummary
+	for _, o := range m.orders {
+		switch o.Status {
+		case models.OrderStatusMenungguKonfirmasi:
+			sum.PendingOrdersCount++
+			sum.ActiveOrdersCount++
+		case models.OrderStatusDikonfirmasi, models.OrderStatusDisiapkan, models.OrderStatusDalamPengantaran:
+			sum.ActiveOrdersCount++
+		case models.OrderStatusSelesai:
+			sum.CompletedSalesIDR += o.TotalCODIDR
+			for _, it := range o.Items {
+				sum.CompletedProfitIDR += (it.PriceIDRSnapshot - it.CostPriceIDRSnapshot) * int64(it.Quantity)
+			}
+		}
+	}
+	for _, p := range m.products {
+		if p.IsActive && p.Stock <= 5 {
+			sum.LowStockCount++
+		}
+	}
+	return sum, nil
 }
 
 func (m *mockStore) ListProductReviews(_ context.Context, productID uuid.UUID) (models.ProductReviewListResponse, error) {
@@ -523,7 +628,7 @@ func (m *mockStore) GetProductReviewEligibility(_ context.Context, productID, us
 	return res, nil
 }
 
-func (m *mockStore) UpsertProductReview(_ context.Context, productID, userID uuid.UUID, rating int, comment string) (models.ProductReview, bool, error) {
+func (m *mockStore) UpsertProductReview(_ context.Context, productID, userID uuid.UUID, rating int, comment string, photos []string, preferredOrderID *uuid.UUID) (models.ProductReview, bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if _, ok := m.products[productID]; !ok {
@@ -533,21 +638,32 @@ func (m *mockStore) UpsertProductReview(_ context.Context, productID, userID uui
 		return models.ProductReview{}, false, repository.ErrReviewNotEligible
 	}
 	key := productID.String() + ":" + userID.String()
+	if preferredOrderID != nil {
+		key += ":" + preferredOrderID.String()
+	}
 	existing, exists := m.reviews[key]
 	name := "Pelanggan Lokal"
 	if p, ok := m.profiles[userID]; ok && p.FullName != "" {
 		name = p.FullName
 	}
 	now := time.Now()
+	var photoList []string
+	if len(photos) > 0 {
+		photoList = append([]string{}, photos...)
+	}
 	rev := models.ProductReview{
 		ID:               uuid.New(),
 		ProductID:        productID,
 		ReviewerName:     name,
 		Rating:           rating,
 		Comment:          comment,
+		Photos:           photoList,
 		VerifiedPurchase: true,
 		CreatedAt:        now,
 		UpdatedAt:        now,
+	}
+	if preferredOrderID != nil {
+		rev.OrderID = *preferredOrderID
 	}
 	if exists {
 		rev.ID = existing.ID
@@ -611,6 +727,7 @@ func setupTestRouter(store *mockStore, rp routing.RouteDistanceProvider) http.Ha
 		authR.Post("/api/products/{id}/reviews", api.UpsertProductReview)
 		authR.Route("/api/admin", func(adm chi.Router) {
 			adm.Use(middleware.RequireAdmin)
+			adm.Get("/dashboard", api.AdminDashboard)
 			adm.Post("/products", api.AdminCreateProduct)
 			adm.Put("/orders/{id}/status", api.AdminUpdateOrderStatus)
 		})
@@ -971,6 +1088,99 @@ func TestMarketplaceSecurityAndBusinessRules(t *testing.T) {
 		_ = json.Unmarshal(prodListRec.Body.Bytes(), &prodListRes)
 		if len(prodListRes.Items) == 0 || prodListRes.Items[0].SoldCount < 1 || prodListRes.Items[0].ReviewCount != 1 {
 			t.Fatalf("expected sold_count >= 1 and review_count == 1, got %+v", prodListRes.Items)
+		}
+	})
+
+	t.Run("17. Varian produk (harga, stok varian, dan kalkulasi profit)", func(t *testing.T) {
+		varProdID := uuid.New()
+		activeTrue := true
+		store.mu.Lock()
+		store.products[varProdID] = models.Product{
+			ID:           varProdID,
+			Name:         "Minyak Goreng Kemasan",
+			Slug:         "minyak-goreng-kemasan",
+			VenueSlug:    "minimarket",
+			PriceIDR:     18000,
+			CostPriceIDR: 15000,
+			Stock:        6,
+			Unit:         "pcs",
+			IsActive:     true,
+			Variants: []models.ProductVariant{
+				{ID: "var-1l", Name: "1 Liter", PriceIDR: 18000, CostPriceIDR: 15000, Stock: 4, IsActive: &activeTrue},
+				{ID: "var-2l", Name: "2 Liter", PriceIDR: 35000, CostPriceIDR: 29000, Stock: 2, IsActive: &activeTrue},
+			},
+		}
+		store.mu.Unlock()
+
+		orderPayload := validOrderPayload(varProdID)
+		orderPayload["items"] = []map[string]any{{"product_id": varProdID.String(), "variant_id": "var-2l", "quantity": 2}}
+		body, _ := json.Marshal(orderPayload)
+		req := httptest.NewRequest(http.MethodPost, "/api/orders", bytes.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+buyerAToken)
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("expected 201 for variant order, got %d (%s)", rec.Code, rec.Body.String())
+		}
+		var created models.Order
+		_ = json.Unmarshal(rec.Body.Bytes(), &created)
+		// 2 * 35000 = 70000; 3.2 km -> 13000 ongkir
+		if created.SubtotalIDR != 70000 || len(created.Items) != 1 || created.Items[0].VariantNameSnapshot != "2 Liter" {
+			t.Fatalf("unexpected variant order subtotal or snapshot: %+v", created)
+		}
+
+		// Admin selesaikan pesanan varian -> profit = (35000 - 29000) * 2 = 12000
+		doneBody, _ := json.Marshal(map[string]string{"status": models.OrderStatusSelesai})
+		doneReq := httptest.NewRequest(http.MethodPut, "/api/admin/orders/"+created.ID.String()+"/status", bytes.NewReader(doneBody))
+		doneReq.Header.Set("Authorization", "Bearer "+adminToken)
+		doneRec := httptest.NewRecorder()
+		router.ServeHTTP(doneRec, doneReq)
+		if doneRec.Code != http.StatusOK {
+			t.Fatalf("expected 200 completing variant order, got %d", doneRec.Code)
+		}
+
+		dashReq := httptest.NewRequest(http.MethodGet, "/api/admin/dashboard", nil)
+		dashReq.Header.Set("Authorization", "Bearer "+adminToken)
+		dashRec := httptest.NewRecorder()
+		router.ServeHTTP(dashRec, dashReq)
+		if dashRec.Code != http.StatusOK {
+			t.Fatalf("expected 200 admin dashboard, got %d", dashRec.Code)
+		}
+		var summary models.AdminDashboardSummary
+		_ = json.Unmarshal(dashRec.Body.Bytes(), &summary)
+		if summary.CompletedProfitIDR < 12000 {
+			t.Fatalf("expected completed_profit_idr >= 12000, got %d", summary.CompletedProfitIDR)
+		}
+	})
+
+	t.Run("18. Lampiran foto ulasan divalidasi dengan benar", func(t *testing.T) {
+		reviewURL := "/api/products/" + prodID.String() + "/reviews"
+		// Lebih dari 3 foto harus ditolak 400
+		tooManyPhotosBody, _ := json.Marshal(map[string]any{
+			"rating":  5,
+			"comment": "Foto kebanyakan untuk test validasi",
+			"photos":  []string{"https://img.example/1.jpg", "https://img.example/2.jpg", "https://img.example/3.jpg", "https://img.example/4.jpg"},
+		})
+		reqBad := httptest.NewRequest(http.MethodPost, reviewURL, bytes.NewReader(tooManyPhotosBody))
+		reqBad.Header.Set("Authorization", "Bearer "+buyerAToken)
+		recBad := httptest.NewRecorder()
+		router.ServeHTTP(recBad, reqBad)
+		if recBad.Code != http.StatusBadRequest {
+			t.Fatalf("expected 400 when attaching >3 review photos, got %d", recBad.Code)
+		}
+
+		// Maksimal 3 foto valid diperbolehkan
+		validPhotosBody, _ := json.Marshal(map[string]any{
+			"rating":  5,
+			"comment": "Barang diterima lengkap dengan foto bukti.",
+			"photos":  []string{"https://img.example/1.jpg", "https://img.example/2.jpg"},
+		})
+		reqOK := httptest.NewRequest(http.MethodPost, reviewURL, bytes.NewReader(validPhotosBody))
+		reqOK.Header.Set("Authorization", "Bearer "+buyerAToken)
+		recOK := httptest.NewRecorder()
+		router.ServeHTTP(recOK, reqOK)
+		if recOK.Code != http.StatusOK && recOK.Code != http.StatusCreated {
+			t.Fatalf("expected 200 or 201 for valid review photos, got %d (%s)", recOK.Code, recOK.Body.String())
 		}
 	})
 }

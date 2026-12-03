@@ -5,6 +5,7 @@ import {
   ChevronUp,
   ExternalLink,
   History,
+  Loader2,
   MapPin,
   MessageCircle,
   Package,
@@ -13,6 +14,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { Order, OrderStatus, Product } from '../../types/marketplace';
+import { useIncrementalBatch } from '../../hooks/useIncrementalBatch';
 import {
   getOrderThreadUnreadCount,
   subscribeChatUpdates,
@@ -22,6 +24,7 @@ import {
   SHIPPING_STATUS_META,
   formatRupiah,
   formatTanggalID,
+  getOrderStatusCardTheme,
 } from '../../lib/format';
 
 interface AdminOrdersViewProps {
@@ -137,6 +140,26 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
     });
   }, [orders, statusFilter, searchQuery]);
 
+  const {
+    visibleCount,
+    hasMore,
+    remainingCount,
+    nextBatchCount,
+    isStepping,
+    loadMore,
+    sentinelRef,
+  } = useIncrementalBatch({
+    totalItems: filteredOrders.length,
+    initialCount: 15,
+    stepCount: 15,
+    resetKey: `${statusFilter}|${searchQuery}`,
+  });
+
+  const visibleOrders = useMemo(
+    () => filteredOrders.slice(0, visibleCount),
+    [filteredOrders, visibleCount]
+  );
+
   const handleStatusChange = async (
     orderId: string,
     status: OrderStatus,
@@ -225,7 +248,7 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
         </div>
       ) : (
         <div className="space-y-4">
-          {filteredOrders.map((ord) => {
+          {visibleOrders.map((ord) => {
             const meta = ORDER_STATUS_META[ord.status] || {
               label: ord.status,
               colorClass: 'text-zinc-800 bg-stone-100 border-zinc-200',
@@ -241,16 +264,23 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
             const mapsUrl = hasValidCoords
               ? `https://www.google.com/maps/search/?api=1&query=${ord.latitude},${ord.longitude}`
               : '';
+            const cardTheme = getOrderStatusCardTheme(ord.status);
             const showHistory = Boolean(expandedHistoryIds[ord.id]);
             const isBusy = busyOrderId === ord.id;
 
             return (
               <article
                 key={ord.id}
-                className="rounded-xl bg-white border border-zinc-200 overflow-hidden"
+                className={`relative rounded-xl bg-white border overflow-hidden pl-1.5 shadow-sm ${cardTheme.borderClass}`}
               >
+                <span
+                  aria-hidden
+                  className={`absolute inset-y-0 left-0 w-1.5 ${cardTheme.accentBarClass}`}
+                />
                 {/* Header Pesanan */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 sm:px-5 py-3.5 sm:py-4 border-b border-zinc-100 bg-stone-50/70">
+                <div
+                  className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 sm:px-5 py-3.5 sm:py-4 border-b ${cardTheme.headerBgClass}`}
+                >
                   <div className="space-y-1 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-mono text-sm font-bold text-zinc-900">
@@ -438,21 +468,13 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                       </div>
                     </div>
 
-                    {/* Kolom Kanan: Rincian Jarak & Penagihan COD */}
+                    {/* Kolom Kanan: Rincian Penagihan COD */}
                     <div className="xl:col-span-5 rounded-lg bg-stone-50 border border-zinc-200/80 p-4 flex flex-col justify-between gap-4 text-xs">
                       <div className="space-y-2">
                         <p className="font-semibold text-zinc-900">
-                          Rincian Jarak &amp; Penagihan COD
+                          Rincian Penagihan COD
                         </p>
                         <div className="space-y-1.5 pt-1">
-                          <div className="flex items-center justify-between text-zinc-600">
-                            <span>Jarak Rute Jalan</span>
-                            <span className="font-mono font-semibold text-zinc-900 tabular-nums">
-                              {ord.route_distance_km !== null
-                                ? `${ord.route_distance_km} km`
-                                : 'Menunggu hitung'}
-                            </span>
-                          </div>
                           <div className="flex items-center justify-between text-zinc-600">
                             <span>Subtotal Produk</span>
                             <span className="font-mono font-semibold text-zinc-900 tabular-nums">
@@ -624,6 +646,46 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
               </article>
             );
           })}
+
+          {filteredOrders.length > 0 && (
+            <div
+              ref={sentinelRef}
+              className="flex flex-col sm:flex-row items-center justify-between gap-3 rounded-xl border border-zinc-200 bg-white px-4 py-3 text-xs text-zinc-600"
+            >
+              <span className="tabular-nums">
+                Menampilkan <strong className="text-zinc-900">{visibleOrders.length}</strong> dari{' '}
+                <strong className="text-zinc-900">{filteredOrders.length}</strong> pesanan
+              </span>
+              {hasMore ? (
+                <button
+                  type="button"
+                  onClick={loadMore}
+                  disabled={isStepping}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-3.5 py-2 text-xs font-semibold text-zinc-800 hover:bg-stone-50 disabled:opacity-70 min-h-[38px]"
+                >
+                  {isStepping ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-teal-800" />
+                      <span>Memuat {nextBatchCount} pesanan...</span>
+                    </>
+                  ) : (
+                    <>
+                      <ChevronDown className="w-3.5 h-3.5 text-teal-800" />
+                      <span>
+                        Muat {nextBatchCount} Pesanan Berikutnya (sisa {remainingCount})
+                      </span>
+                    </>
+                  )}
+                </button>
+              ) : (
+                filteredOrders.length > 15 && (
+                  <span className="text-[11px] text-zinc-400">
+                    Semua {filteredOrders.length} pesanan telah dimuat
+                  </span>
+                )
+              )}
+            </div>
+          )}
         </div>
       )}
     </div>

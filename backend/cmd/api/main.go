@@ -33,7 +33,20 @@ func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	pool, err := pgxpool.New(ctx, cfg.DatabaseURL)
+	poolCfg, err := pgxpool.ParseConfig(cfg.DatabaseURL)
+	if err != nil {
+		logger.Error("gagal mem-parsing konfigurasi koneksi database")
+		os.Exit(1)
+	}
+	poolCfg.MaxConns = int32(cfg.DBMaxConns)
+	if cfg.DBMinConns > 0 && cfg.DBMinConns <= cfg.DBMaxConns {
+		poolCfg.MinConns = int32(cfg.DBMinConns)
+	}
+	poolCfg.MaxConnLifetime = time.Duration(cfg.DBMaxConnLifetimeMin) * time.Minute
+	poolCfg.MaxConnIdleTime = 5 * time.Minute
+	poolCfg.HealthCheckPeriod = 30 * time.Second
+
+	pool, err := pgxpool.NewWithConfig(ctx, poolCfg)
 	if err != nil {
 		logger.Error("gagal menginisialisasi koneksi database")
 		os.Exit(1)

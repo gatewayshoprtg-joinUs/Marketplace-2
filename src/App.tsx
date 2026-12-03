@@ -71,6 +71,27 @@ const initialStoreConfig: PublicStoreConfig = {
 };
 
 const POST_LOGIN_ROUTE_KEY = 'pasar_lokal_post_login_route_v1';
+const CART_STORAGE_KEY = 'pasar_lokal_cart_v1';
+
+function readStoredCart(): CartItem[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(CART_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is CartItem =>
+        Boolean(item) &&
+        typeof item === 'object' &&
+        Boolean(item.product?.id) &&
+        typeof item.quantity === 'number' &&
+        item.quantity > 0
+    );
+  } catch {
+    return [];
+  }
+}
 
 function readStoredPostLoginRoute(): AppRoute | null {
   if (typeof window === 'undefined') return null;
@@ -143,7 +164,7 @@ export default function App() {
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
 
-  const [cart, setCart] = useState<CartItem[]>([]);
+  const [cart, setCart] = useState<CartItem[]>(() => readStoredCart());
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [addresses, setAddresses] = useState<Address[]>([]);
@@ -198,6 +219,15 @@ export default function App() {
     return subscribeChatUpdates(sync);
   }, [profile?.id, profile?.role, storeConfig.store_name]);
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      window.localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(cart));
+    } catch {
+      // Abaikan bila penyimpanan penuh
+    }
+  }, [cart]);
+
   const loadCatalogAndConfig = useCallback(async () => {
     setLoadingCatalog(true);
     setCatalogError(null);
@@ -212,6 +242,65 @@ export default function App() {
       setVenues(venueList.length > 0 ? venueList : DEFAULT_VENUES);
       setCategories(cats);
       setProducts(prods);
+
+      if (prods.length > 0) {
+        const prodMap = new Map(prods.map((p) => [p.id, p]));
+        setCart((prev) => {
+          if (prev.length === 0) return prev;
+          let changed = false;
+          const next: CartItem[] = [];
+          for (const item of prev) {
+            const latest = prodMap.get(item.product.id);
+            if (!latest || !latest.is_active) {
+              changed = true;
+              continue;
+            }
+            if (item.variant) {
+              const freshVariant = (latest.variants || []).find(
+                (v) => v.id === item.variant?.id && (v.is_active ?? true)
+              );
+              if (!freshVariant || freshVariant.stock <= 0) {
+                changed = true;
+                continue;
+              }
+              const clampedQty = Math.min(item.quantity, freshVariant.stock);
+              if (
+                clampedQty !== item.quantity ||
+                freshVariant.price_idr !== item.variant.price_idr ||
+                freshVariant.stock !== item.variant.stock ||
+                latest.updated_at !== item.product.updated_at
+              ) {
+                changed = true;
+              }
+              next.push({
+                product: latest,
+                variant: freshVariant,
+                quantity: clampedQty,
+              });
+            } else {
+              if (latest.stock <= 0) {
+                changed = true;
+                continue;
+              }
+              const clampedQty = Math.min(item.quantity, latest.stock);
+              if (
+                clampedQty !== item.quantity ||
+                latest.price_idr !== item.product.price_idr ||
+                latest.stock !== item.product.stock ||
+                latest.updated_at !== item.product.updated_at
+              ) {
+                changed = true;
+              }
+              next.push({
+                product: latest,
+                variant: null,
+                quantity: clampedQty,
+              });
+            }
+          }
+          return changed ? next : prev;
+        });
+      }
     } catch {
       setCatalogError(
         'Gagal memuat katalog produk dari backend. Pastikan server API Go aktif.'

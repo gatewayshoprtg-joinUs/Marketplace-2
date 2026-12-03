@@ -55,30 +55,50 @@ type Category struct {
 	Name      string    `json:"name"`
 	Slug      string    `json:"slug"`
 	IconName  string    `json:"icon_name"`
+	VenueSlug string    `json:"venue_slug,omitempty"`
 	SortOrder int       `json:"sort_order"`
 	IsActive  bool      `json:"is_active"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
+type ProductVariant struct {
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	PriceIDR     int64  `json:"price_idr"`
+	CostPriceIDR int64  `json:"cost_price_idr,omitempty"`
+	Stock        int    `json:"stock"`
+	SKU          string `json:"sku,omitempty"`
+	IsActive     *bool  `json:"is_active,omitempty"`
+}
+
+func (v ProductVariant) Active() bool {
+	return v.IsActive == nil || *v.IsActive
+}
+
 type Product struct {
-	ID           uuid.UUID  `json:"id"`
-	CategoryID   *uuid.UUID `json:"category_id"`
-	CategoryName string     `json:"category_name,omitempty"`
-	Name         string     `json:"name"`
-	Slug         string     `json:"slug"`
-	Description  string     `json:"description"`
-	PriceIDR     int64      `json:"price_idr"`
-	Stock        int        `json:"stock"`
-	Unit         string     `json:"unit"`
-	ImageURL     string     `json:"image_url"`
-	IsFeatured   bool       `json:"is_featured"`
-	IsActive     bool       `json:"is_active"`
-	AvgRating    float64    `json:"avg_rating"`
-	ReviewCount  int        `json:"review_count"`
-	SoldCount    int        `json:"sold_count"`
-	CreatedAt    time.Time  `json:"created_at"`
-	UpdatedAt    time.Time  `json:"updated_at"`
+	ID                    uuid.UUID        `json:"id"`
+	CategoryID            *uuid.UUID       `json:"category_id"`
+	CategoryName          string           `json:"category_name,omitempty"`
+	VenueSlug             string           `json:"venue_slug,omitempty"`
+	Name                  string           `json:"name"`
+	Slug                  string           `json:"slug"`
+	Description           string           `json:"description"`
+	PriceIDR              int64            `json:"price_idr"`
+	CostPriceIDR          int64            `json:"cost_price_idr,omitempty"`
+	Stock                 int              `json:"stock"`
+	Unit                  string           `json:"unit"`
+	ImageURL              string           `json:"image_url"`
+	EstimatedDeliveryText string           `json:"estimated_delivery_text,omitempty"`
+	VariantGroupName      string           `json:"variant_group_name,omitempty"`
+	Variants              []ProductVariant `json:"variants,omitempty"`
+	IsFeatured            bool             `json:"is_featured"`
+	IsActive              bool             `json:"is_active"`
+	AvgRating             float64          `json:"avg_rating"`
+	ReviewCount           int              `json:"review_count"`
+	SoldCount             int              `json:"sold_count"`
+	CreatedAt             time.Time        `json:"created_at"`
+	UpdatedAt             time.Time        `json:"updated_at"`
 }
 
 type Address struct {
@@ -104,6 +124,7 @@ type Address struct {
 type StoreSettings struct {
 	StoreName              string    `json:"store_name"`
 	LogoText               string    `json:"logo_text"`
+	LogoURL                string    `json:"logo_url,omitempty"`
 	PrimaryColor           string    `json:"primary_color"`
 	WhatsAppNumber         string    `json:"whatsapp_number"`
 	StoreAddress           string    `json:"store_address"`
@@ -115,6 +136,9 @@ type StoreSettings struct {
 	PerKmFeeIDR            int64     `json:"per_km_fee_idr"`
 	RoundUpKm              bool      `json:"round_up_km"`
 	ProvisionalShippingIDR int64     `json:"provisional_shipping_fee_idr"`
+	OperatingDays          []string  `json:"operating_days,omitempty"`
+	OperatingOpenTime      string    `json:"operating_open_time,omitempty"`
+	OperatingCloseTime     string    `json:"operating_close_time,omitempty"`
 	UpdatedAt              time.Time `json:"updated_at"`
 }
 
@@ -122,6 +146,7 @@ type StoreSettings struct {
 type PublicStoreConfig struct {
 	StoreName              string   `json:"store_name"`
 	LogoText               string   `json:"logo_text"`
+	LogoURL                string   `json:"logo_url,omitempty"`
 	PrimaryColor           string   `json:"primary_color"`
 	WhatsAppNumber         string   `json:"whatsapp_number"`
 	StoreAddress           string   `json:"store_address"`
@@ -135,10 +160,14 @@ type PublicStoreConfig struct {
 	RoundUpKm              bool     `json:"round_up_km"`
 	ProvisionalShippingIDR int64    `json:"provisional_shipping_fee_idr"`
 	RoutingConfigured      bool     `json:"routing_configured"`
+	OperatingDays          []string `json:"operating_days,omitempty"`
+	OperatingOpenTime      string   `json:"operating_open_time,omitempty"`
+	OperatingCloseTime     string   `json:"operating_close_time,omitempty"`
 }
 
 type CheckoutItemInput struct {
 	ProductID uuid.UUID `json:"product_id"`
+	VariantID string    `json:"variant_id,omitempty"`
 	Quantity  int       `json:"quantity"`
 }
 
@@ -149,16 +178,16 @@ type CheckoutQuoteRequest struct {
 }
 
 type CheckoutQuoteResponse struct {
-	SubtotalIDR         int64    `json:"subtotal_idr"`
-	RouteDistanceKm     *float64 `json:"route_distance_km"`
-	BilledDistanceKm    *float64 `json:"billed_distance_km"`
-	ShippingFeeIDR      int64    `json:"shipping_fee_idr"`
-	TotalCODIDR         int64    `json:"total_cod_idr"`
-	ShippingStatus      string   `json:"shipping_status"`
-	FormulaExplanation  string   `json:"formula_explanation"`
-	Message             string   `json:"message"`
-	OutOfRadius         bool     `json:"out_of_radius"`
-	ServiceRadiusKm     float64  `json:"service_radius_km"`
+	SubtotalIDR        int64    `json:"subtotal_idr"`
+	RouteDistanceKm    *float64 `json:"route_distance_km"`
+	BilledDistanceKm   *float64 `json:"billed_distance_km"`
+	ShippingFeeIDR     int64    `json:"shipping_fee_idr"`
+	TotalCODIDR        int64    `json:"total_cod_idr"`
+	ShippingStatus     string   `json:"shipping_status"`
+	FormulaExplanation string   `json:"formula_explanation"`
+	Message            string   `json:"message"`
+	OutOfRadius        bool     `json:"out_of_radius"`
+	ServiceRadiusKm    float64  `json:"service_radius_km"`
 }
 
 type CreateOrderRequest struct {
@@ -182,10 +211,13 @@ type OrderItem struct {
 	ID                   uuid.UUID `json:"id"`
 	OrderID              uuid.UUID `json:"order_id"`
 	ProductID            uuid.UUID `json:"product_id"`
+	VariantID            string    `json:"variant_id,omitempty"`
+	VariantNameSnapshot  string    `json:"variant_name_snapshot,omitempty"`
 	ProductNameSnapshot  string    `json:"product_name_snapshot"`
 	ProductImageSnapshot string    `json:"product_image_snapshot,omitempty"`
 	UnitSnapshot         string    `json:"unit_snapshot"`
 	PriceIDRSnapshot     int64     `json:"price_idr_snapshot"`
+	CostPriceIDRSnapshot int64     `json:"cost_price_idr_snapshot,omitempty"`
 	Quantity             int       `json:"quantity"`
 	SubtotalIDR          int64     `json:"subtotal_idr"`
 }
@@ -236,6 +268,7 @@ type AdminDashboardSummary struct {
 	PendingOrdersCount int   `json:"pending_orders_count"`
 	ActiveOrdersCount  int   `json:"active_orders_count"`
 	CompletedSalesIDR  int64 `json:"completed_sales_idr"`
+	CompletedProfitIDR int64 `json:"completed_profit_idr"`
 	LowStockCount      int   `json:"low_stock_count"`
 }
 
@@ -246,6 +279,7 @@ type ProductReview struct {
 	ReviewerName     string    `json:"reviewer_name"`
 	Rating           int       `json:"rating"`
 	Comment          string    `json:"comment"`
+	Photos           []string  `json:"photos,omitempty"`
 	VerifiedPurchase bool      `json:"verified_purchase"`
 	CreatedAt        time.Time `json:"created_at"`
 	UpdatedAt        time.Time `json:"updated_at"`
@@ -271,11 +305,18 @@ type ReviewEligibilityResponse struct {
 }
 
 type CreateProductReviewRequest struct {
-	Rating  int    `json:"rating"`
-	Comment string `json:"comment"`
+	Rating  int        `json:"rating"`
+	Comment string     `json:"comment"`
+	Photos  []string   `json:"photos,omitempty"`
+	OrderID *uuid.UUID `json:"order_id,omitempty"`
 }
 
-var phoneRegex = regexp.MustCompile(`^[0-9+][0-9\-\s]{7,18}$`)
+var (
+	phoneRegex   = regexp.MustCompile(`^[0-9+][0-9\-\s]{7,18}$`)
+	hexRegex     = regexp.MustCompile(`^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})$`)
+	hhmmRegex    = regexp.MustCompile(`^([01]\d|2[0-3]):[0-5]\d$`)
+	DefaultOperatingDays = []string{"Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"}
+)
 
 func ValidateCoordinates(lat, lng float64) error {
 	if math.IsNaN(lat) || math.IsInf(lat, 0) || math.IsNaN(lng) || math.IsInf(lng, 0) {
@@ -332,6 +373,37 @@ func ValidateReviewInput(rating int, comment string) error {
 		return fmt.Errorf("ulasan singkat maksimal 500 karakter")
 	}
 	return nil
+}
+
+func ValidateReviewPhotos(photos []string) error {
+	if len(photos) > 3 {
+		return fmt.Errorf("maksimal 3 foto per ulasan")
+	}
+	for _, p := range photos {
+		trimmed := strings.TrimSpace(p)
+		if trimmed == "" {
+			return fmt.Errorf("lampiran foto ulasan tidak valid")
+		}
+		if len(trimmed) > 350*1024 {
+			return fmt.Errorf("ukuran foto ulasan terlalu besar (maksimal ~250KB per foto)")
+		}
+		if !strings.HasPrefix(trimmed, "data:image/") && !strings.HasPrefix(trimmed, "https://") && !strings.HasPrefix(trimmed, "http://") {
+			return fmt.Errorf("format foto ulasan harus berupa gambar atau URL valid")
+		}
+	}
+	return nil
+}
+
+func ValidatePrimaryColorHex(raw string, fallback string) string {
+	trimmed := strings.TrimSpace(raw)
+	if hexRegex.MatchString(trimmed) {
+		return strings.ToUpper(trimmed)
+	}
+	return fallback
+}
+
+func ValidateOperatingTime(hhmm string) bool {
+	return hhmmRegex.MatchString(strings.TrimSpace(hhmm))
 }
 
 func requireLen(val, field string, minLen, maxLen int) error {

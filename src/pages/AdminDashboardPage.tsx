@@ -465,6 +465,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
     setErrorMsg(null);
     const payload: ProductFormPayload = {
       category_id: patch.category_id !== undefined ? patch.category_id : product.category_id,
+      venue_slug: patch.venue_slug ?? product.venue_slug,
       name: patch.name ?? product.name,
       slug: patch.slug ?? product.slug,
       description: patch.description ?? product.description,

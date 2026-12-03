@@ -455,14 +455,16 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
     setLoading(true);
     try {
-      registerDemoBuyer(
-        {
-          full_name: cleanName,
-          phone: normalizedPhone,
-          email: cleanEmail,
-        },
-        stayLoggedIn
-      );
+      if (IS_DEMO_MODE) {
+        registerDemoBuyer(
+          {
+            full_name: cleanName,
+            phone: normalizedPhone,
+            email: cleanEmail,
+          },
+          stayLoggedIn
+        );
+      }
       await apiClient.createAddress({
         label: addrLabel.trim() || 'Rumah',
         recipient_name: cleanName,
@@ -479,6 +481,12 @@ export const LoginPage: React.FC<LoginPageProps> = ({
         is_primary: true,
       });
       await onLoginSuccess();
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'Gagal menyimpan data pendaftaran dan alamat COD. Silakan coba lagi.'
+      );
     } finally {
       setLoading(false);
     }

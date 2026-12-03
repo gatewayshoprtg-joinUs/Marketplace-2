@@ -1146,9 +1146,9 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
                   <div className="flex items-center gap-1.5 font-bold text-zinc-900">
                     <Truck className="w-4 h-4 text-teal-800" />
                     <span>
-                      {quote.route_distance_km != null
-                        ? `Jarak Rute Jalan: ${quote.route_distance_km} km`
-                        : 'Ongkir Perlu Konfirmasi Admin'}
+                      {quote.shipping_status === 'pending_confirmation'
+                        ? 'Ongkir Perlu Konfirmasi Admin'
+                        : 'Estimasi Ongkos Kirim COD'}
                     </span>
                   </div>
                   <p className="text-zinc-600 leading-relaxed">

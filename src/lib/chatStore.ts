@@ -182,7 +182,29 @@ function saveThreadsRaw(threads: ChatThread[]): void {
     );
     window.localStorage.setItem(CHAT_SEED_INITIALIZED_KEY, '1');
   } catch {
-    // Abaikan jika penyimpanan penuh
+    // Jika penyimpanan penuh, pangkas histori pesan pada utas lama yang sudah terbaca lalu coba simpan ulang sekali
+    try {
+      const sortedByRecent = [...threads].sort(
+        (a, b) =>
+          new Date(b.last_message_at).getTime() -
+          new Date(a.last_message_at).getTime()
+      );
+      const pruned = sortedByRecent.map((t, idx) =>
+        idx >= 10 &&
+        t.unread_for_buyer === 0 &&
+        t.unread_for_admin === 0 &&
+        t.messages.length > 5
+          ? { ...t, messages: t.messages.slice(-5) }
+          : t
+      );
+      window.localStorage.setItem(
+        CHAT_THREADS_STORAGE_KEY,
+        JSON.stringify(pruned)
+      );
+      window.localStorage.setItem(CHAT_SEED_INITIALIZED_KEY, '1');
+    } catch {
+      // Abaikan bila kuota benar-benar habis
+    }
   }
   notifyChatUpdated();
 }
