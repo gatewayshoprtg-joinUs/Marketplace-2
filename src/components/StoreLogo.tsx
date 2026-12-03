@@ -11,7 +11,7 @@ interface StoreLogoProps {
 export const StoreLogo: React.FC<StoreLogoProps> = ({
   logoUrl,
   logoText = 'Pasar Lokal',
-  primaryColor = '#0F4C46',
+  primaryColor = '#356B65',
   size = 'lg',
   className = '',
 }) => {

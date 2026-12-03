@@ -504,7 +504,7 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
     }
   };
 
-  const accent = accentColor || '#0F4C46';
+  const accent = accentColor || '#356B65';
 
   return (
     <div className="space-y-5">

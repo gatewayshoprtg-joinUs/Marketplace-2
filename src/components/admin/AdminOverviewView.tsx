@@ -34,12 +34,12 @@ interface AdminOverviewViewProps {
 }
 
 const PIPELINE_STAGES: { status: OrderStatus; label: string; barColor: string }[] = [
-  { status: 'menunggu_konfirmasi', label: 'Menunggu', barColor: '#D97706' },
-  { status: 'dikonfirmasi', label: 'Dikonfirmasi', barColor: '#0F4C46' },
-  { status: 'disiapkan', label: 'Disiapkan', barColor: '#4F46E5' },
-  { status: 'dalam_pengantaran', label: 'Diantar Kurir', barColor: '#0284C7' },
-  { status: 'selesai', label: 'Selesai COD', barColor: '#16A34A' },
-  { status: 'dibatalkan', label: 'Dibatalkan', barColor: '#BE123C' },
+  { status: 'menunggu_konfirmasi', label: 'Menunggu', barColor: '#C27A22' },
+  { status: 'dikonfirmasi', label: 'Dikonfirmasi', barColor: '#356B65' },
+  { status: 'disiapkan', label: 'Disiapkan', barColor: '#5E629C' },
+  { status: 'dalam_pengantaran', label: 'Diantar Kurir', barColor: '#3F7499' },
+  { status: 'selesai', label: 'Selesai COD', barColor: '#467D5C' },
+  { status: 'dibatalkan', label: 'Dibatalkan', barColor: '#A64D5E' },
 ];
 
 export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
@@ -190,24 +190,30 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
       {/* Live Indikator Pengunjung & Pembeli Aktif Real-Time */}
       <section
         aria-label="Indikator pembeli aktif di toko"
-        className="rounded-xl bg-white border border-zinc-200 p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4"
+        className="rounded-xl bg-white border border-zinc-200/80 p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4"
       >
         <div className="flex items-start sm:items-center gap-3.5">
           <div
             className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border ${
               activeBuyersCount > 0
-                ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                : 'border-zinc-200 bg-stone-50 text-zinc-600'
+                ? 'border-emerald-200/80 bg-emerald-50/70 text-emerald-700'
+                : 'border-zinc-200/80 bg-stone-50 text-zinc-600'
             }`}
           >
             <Users className="w-5 h-5" />
           </div>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
+                  livePresence?.connected
+                    ? 'bg-emerald-50/80 border-emerald-200/80 text-emerald-800'
+                    : 'bg-amber-50/80 border-amber-200/80 text-amber-800'
+                }`}
+              >
                 <span className="relative flex h-2 w-2" aria-hidden="true">
                   {livePresence?.connected && (
-                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60" />
                   )}
                   <span
                     className={`relative inline-flex h-2 w-2 rounded-full ${
@@ -243,10 +249,10 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
             activeRouteEntries.map(([routeKey, count]) => (
               <span
                 key={routeKey}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-stone-50 px-2.5 py-1.5 text-xs font-medium text-zinc-700"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200/80 bg-stone-50/80 px-2.5 py-1.5 text-xs font-medium text-zinc-700"
               >
                 <span>{PRESENCE_ROUTE_LABELS[routeKey] || routeKey}</span>
-                <span className="rounded bg-white px-1.5 py-0.5 text-[11px] font-bold text-zinc-900 tabular-nums border border-zinc-200/80">
+                <span className="rounded bg-white px-1.5 py-0.5 text-[11px] font-bold text-zinc-900 tabular-nums border border-zinc-200/70">
                   {count}
                 </span>
               </span>
@@ -499,7 +505,7 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
                           (metrics.completedProductRev / metrics.totalSales) * 400
                         }
                         height="20"
-                        fill={accentColor || '#0F4C46'}
+                        fill={accentColor || '#356B65'}
                       />
                       <rect
                         x={
@@ -510,7 +516,7 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
                           (metrics.completedShippingRev / metrics.totalSales) * 400
                         }
                         height="20"
-                        fill="#18181B"
+                        fill="#3F4752"
                       />
                     </>
                   )}
@@ -519,12 +525,12 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
                   <span className="inline-flex items-center gap-1.5">
                     <span
                       className="w-2.5 h-2.5 rounded-xs inline-block"
-                      style={{ backgroundColor: accentColor || '#0F4C46' }}
+                      style={{ backgroundColor: accentColor || '#356B65' }}
                     />
                     Penjualan Produk
                   </span>
                   <span className="inline-flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-xs inline-block bg-zinc-900" />
+                    <span className="w-2.5 h-2.5 rounded-xs inline-block bg-slate-600" />
                     Ongkir Pengantaran
                   </span>
                 </div>
@@ -572,7 +578,7 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
                     type="button"
                     onClick={() => onNavigateTab('orders')}
                     className="text-xs font-semibold hover:underline"
-                    style={{ color: accentColor || '#0F4C46' }}
+                    style={{ color: accentColor || '#356B65' }}
                   >
                     Lihat semua
                   </button>
@@ -606,7 +612,7 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
                         type="button"
                         disabled={busyOrderId === ord.id}
                         onClick={() => handleConfirmPending(ord.id)}
-                        style={{ backgroundColor: accentColor || '#0F4C46' }}
+                        style={{ backgroundColor: accentColor || '#356B65' }}
                         className="rounded-lg px-3 py-1.5 text-xs font-semibold text-white hover:opacity-95 disabled:opacity-50 whitespace-nowrap shrink-0 min-h-[34px]"
                       >
                         {busyOrderId === ord.id ? 'Memproses...' : 'Konfirmasi'}
@@ -880,7 +886,7 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
                             className="h-full rounded-full"
                             style={{
                               width: `${barPct}%`,
-                              backgroundColor: accentColor || '#0F4C46',
+                              backgroundColor: accentColor || '#356B65',
                             }}
                           />
                         </div>

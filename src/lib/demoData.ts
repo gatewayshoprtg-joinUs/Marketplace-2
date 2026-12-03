@@ -15,7 +15,7 @@ export const DEMO_STORE_SETTINGS: StoreSettingsAdmin = {
   store_name: 'Pasar Lokal',
   logo_text: 'Pasar Lokal',
   logo_url: '',
-  primary_color: '#0F4C46',
+  primary_color: '#356B65',
   whatsapp_number: '081200000000',
   store_address: 'Jl. Pasar Baru No. 8, Kecamatan Kota',
   regency_name: 'Kabupaten Sleman',

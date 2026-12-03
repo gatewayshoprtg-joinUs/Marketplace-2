@@ -848,7 +848,7 @@ export default function App() {
   const isDedicatedAdminView = route === 'admin' && profile?.role === 'admin';
 
   return (
-    <div className="min-h-dvh flex flex-col bg-[#F7F7F5] text-zinc-900 overflow-x-clip">
+    <div className="min-h-dvh flex flex-col bg-[#F8F8F6] text-zinc-900 overflow-x-clip">
       {!splashDismissed && (
         <SplashScreen storeConfig={storeConfig} fadingOut={splashFading} />
       )}

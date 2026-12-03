@@ -28,24 +28,24 @@ export interface CategoryTheme {
 
 // Setiap kategori punya warna sendiri agar thumbnail & ikon mudah dikenali sekilas.
 const THEMES: Record<string, CategoryTheme> = {
-  wheat: { from: '#FDE68A', to: '#F59E0B', ink: '#78430a' },
-  drumstick: { from: '#FECDD3', to: '#F43F5E', ink: '#881337' },
-  leaf: { from: '#A7F3D0', to: '#10B981', ink: '#065f46' },
-  flame: { from: '#FED7AA', to: '#F97316', ink: '#7c2d12' },
-  egg: { from: '#FEF08A', to: '#EAB308', ink: '#713f12' },
-  shirt: { from: '#E0E7FF', to: '#6366F1', ink: '#312E81' },
-  smartphone: { from: '#DBEAFE', to: '#3B82F6', ink: '#1E3A8A' },
-  sparkles: { from: '#FCE7F3', to: '#EC4899', ink: '#831843' },
-  tag: { from: '#FEF3C7', to: '#D97706', ink: '#78350F' },
-  'shopping-bag': { from: '#F3E8FF', to: '#9333EA', ink: '#581C87' },
-  'cup-soda': { from: '#CFFAFE', to: '#06B6D4', ink: '#164E63' },
-  cookie: { from: '#FFEDD5', to: '#EA580C', ink: '#7C2D12' },
-  coffee: { from: '#E7E5E4', to: '#78716C', ink: '#292524' },
-  utensils: { from: '#FFE4E6', to: '#E11D48', ink: '#881337' },
-  store: { from: '#CCFBF1', to: '#0D9488', ink: '#134E4A' },
-  building: { from: '#E2E8F0', to: '#475569', ink: '#0F172A' },
-  'shopping-basket': { from: '#DCFCE7', to: '#16A34A', ink: '#14532D' },
-  package: { from: '#99F6E4', to: '#14B8A6', ink: '#115e59' },
+  wheat: { from: '#F4EAD2', to: '#DFBE7E', ink: '#6B4D1C' },
+  drumstick: { from: '#F5E0E3', to: '#DC9EA7', ink: '#783641' },
+  leaf: { from: '#DCEEE4', to: '#9DC9B3', ink: '#295742' },
+  flame: { from: '#F5E5D8', to: '#DFAA84', ink: '#734022' },
+  egg: { from: '#F4EED2', to: '#DDD08B', ink: '#61551E' },
+  shirt: { from: '#E5E7F5', to: '#B0B8DF', ink: '#39406E' },
+  smartphone: { from: '#E1EAF4', to: '#A6C0DF', ink: '#2D486B' },
+  sparkles: { from: '#F3E3EC', to: '#D8A7C3', ink: '#6F3457' },
+  tag: { from: '#F4ECD9', to: '#D6B97D', ink: '#694F1E' },
+  'shopping-bag': { from: '#ECE4F3', to: '#C1ACDB', ink: '#4D376B' },
+  'cup-soda': { from: '#DFF0F2', to: '#9CCCD4', ink: '#27555E' },
+  cookie: { from: '#F4E6DC', to: '#D8AD90', ink: '#6D4227' },
+  coffee: { from: '#EAE8E4', to: '#C2BDB4', ink: '#3D3934' },
+  utensils: { from: '#F4E2E5', to: '#D9A4AE', ink: '#703540' },
+  store: { from: '#DFECEA', to: '#9CC6BF', ink: '#2B5650' },
+  building: { from: '#E6E9EE', to: '#B3BCC9', ink: '#333D4B' },
+  'shopping-basket': { from: '#E1EFE4', to: '#A2CBAE', ink: '#2B5738' },
+  package: { from: '#E1EEEC', to: '#A2C8C2', ink: '#2D5852' },
 };
 
 export function getCategoryTheme(iconName?: string): CategoryTheme {
@@ -112,7 +112,7 @@ export const CategoryTile: React.FC<CategoryTileProps> = ({
         height: size,
         backgroundImage: `linear-gradient(145deg, ${t.from}, ${t.to})`,
         color: t.ink,
-        boxShadow: `0 8px 18px -8px ${t.to}`,
+        boxShadow: '0 4px 12px -6px rgb(24 24 27 / 0.14)',
       }}
       className={`inline-flex shrink-0 items-center justify-center ${round ? 'rounded-full' : 'rounded-2xl'} ${className}`}
     >

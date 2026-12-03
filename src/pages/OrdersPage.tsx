@@ -240,8 +240,8 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
   const onOrdersUpdatedRef = useRef(onOrdersUpdated);
   onOrdersUpdatedRef.current = onOrdersUpdated;
 
-  const primary = storeConfig.primary_color || '#0F4C46';
-  const gradient = `linear-gradient(135deg, ${shade(primary, 0.14)} 0%, ${primary} 45%, ${shade(primary, -0.3)} 100%)`;
+  const primary = storeConfig.primary_color || '#356B65';
+  const gradient = `linear-gradient(135deg, ${shade(primary, 0.16)} 0%, ${primary} 52%, ${shade(primary, -0.18)} 100%)`;
 
   const applySelected = (o: Order | null) => {
     selectedIdRef.current = o?.id ?? null;

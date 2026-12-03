@@ -249,6 +249,7 @@ function sweepStaleChunk(): void {
 async function startServer(): Promise<void> {
   const app = express();
   app.use(express.json({ limit: '32kb' }));
+  app.use(express.text({ type: 'text/plain', limit: '4kb' }));
 
   // Endpoint snapshot presence real-time O(1)
   app.get('/api/presence', (_req, res) => {
@@ -277,13 +278,39 @@ async function startServer(): Promise<void> {
   });
 
   app.post('/api/presence/leave', (req, res) => {
-    const body = (req.body || {}) as { clientId?: unknown };
+    let body = req.body as { clientId?: unknown } | string | undefined;
+    if (typeof body === 'string') {
+      try {
+        body = JSON.parse(body) as { clientId?: unknown };
+      } catch {
+        body = undefined;
+      }
+    }
     const clientId =
-      typeof body.clientId === 'string' ? body.clientId.trim().slice(0, 80) : '';
+      body && typeof body === 'object' && typeof body.clientId === 'string'
+        ? body.clientId.trim().slice(0, 80)
+        : '';
     if (clientId) {
       removeSessionById(clientId);
     }
     res.status(204).end();
+  });
+
+  app.get('/catatan-persiapan-rilis.txt', (_req, res) => {
+    const releaseNotesPath = path.resolve(
+      __dirname,
+      '.aistudio/artifacts/brain/609510f8-7593-40ff-a58f-12f649c0fe49/catatan_persiapan_rilis.txt'
+    );
+    if (!fs.existsSync(releaseNotesPath)) {
+      res.status(404).type('text/plain; charset=utf-8').send('File catatan rilis tidak ditemukan.');
+      return;
+    }
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader(
+      'Content-Disposition',
+      'attachment; filename="catatan-persiapan-rilis.txt"'
+    );
+    res.sendFile(releaseNotesPath);
   });
 
   const server = http.createServer(app);
@@ -379,6 +406,8 @@ async function startServer(): Promise<void> {
     });
   });
 
+  const isProd = process.env.NODE_ENV === 'production';
+
   server.on('upgrade', (req, socket, head) => {
     try {
       const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
@@ -386,9 +415,11 @@ async function startServer(): Promise<void> {
         wss.handleUpgrade(req, socket, head, (ws) => {
           wss.emit('connection', ws, req);
         });
+      } else if (isProd) {
+        socket.destroy();
       }
     } catch {
-      // Ignore malformed upgrade URLs
+      if (isProd) socket.destroy();
     }
   });
 
@@ -401,7 +432,6 @@ async function startServer(): Promise<void> {
     clearInterval(sweepTimer);
   });
 
-  const isProd = process.env.NODE_ENV === 'production';
   if (!isProd) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({

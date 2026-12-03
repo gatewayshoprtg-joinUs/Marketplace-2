@@ -81,77 +81,77 @@ export interface VenueTheme {
 }
 
 const DEFAULT_VENUE_THEME: VenueTheme = {
-  from: '#14B8A6',
-  to: '#0F766E',
-  ink: '#0F766E',
-  bgSoft: '#F0FDFA',
-  border: '#99F6E4',
-  borderActive: '#0D9488',
-  shadowGlow: 'rgba(13, 148, 136, 0.28)',
+  from: '#4B8880',
+  to: '#356B65',
+  ink: '#2F605A',
+  bgSoft: '#F3F8F7',
+  border: '#CFE1DF',
+  borderActive: '#356B65',
+  shadowGlow: 'rgba(53, 107, 101, 0.14)',
 };
 
 const VENUE_THEMES: Record<string, VenueTheme> = {
-  // Pasar Inpres: Botanical Emerald
+  // Pasar Inpres: Soft Botanical Sage
   store: {
-    from: '#10B981',
-    to: '#047857',
-    ink: '#047857',
-    bgSoft: '#ECFDF5',
-    border: '#A7F3D0',
-    borderActive: '#059669',
-    shadowGlow: 'rgba(5, 150, 105, 0.28)',
+    from: '#4B8B74',
+    to: '#356B57',
+    ink: '#2F614E',
+    bgSoft: '#F3F8F6',
+    border: '#CFE3DA',
+    borderActive: '#4B8B74',
+    shadowGlow: 'rgba(53, 107, 87, 0.14)',
   },
-  // Mall: Urban Indigo
+  // Mall: Muted Slate Indigo
   building: {
-    from: '#6366F1',
-    to: '#4338CA',
-    ink: '#4338CA',
-    bgSoft: '#EEF2FF',
-    border: '#C7D2FE',
-    borderActive: '#4F46E5',
-    shadowGlow: 'rgba(79, 70, 229, 0.28)',
+    from: '#636CA6',
+    to: '#4A5286',
+    ink: '#444C7E',
+    bgSoft: '#F4F5FA',
+    border: '#D5D9EE',
+    borderActive: '#636CA6',
+    shadowGlow: 'rgba(74, 82, 134, 0.14)',
   },
-  // Rombengan: Warm Ochre Amber
+  // Rombengan: Warm Muted Ochre
   tag: {
-    from: '#F59E0B',
-    to: '#B45309',
-    ink: '#B45309',
-    bgSoft: '#FFFBEB',
-    border: '#FDE68A',
-    borderActive: '#D97706',
-    shadowGlow: 'rgba(217, 119, 6, 0.26)',
+    from: '#BD8B48',
+    to: '#966A31',
+    ink: '#855C27',
+    bgSoft: '#FAF7F0',
+    border: '#EADBC0',
+    borderActive: '#B4823F',
+    shadowGlow: 'rgba(150, 106, 49, 0.14)',
   },
-  // Mini Market: Fresh Cerulean
+  // Mini Market: Calm Slate Cerulean
   'shopping-basket': {
-    from: '#0EA5E9',
-    to: '#0369A1',
-    ink: '#0369A1',
-    bgSoft: '#F0F9FF',
-    border: '#BAE6FD',
-    borderActive: '#0284C7',
-    shadowGlow: 'rgba(2, 132, 199, 0.26)',
+    from: '#4B88A6',
+    to: '#366984',
+    ink: '#2F5E77',
+    bgSoft: '#F2F7FA',
+    border: '#CBE0EC',
+    borderActive: '#4B88A6',
+    shadowGlow: 'rgba(54, 105, 132, 0.14)',
   },
-  // Kios: Warm Terracotta
+  // Kios: Soft Warm Clay
   coffee: {
-    from: '#F97316',
-    to: '#C2410C',
-    ink: '#C2410C',
-    bgSoft: '#FFF7ED',
-    border: '#FED7AA',
-    borderActive: '#EA580C',
-    shadowGlow: 'rgba(234, 88, 12, 0.26)',
+    from: '#BA7550',
+    to: '#965938',
+    ink: '#874E2F',
+    bgSoft: '#FAF5F2',
+    border: '#EAD3C7',
+    borderActive: '#B26E4A',
+    shadowGlow: 'rgba(150, 89, 56, 0.14)',
   },
-  // Kuliner & Jajanan: Coral Rose
+  // Kuliner & Jajanan: Dusty Rose
   utensils: {
-    from: '#F43F5E',
-    to: '#BE123C',
-    ink: '#BE123C',
-    bgSoft: '#FFF1F2',
-    border: '#FECDD3',
-    borderActive: '#E11D48',
-    shadowGlow: 'rgba(225, 29, 72, 0.26)',
+    from: '#B66373',
+    to: '#934857',
+    ink: '#853F4E',
+    bgSoft: '#FAF3F5',
+    border: '#E9CED4',
+    borderActive: '#AF5D6D',
+    shadowGlow: 'rgba(147, 72, 87, 0.14)',
   },
-  // Lokasi Lainnya: Deep Teal
+  // Lokasi Lainnya: Calm Sage Teal
   'map-pin': DEFAULT_VENUE_THEME,
 };
 

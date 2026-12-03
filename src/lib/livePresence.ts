@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { isSupabaseConfigured, supabase } from './supabase';
 
 export interface LivePresenceState {
@@ -18,19 +18,26 @@ const BUYER_HEARTBEAT_BASE_MS = 30_000;
 const BUYER_HEARTBEAT_JITTER_MS = 4_000;
 const BACKGROUND_GRACE_MS = 15_000;
 
+// ID unik per muatan halaman agar beacon `leave` saat reload (F5) tidak menghapus sesi halaman baru
+const PAGE_INSTANCE_SUFFIX =
+  typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID().slice(0, 8)
+    : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+
 function getOrCreateTabClientId(): string {
   if (typeof window === 'undefined') return 'ssr';
   try {
-    const existing = window.sessionStorage.getItem(TAB_CLIENT_ID_KEY);
-    if (existing) return existing;
-    const generated =
-      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-        ? `tab-${crypto.randomUUID()}`
-        : `tab-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-    window.sessionStorage.setItem(TAB_CLIENT_ID_KEY, generated);
-    return generated;
+    let base = window.sessionStorage.getItem(TAB_CLIENT_ID_KEY);
+    if (!base) {
+      base =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? `tab-${crypto.randomUUID().slice(0, 18)}`
+          : `tab-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+      window.sessionStorage.setItem(TAB_CLIENT_ID_KEY, base);
+    }
+    return `${base}:${PAGE_INSTANCE_SUFFIX}`;
   } catch {
-    return `tab-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    return `tab-${PAGE_INSTANCE_SUFFIX}`;
   }
 }
 
@@ -54,6 +61,7 @@ export const PRESENCE_ROUTE_LABELS: Record<string, string> = {
  * Melaporkan sesi pembeli yang sedang aktif membuka etalase toko ke server real-time.
  * Hemat kuota & baterai: heartbeat tiap ~30 detik dengan jitter acak dan otomatis
  * berhenti/tidur saat tab di-minimize atau layar ponsel mati.
+ * Perpindahan halaman mengirim pembaruan route inkremental tanpa memutus WebSocket.
  */
 export function useReportBuyerPresence({
   enabled,
@@ -64,8 +72,18 @@ export function useReportBuyerPresence({
   route: string;
   userId?: string | null;
 }): void {
+  const routeRef = useRef(route);
+  const userIdRef = useRef(userId);
+  const syncRouteUpdateRef = useRef<(() => void) | null>(null);
+
+  routeRef.current = route;
+  userIdRef.current = userId;
+
   useEffect(() => {
-    if (!enabled || typeof window === 'undefined') return;
+    if (!enabled || typeof window === 'undefined') {
+      syncRouteUpdateRef.current = null;
+      return;
+    }
 
     const clientId = getOrCreateTabClientId();
     const wsUrl = getPresenceWsUrl();
@@ -82,6 +100,9 @@ export function useReportBuyerPresence({
     let backgroundTimer: number | null = null;
     let reconnectAttempts = 0;
 
+    let sbChannel: ReturnType<NonNullable<typeof supabase>['channel']> | null = null;
+    let sbSubscribed = false;
+
     const sendPayload = (type: 'hello' | 'heartbeat' | 'bye') => {
       if (ws && ws.readyState === WebSocket.OPEN) {
         try {
@@ -90,7 +111,7 @@ export function useReportBuyerPresence({
               type,
               clientId,
               role: 'buyer',
-              route,
+              route: routeRef.current,
             })
           );
         } catch {
@@ -108,12 +129,24 @@ export function useReportBuyerPresence({
           body: JSON.stringify({
             clientId,
             role: 'buyer',
-            route,
+            route: routeRef.current,
           }),
           keepalive: true,
         });
       } catch {
         // Ignore network errors when offline
+      }
+    };
+
+    const trackSupabasePresence = () => {
+      if (sbChannel && sbSubscribed && !isSuspendedHidden && !disposed) {
+        void sbChannel.track({
+          clientId,
+          userId: userIdRef.current || null,
+          role: 'buyer',
+          route: routeRef.current,
+          online_at: new Date().toISOString(),
+        });
       }
     };
 
@@ -213,6 +246,16 @@ export function useReportBuyerPresence({
       };
     };
 
+    syncRouteUpdateRef.current = () => {
+      if (disposed || isSuspendedHidden) return;
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        sendPayload('heartbeat');
+      } else if (httpFallbackTimer !== null) {
+        void sendHttpPing();
+      }
+      trackSupabasePresence();
+    };
+
     if (!isSuspendedHidden) {
       connectWs();
     }
@@ -230,6 +273,9 @@ export function useReportBuyerPresence({
           if (document.visibilityState === 'hidden' && !disposed) {
             isSuspendedHidden = true;
             closeActiveConnection(true);
+            if (sbChannel && sbSubscribed) {
+              void sbChannel.untrack();
+            }
           }
         }, BACKGROUND_GRACE_MS);
       } else {
@@ -244,6 +290,7 @@ export function useReportBuyerPresence({
         } else {
           sendPayload('heartbeat');
         }
+        trackSupabasePresence();
       }
     };
 
@@ -256,26 +303,23 @@ export function useReportBuyerPresence({
     window.addEventListener('beforeunload', handleUnload);
 
     // Optional Supabase Realtime Presence channel for static CDN deployments without Express WS
-    let sbChannel: ReturnType<NonNullable<typeof supabase>['channel']> | null = null;
-    if (isSupabaseConfigured && supabase && !isSuspendedHidden) {
+    if (isSupabaseConfigured && supabase) {
       sbChannel = supabase.channel(PRESENCE_CHANNEL_NAME, {
         config: { presence: { key: clientId } },
       });
       sbChannel.subscribe((status) => {
-        if (status === 'SUBSCRIBED' && sbChannel) {
-          void sbChannel.track({
-            clientId,
-            userId: userId || null,
-            role: 'buyer',
-            route,
-            online_at: new Date().toISOString(),
-          });
+        if (status === 'SUBSCRIBED') {
+          sbSubscribed = true;
+          trackSupabasePresence();
+        } else {
+          sbSubscribed = false;
         }
       });
     }
 
     return () => {
       disposed = true;
+      syncRouteUpdateRef.current = null;
       document.removeEventListener('visibilitychange', handleVisibility);
       window.removeEventListener('pagehide', handleUnload);
       window.removeEventListener('beforeunload', handleUnload);
@@ -287,6 +331,12 @@ export function useReportBuyerPresence({
         void supabase.removeChannel(sbChannel);
       }
     };
+  }, [enabled]);
+
+  // Pembaruan rute/user inkremental tanpa memutus WebSocket
+  useEffect(() => {
+    if (!enabled) return;
+    syncRouteUpdateRef.current?.();
   }, [enabled, route, userId]);
 }
 
@@ -344,7 +394,7 @@ export function useLiveStorePresence({
     };
 
     const fetchHttpSnapshot = async () => {
-      if (document.visibilityState === 'hidden') return;
+      if (document.visibilityState === 'hidden' || disposed) return;
       try {
         const res = await fetch('/api/presence', { cache: 'no-store' });
         if (!res.ok) return;
@@ -374,8 +424,32 @@ export function useLiveStorePresence({
       }
     };
 
+    const sendAdminHello = () => {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        try {
+          ws.send(
+            JSON.stringify({
+              type: 'hello',
+              clientId: adminClientId,
+              role: 'admin',
+              route: 'admin',
+            })
+          );
+        } catch {
+          // Ignore
+        }
+      }
+    };
+
     const connectWs = () => {
       if (disposed || !wsUrl) return;
+      if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
+        return;
+      }
+      if (reconnectTimer !== null) {
+        window.clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
       try {
         ws = new WebSocket(wsUrl);
       } catch {
@@ -387,18 +461,7 @@ export function useLiveStorePresence({
         wsConnected = true;
         reconnectAttempts = 0;
         stopPollingFallback();
-        try {
-          ws?.send(
-            JSON.stringify({
-              type: 'hello',
-              clientId: adminClientId,
-              role: 'admin',
-              route: 'admin',
-            })
-          );
-        } catch {
-          // Ignore
-        }
+        sendAdminHello();
       };
 
       ws.onmessage = (event) => {
@@ -427,7 +490,21 @@ export function useLiveStorePresence({
       };
     };
 
+    // Sinkronisasi awal instan via HTTP sambil menunggu handshake WebSocket
+    void fetchHttpSnapshot();
     connectWs();
+
+    const handleVisibility = () => {
+      if (disposed || document.visibilityState !== 'visible') return;
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        sendAdminHello();
+      } else {
+        connectWs();
+        void fetchHttpSnapshot();
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibility);
 
     heartbeatTimer = window.setInterval(() => {
       if (document.visibilityState === 'hidden') return;
@@ -486,11 +563,13 @@ export function useLiveStorePresence({
 
     return () => {
       disposed = true;
+      document.removeEventListener('visibilitychange', handleVisibility);
       if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
       if (heartbeatTimer !== null) window.clearInterval(heartbeatTimer);
       stopPollingFallback();
       if (ws) {
         try {
+          ws.onclose = null;
           ws.send(JSON.stringify({ type: 'bye', clientId: adminClientId }));
           ws.close(1000, 'cleanup');
         } catch {

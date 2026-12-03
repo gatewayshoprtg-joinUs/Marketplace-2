@@ -7,8 +7,6 @@ import React, {
   useState,
 } from 'react';
 import {
-  ArrowLeft,
-  ChevronLeft,
   ChevronRight,
   Compass,
   MessageCircle,
@@ -131,21 +129,11 @@ export const HomePage: React.FC<HomePageProps> = ({
   const [showFilters, setShowFilters] = useState(false);
   const [sortBy, setSortBy] = useState<SortKey>('featured');
 
-  const accent = storeConfig.primary_color || '#0F4C46';
+  const accent = storeConfig.primary_color || '#356B65';
 
   const heroSearchRef = useRef<HTMLDivElement>(null);
   const catalogSectionRef = useRef<HTMLDivElement>(null);
-  const categoryTrackRef = useRef<HTMLDivElement>(null);
   const [showStickyBar, setShowStickyBar] = useState(false);
-
-  const scrollCategoryTrack = useCallback((direction: 'left' | 'right') => {
-    const el = categoryTrackRef.current;
-    if (!el) return;
-    el.scrollBy({
-      left: direction === 'left' ? -280 : 280,
-      behavior: 'smooth',
-    });
-  }, []);
 
   useEffect(() => {
     const el = heroSearchRef.current;
@@ -432,7 +420,7 @@ export const HomePage: React.FC<HomePageProps> = ({
               <MessageCircle className="w-[18px] h-[18px]" />
               <CountBadge
                 count={unreadChatCount}
-                className="min-w-[16px] h-[16px] px-1 text-[11px] leading-none bg-rose-600 ring-2 ring-white"
+                className="min-w-[16px] h-[16px] px-1 text-[11px] leading-none bg-rose-500 ring-2 ring-white"
               />
             </button>
           )}
@@ -457,7 +445,7 @@ export const HomePage: React.FC<HomePageProps> = ({
             <ShoppingCart className="w-[18px] h-[18px]" />
             <CountBadge
               count={cartCount}
-              className="min-w-[16px] h-[16px] px-1 text-[11px] leading-none bg-rose-600 ring-2 ring-white"
+              className="min-w-[16px] h-[16px] px-1 text-[11px] leading-none bg-rose-500 ring-2 ring-white"
             />
           </button>
         </div>
@@ -502,7 +490,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                   <MessageCircle className="w-5 h-5 text-white" />
                   <CountBadge
                     count={unreadChatCount}
-                    className="min-w-[17px] h-[17px] px-1 text-[11px] leading-none bg-rose-600 ring-2 ring-[color:var(--accent)]"
+                    className="min-w-[17px] h-[17px] px-1 text-[11px] leading-none bg-rose-500 ring-2 ring-[color:var(--accent)]"
                   />
                 </button>
               )}
@@ -525,7 +513,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                 <ShoppingCart className="w-5 h-5 text-white" />
                 <CountBadge
                   count={cartCount}
-                  className="min-w-[17px] h-[17px] px-1 text-[11px] leading-none bg-rose-600 ring-2 ring-[color:var(--accent)]"
+                  className="min-w-[17px] h-[17px] px-1 text-[11px] leading-none bg-rose-500 ring-2 ring-[color:var(--accent)]"
                 />
               </button>
             </div>
@@ -604,76 +592,62 @@ export const HomePage: React.FC<HomePageProps> = ({
 
       {/* Konten Beranda: Pilih Tujuan Belanja -> Banner -> Produk */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-3.5 space-y-4">
-        {/* 2. Pilih Tujuan Belanja (Snap-scroll Horizontal Cards <= 76px) */}
+        {/* 2. Pilih Tujuan Belanja (Grid Responsif Tanpa Terpotong) */}
         <section aria-label="Pilih tujuan belanja" className="space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-display text-[16px] font-semibold text-zinc-900">
               Pilih Tujuan Belanja
             </h2>
-            {activeVenue ? (
+            <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
-                onClick={() => changeVenue('')}
-                className="inline-flex items-center gap-1 text-[13px] font-semibold text-brand-deep hover:underline whitespace-nowrap shrink-0 min-h-[44px] px-1"
-              >
-                <ArrowLeft className="w-3.5 h-3.5" />
-                <span>Semua</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={onOpenCategories}
-                className="inline-flex items-center gap-0.5 text-[13px] font-semibold text-brand-deep hover:underline whitespace-nowrap shrink-0 min-h-[44px] px-1"
-              >
-                <span>Semua</span>
-                <ChevronRight className="w-4 h-4" />
-              </button>
-            )}
-          </div>
-
-          <div className="-mx-4 px-4 sm:mx-0 sm:px-0 flex gap-2.5 overflow-x-auto snap-x snap-mandatory no-scrollbar pb-0.5">
-            {/* Chip Semua Tujuan */}
-            <button
-              type="button"
-              onClick={() => handleSelectVenueTile('')}
-              aria-pressed={selectedVenue === ''}
-              style={
-                selectedVenue === ''
-                  ? {
-                      borderColor: accent,
-                      backgroundColor: 'var(--brand-soft)',
-                    }
-                  : undefined
-              }
-              className={`snap-start shrink-0 h-[64px] max-h-[76px] inline-flex items-center gap-2.5 rounded-[14px] border px-3 py-2 text-left transition-all duration-150 active:scale-[0.98] ${
-                selectedVenue === ''
-                  ? 'shadow-card'
-                  : 'border-zinc-200/90 bg-white hover:bg-stone-50'
-              }`}
-            >
-              <span
+                onClick={() => handleSelectVenueTile('')}
+                aria-pressed={selectedVenue === ''}
                 style={
                   selectedVenue === ''
-                    ? { backgroundColor: accent, color: '#ffffff' }
-                    : {
+                    ? {
+                        borderColor: accent,
                         backgroundColor: 'var(--brand-soft)',
                         color: 'var(--brand-deep)',
                       }
+                    : undefined
                 }
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl"
+                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 text-[12px] font-semibold transition-colors duration-150 min-h-[40px] whitespace-nowrap ${
+                  selectedVenue === ''
+                    ? 'shadow-xs'
+                    : 'border-zinc-200/90 bg-white text-zinc-700 hover:bg-stone-50'
+                }`}
               >
-                <Compass className="w-5 h-5" strokeWidth={1.9} />
-              </span>
-              <span className="min-w-0">
-                <span className="block text-[14px] font-semibold text-zinc-900 leading-tight whitespace-nowrap">
-                  Semua Tujuan
-                </span>
-                <span className="block text-[11px] sm:text-[12px] text-zinc-500 mt-0.5 tabular-nums whitespace-nowrap">
-                  {venues.length} lokasi · {products.length} item
-                </span>
-              </span>
-            </button>
+                <Compass className="w-3.5 h-3.5 shrink-0" />
+                <span>Semua ({products.length})</span>
+              </button>
 
+              <button
+                type="button"
+                onClick={onOpenCategories}
+                className="inline-flex items-center gap-0.5 text-[12px] sm:text-[13px] font-semibold text-brand-deep hover:underline whitespace-nowrap shrink-0 min-h-[40px] px-1"
+              >
+                <span>Kategori</span>
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          <div
+            className={
+              venues.length <= 2
+                ? 'grid grid-cols-2 gap-2 sm:gap-2.5'
+                : venues.length === 3
+                ? 'grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-2.5'
+                : venues.length === 4
+                ? 'grid grid-cols-2 sm:grid-cols-2 md:grid-cols-4 gap-2 sm:gap-2.5'
+                : venues.length === 5
+                ? 'grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-2 sm:gap-2.5'
+                : venues.length === 6
+                ? 'grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-2 sm:gap-2.5'
+                : 'grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2 sm:gap-2.5'
+            }
+          >
             {venues.map((venue) => {
               const isActive = selectedVenue === venue.slug;
               const catTotal = venueStats.catCounts[venue.slug] || 0;
@@ -695,7 +669,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                         }
                       : undefined
                   }
-                  className={`snap-start shrink-0 h-[64px] max-h-[76px] inline-flex items-center gap-2.5 rounded-[14px] border px-3 py-2 text-left transition-all duration-150 active:scale-[0.98] ${
+                  className={`w-full min-w-0 min-h-[58px] h-full flex items-center gap-2 sm:gap-2.5 rounded-[14px] border px-2.5 sm:px-3 py-2 text-left transition-all duration-150 active:scale-[0.98] ${
                     isActive
                       ? 'shadow-card'
                       : 'border-zinc-200/90 bg-white hover:bg-stone-50'
@@ -714,21 +688,21 @@ export const HomePage: React.FC<HomePageProps> = ({
                             color: theme.ink,
                           }
                     }
-                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
+                    className={`flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-xl ${
                       isActive ? '' : 'border'
                     }`}
                   >
                     <VenueIcon
                       iconName={venue.icon_name}
-                      className="w-5 h-5"
+                      className="w-4 h-4 sm:w-5 sm:h-5"
                       strokeWidth={1.9}
                     />
                   </span>
-                  <span className="min-w-0">
-                    <span className="block text-[14px] font-semibold text-zinc-900 leading-tight whitespace-nowrap">
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[13px] font-semibold text-zinc-900 leading-tight line-clamp-2">
                       {venue.name}
                     </span>
-                    <span className="block text-[11px] sm:text-[12px] text-zinc-500 mt-0.5 tabular-nums whitespace-nowrap">
+                    <span className="block text-[11px] text-zinc-500 mt-0.5 tabular-nums truncate">
                       {catTotal} kat · {prodTotal} item
                     </span>
                   </span>
@@ -772,35 +746,12 @@ export const HomePage: React.FC<HomePageProps> = ({
                   Reset
                 </button>
               )}
-              {activeVenue && visibleCategories.length > 4 && (
-                <div className="hidden md:flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => scrollCategoryTrack('left')}
-                    aria-label="Geser kategori ke kiri"
-                    className="flex h-9 w-9 items-center justify-center rounded-xl border border-zinc-200 bg-white text-zinc-600 hover:bg-stone-50 hover:text-zinc-900"
-                  >
-                    <ChevronLeft className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => scrollCategoryTrack('right')}
-                    aria-label="Geser kategori ke kanan"
-                    className="flex h-9 w-9 items-center justify-center rounded-xl border border-zinc-200 bg-white text-zinc-600 hover:bg-stone-50 hover:text-zinc-900"
-                  >
-                    <ChevronRight className="w-4 h-4" />
-                  </button>
-                </div>
-              )}
             </div>
           </div>
 
           {/* Chip Kategori Terkait: hanya tampil setelah pengguna memilih salah satu tujuan belanja */}
           {activeVenue && visibleCategories.length > 0 && (
-            <div
-              ref={categoryTrackRef}
-              className="-mx-4 px-4 sm:mx-0 sm:px-0 flex items-center gap-2 overflow-x-auto snap-x snap-mandatory no-scrollbar scroll-smooth"
-            >
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => onCategoryChange('')}
@@ -810,13 +761,13 @@ export const HomePage: React.FC<HomePageProps> = ({
                     ? { backgroundColor: accent, borderColor: accent }
                     : undefined
                 }
-                className={`snap-start shrink-0 inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border px-3.5 py-2 text-[13px] font-semibold whitespace-nowrap transition-colors duration-150 ${
+                className={`max-w-full inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border px-3.5 py-2 text-[13px] font-semibold transition-colors duration-150 ${
                   selectedCategory === ''
                     ? 'text-white shadow-xs'
                     : 'border-zinc-200 bg-white text-zinc-700 hover:bg-stone-50'
                 }`}
               >
-                <span>Semua {activeVenue.name}</span>
+                <span className="truncate">Semua {activeVenue.name}</span>
               </button>
 
               {visibleCategories.map((cat) => {
@@ -833,7 +784,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                         ? { backgroundColor: accent, borderColor: accent }
                         : undefined
                     }
-                    className={`snap-start shrink-0 inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border px-3 py-2 text-[13px] font-semibold whitespace-nowrap transition-colors duration-150 ${
+                    className={`max-w-full inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border px-3 py-2 text-[13px] font-semibold transition-colors duration-150 ${
                       active
                         ? 'text-white shadow-xs'
                         : 'border-zinc-200 bg-white text-zinc-700 hover:bg-stone-50'
@@ -843,9 +794,9 @@ export const HomePage: React.FC<HomePageProps> = ({
                       iconName={cat.icon_name}
                       className={`w-4 h-4 shrink-0 ${active ? 'text-white' : 'text-brand-deep'}`}
                     />
-                    <span>{cat.name}</span>
+                    <span className="truncate">{cat.name}</span>
                     <span
-                      className={`text-[11px] tabular-nums ${
+                      className={`text-[11px] tabular-nums shrink-0 ${
                         active ? 'text-white/80' : 'text-zinc-400'
                       }`}
                     >

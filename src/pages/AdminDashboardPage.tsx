@@ -188,7 +188,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
   const rawColor = (settings?.primary_color || '').trim();
   const accentColor = /^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})$/.test(rawColor)
     ? rawColor
-    : '#0F4C46';
+    : '#356B65';
 
   const loadAdminData = useCallback(
     async (opts: boolean | { manual?: boolean; silent?: boolean } = false) => {
@@ -391,7 +391,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
 
   if (!profile || profile.role !== 'admin') {
     return (
-      <div className="min-h-dvh bg-[#F7F7F5] flex items-center justify-center p-4">
+      <div className="min-h-dvh bg-[#F8F8F6] flex items-center justify-center p-4">
         <div className="max-w-md w-full rounded-xl bg-white border border-rose-200 p-8 text-center space-y-3">
           <ShieldCheck className="w-10 h-10 text-rose-700 mx-auto" />
           <h1 className="font-display text-lg font-bold text-zinc-900">
@@ -780,7 +780,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
   );
 
   return (
-    <div className="min-h-dvh flex bg-[#F7F7F5] text-zinc-900 overflow-x-clip">
+    <div className="min-h-dvh flex bg-[#F8F8F6] text-zinc-900 overflow-x-clip">
       {/* Sidebar Desktop Tetap (256px) */}
       <aside className="hidden lg:block w-64 shrink-0 sticky top-0 h-dvh border-r border-zinc-200 bg-white">
         {renderSidebarContent(false)}
@@ -849,8 +849,8 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
               aria-label={`Live pembeli aktif di toko: ${livePresence.activeBuyers}`}
               className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs font-semibold transition-colors min-h-[40px] ${
                 livePresence.activeBuyers > 0
-                  ? 'border-emerald-200 bg-emerald-50 text-emerald-900 hover:bg-emerald-100/80'
-                  : 'border-zinc-200 bg-stone-50 text-zinc-700 hover:bg-stone-100'
+                  ? 'border-emerald-200/80 bg-emerald-50/70 text-emerald-800 hover:bg-emerald-50'
+                  : 'border-zinc-200/80 bg-stone-50/80 text-zinc-700 hover:bg-stone-100'
               }`}
             >
               <span className="relative flex h-2 w-2 shrink-0" aria-hidden="true">

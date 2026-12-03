@@ -11,7 +11,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
   storeConfig,
   fadingOut = false,
 }) => {
-  const accent = storeConfig.primary_color || '#0F4C46';
+  const accent = storeConfig.primary_color || '#356B65';
   const storeName = storeConfig.store_name || 'Pasar Lokal';
 
   return (
@@ -30,14 +30,14 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -bottom-24 left-0 h-72 w-72 rounded-full bg-amber-300/15 blur-3xl"
+        className="pointer-events-none absolute -bottom-24 left-0 h-72 w-72 rounded-full bg-white/10 blur-3xl"
       />
 
       <div className="h-6" />
 
       {/* Konten utama tengah */}
       <div className="relative flex flex-col items-center text-center animate-rise-in">
-        <div className="rounded-[2rem] bg-white p-3.5 shadow-[0_24px_60px_-15px_rgba(0,0,0,0.45)] ring-4 ring-white/20">
+        <div className="rounded-[2rem] bg-white p-3.5 shadow-[0_18px_45px_-18px_rgba(24,24,27,0.3)] ring-4 ring-white/15">
           <StoreLogo
             size="lg"
             logoUrl={storeConfig.logo_url}

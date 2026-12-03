@@ -43,7 +43,7 @@ export const ChatPopupModal: React.FC<ChatPopupModalProps> = ({
   onOpenOrder,
   onClose,
 }) => {
-  const accent = accentColor || '#0F4C46';
+  const accent = accentColor || '#356B65';
 
   useEffect(() => {
     if (!isOpen) return;

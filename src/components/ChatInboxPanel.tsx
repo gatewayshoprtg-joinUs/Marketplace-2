@@ -166,7 +166,7 @@ export const ChatInboxPanel: React.FC<ChatInboxPanelProps> = ({
   mode = 'inbox',
   onSwitchToInbox,
 }) => {
-  const accent = accentColor || '#0F4C46';
+  const accent = accentColor || '#356B65';
   const [threads, setThreads] = useState<ChatThread[]>(() =>
     listChatThreads(viewerRole, buyerId)
   );

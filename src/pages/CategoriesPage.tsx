@@ -60,7 +60,7 @@ export const CategoriesPage: React.FC<CategoriesPageProps> = ({
   onAddToCart,
   onChangeCartQty,
 }) => {
-  const accent = storeConfig.primary_color || '#0F4C46';
+  const accent = storeConfig.primary_color || '#356B65';
   const gridRef = useRef<HTMLDivElement>(null);
 
   const categoryIconMap = useMemo(() => {
@@ -249,19 +249,19 @@ export const CategoriesPage: React.FC<CategoriesPageProps> = ({
               </button>
             )}
           </div>
-          <div className="-mx-3.5 px-3.5 sm:mx-0 sm:px-0 flex flex-nowrap overflow-x-auto snap-x snap-mandatory no-scrollbar sm:flex-wrap gap-2 pb-0.5 sm:pb-0">
+          <div className="flex flex-wrap gap-2">
             <button
               type="button"
               onClick={() => onSelectVenue('')}
               style={selectedVenue === '' ? { backgroundColor: accent } : undefined}
-              className={`snap-start inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-[13px] font-semibold transition-colors duration-150 min-h-[44px] whitespace-nowrap shrink-0 active:scale-[0.98] ${
+              className={`max-w-full inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-[13px] font-semibold transition-colors duration-150 min-h-[44px] active:scale-[0.98] ${
                 selectedVenue === ''
                   ? 'text-white shadow-xs'
                   : 'bg-stone-50 border border-zinc-200 text-zinc-700 hover:bg-stone-100'
               }`}
             >
               <Compass className="w-4 h-4 shrink-0" />
-              <span>Semua ({products.length})</span>
+              <span className="truncate">Semua ({products.length})</span>
             </button>
 
             {venues.map((v) => {
@@ -280,7 +280,7 @@ export const CategoriesPage: React.FC<CategoriesPageProps> = ({
                         }
                       : undefined
                   }
-                  className={`snap-start inline-flex items-center gap-2 rounded-xl px-3 py-2 text-[13px] font-semibold transition-colors duration-150 min-h-[44px] whitespace-nowrap shrink-0 active:scale-[0.98] ${
+                  className={`max-w-full inline-flex items-center gap-2 rounded-xl px-3 py-2 text-[13px] font-semibold transition-colors duration-150 min-h-[44px] active:scale-[0.98] ${
                     active
                       ? 'text-white shadow-xs'
                       : 'bg-white border border-zinc-200 text-zinc-700 hover:bg-stone-50'
@@ -296,13 +296,13 @@ export const CategoriesPage: React.FC<CategoriesPageProps> = ({
                             color: theme.ink,
                           }
                     }
-                    className={`flex h-6 w-6 items-center justify-center rounded-lg ${
+                    className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg ${
                       active ? 'bg-white/20 text-white' : 'border'
                     }`}
                   >
                     <VenueIcon iconName={v.icon_name} className="w-3.5 h-3.5" />
                   </span>
-                  <span>
+                  <span className="truncate">
                     {v.name} ({count})
                   </span>
                 </button>
@@ -317,19 +317,19 @@ export const CategoriesPage: React.FC<CategoriesPageProps> = ({
             <p className="text-[13px] font-semibold text-zinc-800">
               Kategori di {activeVenue.name}
             </p>
-            <div className="-mx-3.5 px-3.5 sm:mx-0 sm:px-0 flex flex-nowrap overflow-x-auto snap-x snap-mandatory no-scrollbar sm:flex-wrap gap-2 pb-0.5 sm:pb-0">
+            <div className="flex flex-wrap gap-2">
               <button
                 type="button"
                 onClick={() => onSelectCategory('')}
                 style={selectedCategory === '' ? { backgroundColor: accent } : undefined}
-                className={`snap-start inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-[13px] font-semibold transition-colors duration-150 min-h-[44px] whitespace-nowrap shrink-0 active:scale-[0.98] ${
+                className={`max-w-full inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-[13px] font-semibold transition-colors duration-150 min-h-[44px] active:scale-[0.98] ${
                   selectedCategory === ''
                     ? 'text-white shadow-xs'
                     : 'bg-stone-50 border border-zinc-200 text-zinc-700 hover:bg-stone-100'
                 }`}
               >
                 <Grid className="w-4 h-4 shrink-0" />
-                <span>
+                <span className="truncate">
                   Semua {activeVenue.name} ({activeVenueProductTotal})
                 </span>
               </button>
@@ -343,7 +343,7 @@ export const CategoriesPage: React.FC<CategoriesPageProps> = ({
                     type="button"
                     onClick={() => onSelectCategory(active ? '' : cat.slug)}
                     style={active ? { backgroundColor: accent } : undefined}
-                    className={`snap-start inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-[13px] font-semibold transition-colors duration-150 min-h-[44px] whitespace-nowrap shrink-0 active:scale-[0.98] ${
+                    className={`max-w-full inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-[13px] font-semibold transition-colors duration-150 min-h-[44px] active:scale-[0.98] ${
                       active
                         ? 'text-white shadow-xs'
                         : 'bg-white border border-zinc-200 text-zinc-700 hover:bg-stone-50'
@@ -353,9 +353,9 @@ export const CategoriesPage: React.FC<CategoriesPageProps> = ({
                       iconName={cat.icon_name}
                       className={`w-4 h-4 shrink-0 ${active ? 'text-white' : 'text-brand-deep'}`}
                     />
-                    <span>{cat.name}</span>
+                    <span className="truncate">{cat.name}</span>
                     <span
-                      className={`text-[11px] tabular-nums ${
+                      className={`text-[11px] tabular-nums shrink-0 ${
                         active ? 'text-white/80' : 'text-zinc-400'
                       }`}
                     >

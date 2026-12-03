@@ -27,32 +27,32 @@ export const ORDER_STATUS_META: Record<
   menunggu_konfirmasi: {
     label: 'Menunggu Konfirmasi',
     description: 'Pesanan diterima dan menunggu konfirmasi toko.',
-    colorClass: 'text-amber-900 bg-amber-100/90 border-amber-300',
+    colorClass: 'text-amber-800 bg-amber-50/90 border-amber-200/80',
   },
   dikonfirmasi: {
     label: 'Dikonfirmasi',
     description: 'Pesanan & total COD telah dikonfirmasi admin.',
-    colorClass: 'text-teal-900 bg-teal-100/90 border-teal-300',
+    colorClass: 'text-teal-800 bg-teal-50/90 border-teal-200/80',
   },
   disiapkan: {
     label: 'Disiapkan',
     description: 'Barang sedang dikemas oleh toko dan tidak bisa dibatalkan.',
-    colorClass: 'text-indigo-900 bg-indigo-100/90 border-indigo-300',
+    colorClass: 'text-indigo-800 bg-indigo-50/90 border-indigo-200/80',
   },
   dalam_pengantaran: {
     label: 'Dalam Pengantaran',
     description: 'Kurir sedang menuju alamat Anda. Siapkan uang tunai pas.',
-    colorClass: 'text-sky-900 bg-sky-100/90 border-sky-300',
+    colorClass: 'text-sky-800 bg-sky-50/90 border-sky-200/80',
   },
   selesai: {
     label: 'Selesai',
     description: 'Pesanan telah diterima dan pembayaran COD lunas.',
-    colorClass: 'text-emerald-900 bg-emerald-100/90 border-emerald-300',
+    colorClass: 'text-emerald-800 bg-emerald-50/90 border-emerald-200/80',
   },
   dibatalkan: {
     label: 'Dibatalkan',
     description: 'Pesanan dibatalkan dan stok dikembalikan.',
-    colorClass: 'text-rose-900 bg-rose-100/90 border-rose-300',
+    colorClass: 'text-rose-800 bg-rose-50/90 border-rose-200/80',
   },
 };
 
@@ -68,81 +68,81 @@ export interface OrderStatusCardTheme {
 
 const DEFAULT_ORDER_CARD_THEME: OrderStatusCardTheme = {
   cardClass:
-    'bg-gradient-to-br from-stone-50/90 via-white to-stone-50/40 border-zinc-200 hover:border-zinc-300',
+    'bg-white border-zinc-200/80 hover:border-zinc-300/90',
   activeCardClass:
-    'bg-gradient-to-br from-stone-100/80 via-white to-stone-50 border-zinc-500 ring-2 ring-zinc-400/30 shadow-lg shadow-zinc-900/10',
-  accentBarClass: 'bg-zinc-400',
-  bannerClass: 'bg-gradient-to-r from-stone-50 to-white border-zinc-200',
-  headerBgClass: 'bg-stone-50/80 border-zinc-200/80',
-  borderClass: 'border-zinc-200',
-  chevronActiveClass: 'text-zinc-700',
+    'bg-stone-50/70 border-zinc-400 ring-1 ring-zinc-300/60 shadow-card',
+  accentBarClass: 'bg-zinc-400/70',
+  bannerClass: 'bg-stone-50/80 border-zinc-200/80',
+  headerBgClass: 'bg-stone-50/70 border-zinc-200/70',
+  borderClass: 'border-zinc-200/80',
+  chevronActiveClass: 'text-zinc-600',
 };
 
 export const ORDER_STATUS_CARD_THEMES: Record<OrderStatus, OrderStatusCardTheme> = {
   menunggu_konfirmasi: {
     cardClass:
-      'bg-gradient-to-br from-amber-50/95 via-white to-amber-50/45 border-amber-200/90 hover:border-amber-300 hover:shadow-md hover:shadow-amber-900/5',
+      'bg-gradient-to-br from-amber-50/55 via-white to-white border-amber-200/70 hover:border-amber-300/80',
     activeCardClass:
-      'bg-gradient-to-br from-amber-100/75 via-amber-50/60 to-white border-amber-500 ring-2 ring-amber-400/35 shadow-lg shadow-amber-900/10',
-    accentBarClass: 'bg-amber-500',
-    bannerClass: 'bg-gradient-to-r from-amber-50 via-amber-50/45 to-white border-amber-200',
-    headerBgClass: 'bg-amber-50/80 border-amber-200/80',
-    borderClass: 'border-amber-200/90',
+      'bg-amber-50/60 border-amber-400/80 ring-1 ring-amber-300/50 shadow-card',
+    accentBarClass: 'bg-amber-400/85',
+    bannerClass: 'bg-amber-50/70 border-amber-200/70',
+    headerBgClass: 'bg-amber-50/55 border-amber-200/60',
+    borderClass: 'border-amber-200/75',
     chevronActiveClass: 'text-amber-700',
   },
   dikonfirmasi: {
     cardClass:
-      'bg-gradient-to-br from-teal-50/95 via-white to-teal-50/45 border-teal-200/90 hover:border-teal-300 hover:shadow-md hover:shadow-teal-900/5',
+      'bg-gradient-to-br from-teal-50/50 via-white to-white border-teal-200/70 hover:border-teal-300/80',
     activeCardClass:
-      'bg-gradient-to-br from-teal-100/70 via-teal-50/55 to-white border-teal-600 ring-2 ring-teal-500/30 shadow-lg shadow-teal-900/10',
-    accentBarClass: 'bg-teal-600',
-    bannerClass: 'bg-gradient-to-r from-teal-50 via-teal-50/45 to-white border-teal-200',
-    headerBgClass: 'bg-teal-50/75 border-teal-200/80',
-    borderClass: 'border-teal-200/90',
+      'bg-teal-50/55 border-teal-500/70 ring-1 ring-teal-400/40 shadow-card',
+    accentBarClass: 'bg-teal-600/80',
+    bannerClass: 'bg-teal-50/65 border-teal-200/70',
+    headerBgClass: 'bg-teal-50/50 border-teal-200/60',
+    borderClass: 'border-teal-200/75',
     chevronActiveClass: 'text-teal-700',
   },
   disiapkan: {
     cardClass:
-      'bg-gradient-to-br from-indigo-50/95 via-white to-indigo-50/45 border-indigo-200/90 hover:border-indigo-300 hover:shadow-md hover:shadow-indigo-900/5',
+      'bg-gradient-to-br from-indigo-50/50 via-white to-white border-indigo-200/70 hover:border-indigo-300/80',
     activeCardClass:
-      'bg-gradient-to-br from-indigo-100/70 via-indigo-50/55 to-white border-indigo-500 ring-2 ring-indigo-400/35 shadow-lg shadow-indigo-900/10',
-    accentBarClass: 'bg-indigo-500',
-    bannerClass: 'bg-gradient-to-r from-indigo-50 via-indigo-50/45 to-white border-indigo-200',
-    headerBgClass: 'bg-indigo-50/75 border-indigo-200/80',
-    borderClass: 'border-indigo-200/90',
+      'bg-indigo-50/55 border-indigo-400/80 ring-1 ring-indigo-300/50 shadow-card',
+    accentBarClass: 'bg-indigo-400/85',
+    bannerClass: 'bg-indigo-50/65 border-indigo-200/70',
+    headerBgClass: 'bg-indigo-50/50 border-indigo-200/60',
+    borderClass: 'border-indigo-200/75',
     chevronActiveClass: 'text-indigo-700',
   },
   dalam_pengantaran: {
     cardClass:
-      'bg-gradient-to-br from-sky-50/95 via-white to-sky-50/45 border-sky-200/90 hover:border-sky-300 hover:shadow-md hover:shadow-sky-900/5',
+      'bg-gradient-to-br from-sky-50/55 via-white to-white border-sky-200/70 hover:border-sky-300/80',
     activeCardClass:
-      'bg-gradient-to-br from-sky-100/75 via-sky-50/60 to-white border-sky-500 ring-2 ring-sky-400/35 shadow-lg shadow-sky-900/10',
-    accentBarClass: 'bg-sky-500',
-    bannerClass: 'bg-gradient-to-r from-sky-50 via-sky-50/45 to-white border-sky-200',
-    headerBgClass: 'bg-sky-50/80 border-sky-200/80',
-    borderClass: 'border-sky-200/90',
+      'bg-sky-50/60 border-sky-400/80 ring-1 ring-sky-300/50 shadow-card',
+    accentBarClass: 'bg-sky-500/80',
+    bannerClass: 'bg-sky-50/70 border-sky-200/70',
+    headerBgClass: 'bg-sky-50/55 border-sky-200/60',
+    borderClass: 'border-sky-200/75',
     chevronActiveClass: 'text-sky-700',
   },
   selesai: {
     cardClass:
-      'bg-gradient-to-br from-emerald-50/95 via-white to-emerald-50/45 border-emerald-200/90 hover:border-emerald-300 hover:shadow-md hover:shadow-emerald-900/5',
+      'bg-gradient-to-br from-emerald-50/50 via-white to-white border-emerald-200/70 hover:border-emerald-300/80',
     activeCardClass:
-      'bg-gradient-to-br from-emerald-100/75 via-emerald-50/55 to-white border-emerald-600 ring-2 ring-emerald-500/30 shadow-lg shadow-emerald-900/10',
-    accentBarClass: 'bg-emerald-600',
-    bannerClass: 'bg-gradient-to-r from-emerald-50 via-emerald-50/45 to-white border-emerald-200',
-    headerBgClass: 'bg-emerald-50/80 border-emerald-200/80',
-    borderClass: 'border-emerald-200/90',
+      'bg-emerald-50/55 border-emerald-500/70 ring-1 ring-emerald-400/40 shadow-card',
+    accentBarClass: 'bg-emerald-600/80',
+    bannerClass: 'bg-emerald-50/65 border-emerald-200/70',
+    headerBgClass: 'bg-emerald-50/50 border-emerald-200/60',
+    borderClass: 'border-emerald-200/75',
     chevronActiveClass: 'text-emerald-700',
   },
   dibatalkan: {
     cardClass:
-      'bg-gradient-to-br from-rose-50/90 via-white to-rose-50/40 border-rose-200/90 hover:border-rose-300 hover:shadow-md hover:shadow-rose-900/5',
+      'bg-gradient-to-br from-rose-50/45 via-white to-white border-rose-200/70 hover:border-rose-300/80',
     activeCardClass:
-      'bg-gradient-to-br from-rose-100/70 via-rose-50/55 to-white border-rose-500 ring-2 ring-rose-400/30 shadow-lg shadow-rose-900/10',
-    accentBarClass: 'bg-rose-500',
-    bannerClass: 'bg-gradient-to-r from-rose-50 via-rose-50/45 to-white border-rose-200',
-    headerBgClass: 'bg-rose-50/75 border-rose-200/80',
-    borderClass: 'border-rose-200/90',
+      'bg-rose-50/55 border-rose-400/75 ring-1 ring-rose-300/45 shadow-card',
+    accentBarClass: 'bg-rose-400/85',
+    bannerClass: 'bg-rose-50/65 border-rose-200/70',
+    headerBgClass: 'bg-rose-50/50 border-rose-200/60',
+    borderClass: 'border-rose-200/75',
     chevronActiveClass: 'text-rose-700',
   },
 };

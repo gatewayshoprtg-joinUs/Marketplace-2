@@ -950,7 +950,7 @@ func (a *API) AdminUpdateStoreSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	st.PrimaryColor = models.ValidatePrimaryColorHex(st.PrimaryColor, "#0F4C46")
+	st.PrimaryColor = models.ValidatePrimaryColorHex(st.PrimaryColor, "#356B65")
 	if strings.TrimSpace(st.OperatingOpenTime) != "" && !models.ValidateOperatingTime(st.OperatingOpenTime) {
 		writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Format jam buka harus HH:MM (contoh 07:00).")
 		return

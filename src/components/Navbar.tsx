@@ -196,7 +196,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenInbox,
   onNavigate,
 }) => {
-  const accent = primaryColor || '#0F4C46';
+  const accent = primaryColor || '#356B65';
   const unreadOrderCount = orders.filter(
     (ord) => seenOrderSignatures[ord.id] !== getOrderNotificationSignature(ord)
   ).length;
@@ -260,7 +260,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   {item.renderIcon(active)}
                   <span>{item.label}</span>
                   {badge > 0 && (
-                    <span className="flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-rose-600 px-1 text-[11px] font-bold text-white tabular-nums">
+                    <span className="flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-rose-500 px-1 text-[11px] font-bold text-white tabular-nums">
                       {badge > 99 ? '99+' : badge}
                     </span>
                   )}
@@ -281,7 +281,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               >
                 <MessageCircle className="w-5 h-5" />
                 {unreadChatCount > 0 && (
-                  <span className="absolute -top-1 -right-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-rose-600 px-1 text-[11px] font-bold text-white ring-2 ring-white tabular-nums">
+                  <span className="absolute -top-1 -right-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-rose-500 px-1 text-[11px] font-bold text-white ring-2 ring-white tabular-nums">
                     {unreadChatCount > 99 ? '99+' : unreadChatCount}
                   </span>
                 )}
@@ -321,7 +321,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                       isCartActive
                         ? 'bg-white text-brand-deep'
                         : cartCount > 0
-                        ? 'bg-rose-600 text-white'
+                        ? 'bg-rose-500 text-white'
                         : 'bg-zinc-100 text-zinc-600'
                     }`}
                   >
@@ -339,7 +339,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         aria-label="Navigasi utama"
         className="md:hidden fixed inset-x-0 bottom-0 z-40 px-3 pb-[max(0.55rem,env(safe-area-inset-bottom))] pt-1 select-none no-print pointer-events-none"
       >
-        <div className="glass pointer-events-auto mx-auto grid h-[62px] max-w-md grid-cols-5 items-center rounded-[1.4rem] px-1.5 shadow-[0_18px_40px_-14px_rgba(13,36,33,0.45)]">
+        <div className="glass pointer-events-auto mx-auto grid h-[62px] max-w-md grid-cols-5 items-center rounded-[1.4rem] px-1.5 shadow-[0_10px_28px_-12px_rgba(24,24,27,0.2)]">
           {mobileTabs.map((tab) => {
             const active =
               route === tab.id ||
@@ -362,7 +362,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   {typeof tab.badge === 'number' && tab.badge > 0 && (
                     <span
                       key={tab.badge}
-                      className="absolute -right-0.5 -top-1 flex h-[17px] min-w-[17px] animate-bump items-center justify-center rounded-full bg-rose-600 px-1 font-mono text-[10px] font-semibold text-white ring-2 ring-white tabular-nums"
+                      className="absolute -right-0.5 -top-1 flex h-[17px] min-w-[17px] animate-bump items-center justify-center rounded-full bg-rose-500 px-1 font-mono text-[10px] font-semibold text-white ring-2 ring-white tabular-nums"
                     >
                       {tab.badge > 99 ? '99+' : tab.badge}
                     </span>

@@ -16,7 +16,7 @@ export const defaultStoreConfig: StoreAppearanceConfig = {
   storeName: import.meta.env.VITE_STORE_NAME || 'Pasar Lokal',
   logoText: import.meta.env.VITE_STORE_LOGO_TEXT || 'Pasar Lokal',
   logoUrl: import.meta.env.VITE_STORE_LOGO_URL || '',
-  primaryColor: import.meta.env.VITE_STORE_PRIMARY_COLOR || '#0F4C46',
+  primaryColor: import.meta.env.VITE_STORE_PRIMARY_COLOR || '#356B65',
   whatsappNumber: import.meta.env.VITE_STORE_WHATSAPP || '',
   storeAddress: import.meta.env.VITE_STORE_ADDRESS || '',
   regencyName: 'Kabupaten Layanan',

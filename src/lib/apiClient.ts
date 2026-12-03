@@ -76,7 +76,9 @@ const ADDRESSES_STORAGE_KEY = 'pasar_lokal_addresses_v1';
 const CATALOG_SEED_VERSION_KEY = 'pasar_lokal_catalog_seed_version';
 const CURRENT_CATALOG_SEED_VERSION = '2026-12-01-variants-v4';
 
-function normalizeStoredHex(raw?: string, fallback = '#0F4C46'): string {
+const THEME_SOFTEN_MIGRATION_KEY = 'pasar_lokal_theme_soften_v1';
+
+function normalizeStoredHex(raw?: string, fallback = '#356B65'): string {
   const trimmed = (raw || '').trim();
   if (!trimmed) return fallback;
   const withHash = trimmed.startsWith('#') ? trimmed : `#${trimmed}`;
@@ -86,6 +88,22 @@ function normalizeStoredHex(raw?: string, fallback = '#0F4C46'): string {
     return `#${r}${r}${g}${g}${b}${b}`.toUpperCase();
   }
   return fallback;
+}
+
+function migrateLegacyDefaultColor(rawColor?: string): string | undefined {
+  if (!rawColor || typeof window === 'undefined') return rawColor;
+  try {
+    if (window.localStorage.getItem(THEME_SOFTEN_MIGRATION_KEY) === '1') {
+      return rawColor;
+    }
+    const norm = normalizeStoredHex(rawColor, '');
+    if (norm === '#0F4C46') {
+      return '#356B65';
+    }
+  } catch {
+    // Abaikan
+  }
+  return rawColor;
 }
 
 function readStoredBrandOverride(): Partial<
@@ -103,7 +121,16 @@ function readStoredBrandOverride(): Partial<
   try {
     const raw = window.localStorage.getItem(STORE_BRAND_STORAGE_KEY);
     if (!raw) return {};
-    return JSON.parse(raw);
+    const parsed = JSON.parse(raw) as Partial<StoreSettingsAdmin>;
+    if (parsed.primary_color) {
+      const migrated = migrateLegacyDefaultColor(parsed.primary_color);
+      if (migrated && migrated !== parsed.primary_color) {
+        parsed.primary_color = migrated;
+        window.localStorage.setItem(STORE_BRAND_STORAGE_KEY, JSON.stringify(parsed));
+        window.localStorage.setItem(THEME_SOFTEN_MIGRATION_KEY, '1');
+      }
+    }
+    return parsed;
   } catch {
     return {};
   }
@@ -113,7 +140,16 @@ function readStoredDemoSettings(): Partial<StoreSettingsAdmin> {
   try {
     const raw = window.localStorage.getItem(STORE_SETTINGS_STORAGE_KEY);
     if (!raw) return {};
-    return JSON.parse(raw);
+    const parsed = JSON.parse(raw) as Partial<StoreSettingsAdmin>;
+    if (parsed.primary_color) {
+      const migrated = migrateLegacyDefaultColor(parsed.primary_color);
+      if (migrated && migrated !== parsed.primary_color) {
+        parsed.primary_color = migrated;
+        window.localStorage.setItem(STORE_SETTINGS_STORAGE_KEY, JSON.stringify(parsed));
+        window.localStorage.setItem(THEME_SOFTEN_MIGRATION_KEY, '1');
+      }
+    }
+    return parsed;
   } catch {
     return {};
   }

@@ -33,7 +33,7 @@ const BANNER_DISMISSED_KEY_PREFIX = 'pasar_lokal_notif_banner_dismissed_v1_';
 
 export const NotificationPermissionControl: React.FC<
   NotificationPermissionControlProps
-> = ({ role, storeName = 'Pasar Lokal', accentColor = '#0F4C46', variant = 'card' }) => {
+> = ({ role, storeName = 'Pasar Lokal', accentColor = '#356B65', variant = 'card' }) => {
   const [permission, setPermission] = useState<NotificationPermissionState>(() =>
     getNotificationPermissionState()
   );

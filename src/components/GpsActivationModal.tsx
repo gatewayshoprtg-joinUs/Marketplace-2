@@ -29,7 +29,7 @@ export const GpsActivationModal: React.FC<GpsActivationModalProps> = ({
 }) => {
   if (!info) return null;
 
-  const accent = primaryColor || '#0F4C46';
+  const accent = primaryColor || '#356B65';
   const isDenied = info.kind === 'permission_denied';
 
   return (

@@ -87,7 +87,7 @@ export const BuyerOrderNotifications: React.FC<BuyerOrderNotificationsProps> = (
         <Bell className="w-5 h-5" />
         {unreadCount > 0 && (
           <span
-            className="absolute top-0.5 right-0.5 min-w-[17px] h-[17px] rounded-full bg-rose-600 px-1 text-[11px] font-bold leading-none text-white flex items-center justify-center tabular-nums ring-2"
+            className="absolute top-0.5 right-0.5 min-w-[17px] h-[17px] rounded-full bg-rose-500 px-1 text-[11px] font-bold leading-none text-white flex items-center justify-center tabular-nums ring-2"
             style={{
               ['--tw-ring-color' as string]:
                 variant === 'dark' ? accentColor || 'var(--brand)' : '#ffffff',

@@ -65,7 +65,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   onRequireLogin,
   onReviewsUpdated,
 }) => {
-  const accent = storeConfig.primary_color || '#0F4C46';
+  const accent = storeConfig.primary_color || '#356B65';
   const activeVariants = useMemo(() => getActiveVariants(product), [product]);
   const hasVariants = activeVariants.length > 0;
   const [selectedVariantId, setSelectedVariantId] = useState<string | null>(() => {

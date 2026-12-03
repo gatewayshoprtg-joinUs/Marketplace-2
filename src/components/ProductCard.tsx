@@ -100,7 +100,7 @@ const ProductCardInner: React.FC<ProductCardProps> = ({
 
   return (
     <article
-      className={`card-lazy group relative flex flex-col overflow-hidden ${scale.radius} bg-white ring-1 ring-black/[0.06] shadow-card transition-all duration-150 hover:shadow-lift`}
+      className={`card-lazy group relative flex flex-col overflow-hidden ${scale.radius} bg-white ring-1 ring-black/[0.05] shadow-card transition-all duration-150 hover:shadow-lift`}
     >
       {/* ---------- Thumbnail (seragam 4:3) ---------- */}
       <button
@@ -147,7 +147,7 @@ const ProductCardInner: React.FC<ProductCardProps> = ({
 
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/40 via-black/0 to-black/15"
+          className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/28 via-black/0 to-black/10"
         />
 
         {/* Label kategori: 1 baris, ellipsis rapi & proporsional terhadap jumlah kolom */}
@@ -168,7 +168,7 @@ const ProductCardInner: React.FC<ProductCardProps> = ({
         {/* Sisa stok menipis */}
         {lowStock && (
           <span
-            className={`absolute right-1.5 top-1.5 sm:right-2 sm:top-2 inline-flex items-center gap-0.5 rounded-full bg-amber-400 ${scale.thumbBadge} font-bold leading-tight text-amber-950`}
+            className={`absolute right-1.5 top-1.5 sm:right-2 sm:top-2 inline-flex items-center gap-0.5 rounded-full bg-amber-100/95 border border-amber-300/70 ${scale.thumbBadge} font-semibold leading-tight text-amber-900`}
           >
             <Zap className="h-2.5 w-2.5 shrink-0" fill="currentColor" />
             <span className="tabular-nums">Sisa {totalStock}</span>

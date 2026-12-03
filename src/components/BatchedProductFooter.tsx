@@ -20,7 +20,7 @@ export const BatchedProductFooter: React.FC<BatchedProductFooterProps> = ({
   nextBatchCount,
   remainingCount,
   isStepping,
-  accentColor = '#0F4C46',
+  accentColor = '#356B65',
   onLoadMore,
   sentinelRef,
 }) => {

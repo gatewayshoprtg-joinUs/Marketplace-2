@@ -73,7 +73,7 @@ const gpsErrorMessage = (err: unknown): string => {
 
 const pinIcon = L.divIcon({
   className: 'pasar-lokal-pin',
-  html: '<div style="width:28px;height:28px;border-radius:9999px;background:#0F4C46;border:3px solid #ffffff;box-shadow:0 3px 10px rgba(0,0,0,0.35);"></div>',
+  html: '<div style="width:28px;height:28px;border-radius:9999px;background:#356B65;border:3px solid #ffffff;box-shadow:0 3px 10px rgba(0,0,0,0.28);"></div>',
   iconSize: [28, 28],
   iconAnchor: [14, 14],
 });
@@ -269,8 +269,8 @@ export const MapPinPicker: React.FC<MapPinPickerProps> = ({
       if (accuracy && accuracy > 0 && accuracy <= 2000) {
         accuracyCircleRef.current = L.circle([lat, lng], {
           radius: accuracy,
-          color: '#0F4C46',
-          fillColor: '#0F4C46',
+          color: '#356B65',
+          fillColor: '#356B65',
           fillOpacity: 0.12,
           weight: 1,
           interactive: false,

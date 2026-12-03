@@ -314,7 +314,7 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                         <MessageCircle className="w-3.5 h-3.5" />
                         <span>Chat Pembeli</span>
                         {orderUnread > 0 && (
-                          <span className="flex h-[17px] min-w-[17px] items-center justify-center rounded-full bg-rose-600 px-1 font-mono text-[10px] font-bold text-white tabular-nums">
+                          <span className="flex h-[17px] min-w-[17px] items-center justify-center rounded-full bg-rose-500 px-1 font-mono text-[10px] font-bold text-white tabular-nums">
                             {orderUnread > 99 ? '99+' : orderUnread}
                           </span>
                         )}
@@ -324,7 +324,7 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                       <p className="text-[11px] text-zinc-500">Total Tagihan COD</p>
                       <p
                         className="font-display text-base sm:text-lg font-bold font-mono tabular-nums"
-                        style={{ color: accentColor || '#0F4C46' }}
+                        style={{ color: accentColor || '#356B65' }}
                       >
                         {formatRupiah(ord.total_cod_idr)}
                       </p>
@@ -512,7 +512,7 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                             type="button"
                             disabled={isBusy}
                             onClick={() => handleStatusChange(ord.id, nextCta.next)}
-                            style={{ backgroundColor: accentColor || '#0F4C46' }}
+                            style={{ backgroundColor: accentColor || '#356B65' }}
                             className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold text-white hover:opacity-95 disabled:opacity-50 whitespace-nowrap shrink-0 min-h-[42px] sm:min-h-[38px]"
                           >
                             <Check className="w-3.5 h-3.5" />

@@ -56,14 +56,14 @@ interface AdminSettingsViewProps {
   onNotifySuccess: (msg: string) => void;
 }
 
-const DEFAULT_PRIMARY_HEX = '#0F4C46';
+const DEFAULT_PRIMARY_HEX = '#356B65';
 const COLOR_PRESETS = [
-  '#0F4C46',
-  '#047857',
-  '#1D4ED8',
-  '#EA580C',
-  '#BE123C',
-  '#0F172A',
+  '#356B65',
+  '#467358',
+  '#3F6482',
+  '#A86446',
+  '#935061',
+  '#3F4752',
 ];
 
 function isValidHexColor(raw?: string): boolean {
@@ -210,7 +210,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
     const candidateHex = rawHex.startsWith('#') ? rawHex : `#${rawHex}`;
     if (!rawHex || !isValidHexColor(candidateHex)) {
       failValidation(
-        'Warna utama toko harus berupa kode hex yang valid (contoh: #0F4C46).'
+        'Warna utama toko harus berupa kode hex yang valid (contoh: #356B65).'
       );
       return;
     }
@@ -492,7 +492,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
                       updateField('primary_color', normalizeHexColor(candidate));
                     }
                   }}
-                  placeholder="#0F4C46"
+                  placeholder="#356B65"
                   maxLength={7}
                   className="flex-1 min-w-[110px] h-10 rounded-lg border border-slate-300 px-3 text-sm font-mono uppercase"
                 />

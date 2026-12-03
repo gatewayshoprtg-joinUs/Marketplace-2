@@ -87,7 +87,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   backLabel = 'Kembali ke Toko',
   onLoginSuccess,
 }) => {
-  const accent = storeConfig.primary_color || '#0F4C46';
+  const accent = storeConfig.primary_color || '#356B65';
 
   const [step, setStep] = useState<LoginStep>('email');
   const [email, setEmail] = useState('');
