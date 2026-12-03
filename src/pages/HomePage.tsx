@@ -70,6 +70,7 @@ interface HomePageProps {
   onVenueChange: (slug: string) => void;
   onCategoryChange: (slug: string) => void;
   onSelectProduct: (p: Product) => void;
+  onPickVariant?: (p: Product) => void;
   onAddToCart: (p: Product) => void;
   onChangeCartQty: (productId: string, qty: number) => void;
   onOpenCart: () => void;
@@ -121,6 +122,7 @@ export const HomePage: React.FC<HomePageProps> = ({
   onVenueChange,
   onCategoryChange,
   onSelectProduct,
+  onPickVariant,
   onAddToCart,
   onChangeCartQty,
   onOpenCart,
@@ -884,6 +886,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                     cartQuantity={cartQuantities[p.id] || 0}
                     primaryColor={accent}
                     onSelect={onSelectProduct}
+                    onPickVariant={onPickVariant}
                     onAdd={onAddToCart}
                     onChangeQty={onChangeCartQty}
                   />

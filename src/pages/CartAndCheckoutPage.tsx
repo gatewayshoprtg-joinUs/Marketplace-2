@@ -675,7 +675,7 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
                   className="flex gap-3 sm:gap-3.5 rounded-2xl bg-white border border-zinc-200/90 p-3.5 shadow-card"
                 >
                   <img
-                    src={product.image_url}
+                    src={variant?.image_url || product.image_url}
                     alt={product.name}
                     referrerPolicy="no-referrer"
                     className="h-20 w-20 sm:h-24 sm:w-24 rounded-xl object-cover bg-stone-100 shrink-0"

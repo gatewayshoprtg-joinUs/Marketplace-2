@@ -81,6 +81,10 @@ export interface Category {
 export interface ProductVariant {
   id: string;
   name: string;
+  primary_value?: string;
+  secondary_value?: string;
+  image_url?: string;
+  recommendation_note?: string;
   price_idr: number;
   cost_price_idr?: number;
   stock: number;
@@ -103,6 +107,7 @@ export interface Product {
   image_url: string;
   estimated_delivery_text?: string;
   variant_group_name?: string;
+  variant_note?: string;
   variants?: ProductVariant[];
   is_featured: boolean;
   is_active: boolean;

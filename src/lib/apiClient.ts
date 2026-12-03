@@ -74,7 +74,7 @@ const ORDERS_STORAGE_KEY = 'pasar_lokal_orders_v1';
 const REVIEWS_STORAGE_KEY = 'pasar_lokal_reviews_v1';
 const ADDRESSES_STORAGE_KEY = 'pasar_lokal_addresses_v1';
 const CATALOG_SEED_VERSION_KEY = 'pasar_lokal_catalog_seed_version';
-const CURRENT_CATALOG_SEED_VERSION = '2026-12-01-variants-v4';
+const CURRENT_CATALOG_SEED_VERSION = '2026-12-03-variants-examples-v6';
 
 const THEME_SOFTEN_MIGRATION_KEY = 'pasar_lokal_theme_soften_v1';
 
@@ -369,10 +369,20 @@ function ensureLatestDemoCatalogSeed(): void {
         next = { ...next, image_url: seedMatch.image_url };
         prodsChanged = true;
       }
-      if ((!p.variants || p.variants.length === 0) && seedMatch.variants?.length) {
+      const needsVariantUpgrade =
+        Boolean(seedMatch.variants?.length) &&
+        (!p.variants ||
+          p.variants.length === 0 ||
+          (seedMatch.variants!.some((sv) => sv.primary_value && sv.secondary_value) &&
+            !p.variants.some((pv) => pv.primary_value && pv.secondary_value)));
+
+      if (needsVariantUpgrade && seedMatch.variants) {
         next = syncProductFromVariants({
           ...next,
           variant_group_name: seedMatch.variant_group_name,
+          variant_note: seedMatch.variant_note,
+          sold_count: Math.max(next.sold_count || 0, seedMatch.sold_count || 0),
+          is_featured: next.is_featured || seedMatch.is_featured,
           variants: seedMatch.variants.map((v) => ({ ...v })),
         });
         prodsChanged = true;
@@ -1480,7 +1490,7 @@ export const apiClient = {
           variant_id: matchedVariant?.id,
           variant_name_snapshot: variantNameSnapshot,
           product_name_snapshot: p.name,
-          product_image_snapshot: p.image_url || '',
+          product_image_snapshot: matchedVariant?.image_url || p.image_url || '',
           unit_snapshot: p.unit,
           price_idr_snapshot: unitPrice,
           cost_price_idr_snapshot: unitCost,

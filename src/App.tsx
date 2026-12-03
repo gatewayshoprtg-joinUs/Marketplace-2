@@ -21,11 +21,13 @@ import {
 } from './lib/variants';
 import { DEFAULT_VENUES, resolveProductVenueSlug } from './lib/venues';
 import { supabase } from './lib/supabase';
+import { CheckCircle2 } from 'lucide-react';
 import { AppRoute, Navbar } from './components/Navbar';
 import { getOrderNotificationSignature } from './components/BuyerOrderNotifications';
 import { ChatPopupModal } from './components/ChatPopupModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { SplashScreen } from './components/SplashScreen';
+import { VariantPickerModal } from './components/VariantPickerModal';
 import {
   getOrCreateOrderThread,
   getUnreadChatCount,
@@ -188,6 +190,12 @@ export default function App() {
   const [buyerChatMode, setBuyerChatMode] = useState<'inbox' | 'thread'>('inbox');
   const [buyerChatThreadId, setBuyerChatThreadId] = useState<string | null>(null);
   const [accountTabMode, setAccountTabMode] = useState<'overview' | 'settings'>('overview');
+  const [variantModalState, setVariantModalState] = useState<{
+    product: Product;
+    initialVariantId?: string | null;
+    showDetailLink: boolean;
+  } | null>(null);
+  const [cartToast, setCartToast] = useState<string | null>(null);
 
   const isDedicatedAdminRoute = route === 'admin' && profile?.role === 'admin';
   useReportBuyerPresence({
@@ -764,6 +772,36 @@ export default function App() {
     [handleNavigate]
   );
 
+  const showQuickCartToast = useCallback((text: string) => {
+    setCartToast(text);
+    window.setTimeout(() => {
+      setCartToast((prev) => (prev === text ? null : prev));
+    }, 2400);
+  }, []);
+
+  const handleOpenVariantPicker = useCallback(
+    (
+      p: Product,
+      initialVariantId?: string | null,
+      showDetailLink = true
+    ) => {
+      setVariantModalState({
+        product: p,
+        initialVariantId: initialVariantId ?? null,
+        showDetailLink,
+      });
+    },
+    []
+  );
+
+  const handleBuyNowFromStorefront = useCallback(
+    (p: Product, qty: number, variant?: ProductVariant | null) => {
+      handleAddToCart(p, qty, variant);
+      handleNavigate('checkout');
+    },
+    [handleAddToCart, handleNavigate]
+  );
+
   const handleVenueChange = useCallback((slug: string) => {
     setSelectedVenue(slug);
     setSelectedCategory('');
@@ -918,6 +956,7 @@ export default function App() {
             onVenueChange={handleVenueChange}
             onCategoryChange={setSelectedCategory}
             onSelectProduct={handleSelectProduct}
+            onPickVariant={(p) => handleOpenVariantPicker(p, null, true)}
             onAddToCart={handleQuickAddOne}
             onChangeCartQty={handleChangeCartQty}
             onOpenCart={handleOpenCart}
@@ -939,6 +978,7 @@ export default function App() {
             onSelectVenue={handleVenueChange}
             onSelectCategory={setSelectedCategory}
             onSelectProduct={handleSelectProduct}
+            onPickVariant={(p) => handleOpenVariantPicker(p, null, true)}
             onAddToCart={handleQuickAddOne}
             onChangeCartQty={handleChangeCartQty}
           />
@@ -966,6 +1006,10 @@ export default function App() {
             accessToken={accessToken}
             onBack={() => handleNavigate('home')}
             onAddQty={(p, q, v) => handleAddToCart(p, q, v)}
+            onBuyNowDirect={(p, q, v) => handleBuyNowFromStorefront(p, q, v)}
+            onOpenVariantPicker={(p, initialVarId) =>
+              handleOpenVariantPicker(p, initialVarId, false)
+            }
             onGoToCart={() => handleNavigate('cart')}
             onRequireLogin={() => openLoginPage('product')}
             onReviewsUpdated={loadCatalogAndConfig}
@@ -1129,6 +1173,54 @@ export default function App() {
           }}
           onClose={() => setBuyerChatOpen(false)}
         />
+      )}
+
+      {!isDedicatedAdminView && (
+        <VariantPickerModal
+          product={
+            variantModalState
+              ? products.find((p) => p.id === variantModalState.product.id) ||
+                variantModalState.product
+              : null
+          }
+          initialVariantId={variantModalState?.initialVariantId}
+          cart={cart}
+          accentColor={storeConfig.primary_color}
+          venueName={
+            variantModalState
+              ? venues.find(
+                  (v) =>
+                    v.slug ===
+                    resolveProductVenueSlug(
+                      variantModalState.product,
+                      categories
+                    )
+                )?.name
+              : undefined
+          }
+          showDetailLink={variantModalState?.showDetailLink ?? true}
+          onClose={() => setVariantModalState(null)}
+          onAddToCart={(p, qty, variant) => {
+            handleAddToCart(p, qty, variant);
+            setVariantModalState(null);
+            showQuickCartToast(`${p.name} (${variant.name}) ditambahkan`);
+          }}
+          onBuyNow={(p, qty, variant) => {
+            setVariantModalState(null);
+            handleBuyNowFromStorefront(p, qty, variant);
+          }}
+          onViewDetail={handleSelectProduct}
+        />
+      )}
+
+      {cartToast && (
+        <div
+          role="status"
+          className="fixed bottom-[calc(84px+env(safe-area-inset-bottom,0px))] md:bottom-6 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 rounded-full bg-zinc-900/95 px-4 py-2.5 text-[12px] font-semibold text-white shadow-lg backdrop-blur-sm max-w-[92vw]"
+        >
+          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+          <span className="truncate">{cartToast}</span>
+        </div>
       )}
 
       <OfflineIndicator />

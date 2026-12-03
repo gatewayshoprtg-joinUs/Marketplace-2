@@ -40,6 +40,7 @@ interface CategoriesPageProps {
   onSelectVenue: (slug: string) => void;
   onSelectCategory: (slug: string) => void;
   onSelectProduct: (p: Product) => void;
+  onPickVariant?: (p: Product) => void;
   onAddToCart: (p: Product) => void;
   onChangeCartQty: (productId: string, qty: number) => void;
 }
@@ -57,6 +58,7 @@ export const CategoriesPage: React.FC<CategoriesPageProps> = ({
   onSelectVenue,
   onSelectCategory,
   onSelectProduct,
+  onPickVariant,
   onAddToCart,
   onChangeCartQty,
 }) => {
@@ -418,6 +420,7 @@ export const CategoriesPage: React.FC<CategoriesPageProps> = ({
                   cartQuantity={cartQuantities[p.id] || 0}
                   primaryColor={accent}
                   onSelect={onSelectProduct}
+                  onPickVariant={onPickVariant}
                   onAdd={onAddToCart}
                   onChangeQty={onChangeCartQty}
                 />

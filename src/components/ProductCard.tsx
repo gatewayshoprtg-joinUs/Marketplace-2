@@ -24,6 +24,7 @@ interface ProductCardProps {
   /** Mode pratinjau di Pengaturan Penjual untuk memaksa skala mobile/desktop. */
   forcePreviewViewport?: 'mobile' | 'desktop';
   onSelect: (product: Product) => void;
+  onPickVariant?: (product: Product) => void;
   onAdd: (product: Product) => void;
   onChangeQty: (productId: string, qty: number) => void;
 }
@@ -39,6 +40,7 @@ const ProductCardInner: React.FC<ProductCardProps> = ({
   gridColumnsDesktop = DEFAULT_DESKTOP_GRID_COLUMNS,
   forcePreviewViewport,
   onSelect,
+  onPickVariant,
   onAdd,
   onChangeQty,
 }) => {
@@ -89,9 +91,9 @@ const ProductCardInner: React.FC<ProductCardProps> = ({
   const hasRating = (product.review_count ?? 0) > 0;
   const hasSold = (product.sold_count ?? 0) > 0;
 
-  const handleAdd = () => {
+  const handleOpenVariantOrAdd = () => {
     if (hasVariants) {
-      onSelect(product);
+      (onPickVariant || onSelect)(product);
       return;
     }
     setBumpKey((k) => k + 1);
@@ -255,7 +257,7 @@ const ProductCardInner: React.FC<ProductCardProps> = ({
               <button
                 type="button"
                 disabled={outOfStock}
-                onClick={() => onSelect(product)}
+                onClick={handleOpenVariantOrAdd}
                 aria-label={`Pilih varian ${product.name}`}
                 className={`btn-brand relative after:absolute after:-inset-1 inline-flex ${scale.selectBtn} shrink-0 items-center justify-center rounded-full font-bold hover:brightness-105 active:scale-95 disabled:cursor-not-allowed disabled:opacity-35 disabled:shadow-none`}
               >
@@ -292,7 +294,7 @@ const ProductCardInner: React.FC<ProductCardProps> = ({
                 key={bumpKey}
                 type="button"
                 disabled={outOfStock}
-                onClick={handleAdd}
+                onClick={handleOpenVariantOrAdd}
                 aria-label={outOfStock ? `${product.name} stok habis` : `Tambah ${product.name} ke keranjang`}
                 className={`btn-brand relative after:absolute after:-inset-1 flex ${scale.addBtn} shrink-0 items-center justify-center rounded-full hover:brightness-105 active:scale-90 disabled:cursor-not-allowed disabled:opacity-35 disabled:shadow-none`}
               >

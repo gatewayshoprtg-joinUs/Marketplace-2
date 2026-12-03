@@ -488,6 +488,10 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
         patch.variant_group_name !== undefined
           ? patch.variant_group_name
           : product.variant_group_name,
+      variant_note:
+        patch.variant_note !== undefined
+          ? patch.variant_note
+          : product.variant_note,
       variants: patch.variants !== undefined ? patch.variants : product.variants,
     };
     try {

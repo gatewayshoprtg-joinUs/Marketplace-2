@@ -63,13 +63,17 @@ type Category struct {
 }
 
 type ProductVariant struct {
-	ID           string `json:"id"`
-	Name         string `json:"name"`
-	PriceIDR     int64  `json:"price_idr"`
-	CostPriceIDR int64  `json:"cost_price_idr,omitempty"`
-	Stock        int    `json:"stock"`
-	SKU          string `json:"sku,omitempty"`
-	IsActive     *bool  `json:"is_active,omitempty"`
+	ID                 string `json:"id"`
+	Name               string `json:"name"`
+	PrimaryValue       string `json:"primary_value,omitempty"`
+	SecondaryValue     string `json:"secondary_value,omitempty"`
+	ImageURL           string `json:"image_url,omitempty"`
+	RecommendationNote string `json:"recommendation_note,omitempty"`
+	PriceIDR           int64  `json:"price_idr"`
+	CostPriceIDR       int64  `json:"cost_price_idr,omitempty"`
+	Stock              int    `json:"stock"`
+	SKU                string `json:"sku,omitempty"`
+	IsActive           *bool  `json:"is_active,omitempty"`
 }
 
 func (v ProductVariant) Active() bool {

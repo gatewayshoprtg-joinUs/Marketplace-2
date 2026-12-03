@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
-  Check,
   CheckCircle2,
+  ChevronRight,
   Layers,
   MessageSquareText,
   Minus,
@@ -26,7 +26,11 @@ import {
 import { ApiError, apiClient } from '../lib/apiClient';
 import { formatRupiah, formatTanggalID } from '../lib/format';
 import { uploadReviewImage } from '../services/imageUploadService';
-import { getActiveVariants, getCartItemKey } from '../lib/variants';
+import {
+  extractVariantMatrix,
+  getActiveVariants,
+  getCartItemKey,
+} from '../lib/variants';
 
 interface ProductDetailPageProps {
   product: Product;
@@ -38,6 +42,8 @@ interface ProductDetailPageProps {
   accessToken: string | null;
   onBack: () => void;
   onAddQty: (product: Product, qty: number, variant?: ProductVariant | null) => void;
+  onBuyNowDirect?: (product: Product, qty: number, variant?: ProductVariant | null) => void;
+  onOpenVariantPicker?: (product: Product, initialVariantId?: string | null) => void;
   onGoToCart: () => void;
   onRequireLogin: () => void;
   onReviewsUpdated?: () => void;
@@ -61,12 +67,15 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   accessToken,
   onBack,
   onAddQty,
+  onBuyNowDirect,
+  onOpenVariantPicker,
   onGoToCart,
   onRequireLogin,
   onReviewsUpdated,
 }) => {
   const accent = storeConfig.primary_color || '#356B65';
   const activeVariants = useMemo(() => getActiveVariants(product), [product]);
+  const variantMatrix = useMemo(() => extractVariantMatrix(product), [product]);
   const hasVariants = activeVariants.length > 0;
   const [selectedVariantId, setSelectedVariantId] = useState<string | null>(() => {
     const firstInStock = activeVariants.find((v) => v.stock > 0);
@@ -158,12 +167,31 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   }, [loadReviewsAndEligibility]);
 
   const handleAdd = () => {
+    if (hasVariants && onOpenVariantPicker) {
+      onOpenVariantPicker(product, selectedVariant?.id);
+      return;
+    }
     if (maxAddable <= 0) return;
     const addCount = Math.min(qty, maxAddable);
     onAddQty(product, addCount, selectedVariant);
     setQty(1);
     setAddedFeedback(true);
     setTimeout(() => setAddedFeedback(false), 1800);
+  };
+
+  const handleBuyNow = () => {
+    if (hasVariants && onOpenVariantPicker) {
+      onOpenVariantPicker(product, selectedVariant?.id);
+      return;
+    }
+    if (maxAddable <= 0) return;
+    const addCount = Math.min(qty, maxAddable);
+    if (onBuyNowDirect) {
+      onBuyNowDirect(product, addCount, selectedVariant);
+    } else {
+      onAddQty(product, addCount, selectedVariant);
+      onGoToCart();
+    }
   };
 
   const handleSubmitReview = async (e: React.FormEvent) => {
@@ -265,11 +293,11 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
         </div>
 
         <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-4 lg:gap-8 items-start">
-          {/* Foto Produk (4:3 seragam) */}
+          {/* Foto Produk (4:3 seragam, sinkron foto varian bila tersedia) */}
           <div className="aspect-[4/3] w-full rounded-[15px] bg-stone-100 border border-zinc-200/80 overflow-hidden shadow-card md:sticky md:top-20">
-            {!imgError && product.image_url ? (
+            {!imgError && (selectedVariant?.image_url || product.image_url) ? (
               <img
-                src={product.image_url}
+                src={selectedVariant?.image_url || product.image_url}
                 alt={product.name}
                 referrerPolicy="no-referrer"
                 onError={() => setImgError(true)}
@@ -334,89 +362,66 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
 
             {hasVariants && (
               <div className="border-t border-zinc-100 pt-4 space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <h2 className="inline-flex items-center gap-1.5 text-[14px] font-semibold text-zinc-900">
-                    <Layers className="w-4 h-4 text-brand-deep" />
-                    <span>Pilih {product.variant_group_name || 'Varian'}</span>
-                  </h2>
-                  {selectedVariant && (
-                    <span className="text-[12px] font-semibold text-brand-deep">
-                      {selectedVariant.name}
+                <button
+                  type="button"
+                  onClick={() => onOpenVariantPicker?.(product, selectedVariant?.id)}
+                  className="w-full rounded-[14px] border border-zinc-200 bg-stone-50/80 hover:bg-stone-100/80 px-3.5 py-3 text-left transition-colors"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="inline-flex items-center gap-1.5 text-[14px] font-semibold text-zinc-900 min-w-0">
+                      <Layers className="w-4 h-4 text-brand-deep shrink-0" />
+                      <span className="truncate">
+                        Pilih Variasi ({product.variant_group_name || 'Varian'})
+                      </span>
+                    </div>
+                    <span className="inline-flex items-center gap-0.5 text-[12px] font-semibold text-brand-deep shrink-0">
+                      <span>Ubah</span>
+                      <ChevronRight className="w-4 h-4" />
                     </span>
-                  )}
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  {activeVariants.map((variant) => {
-                    const isSelected = selectedVariant?.id === variant.id;
-                    const vOutOfStock = variant.stock <= 0;
-                    const vInCart =
-                      cart.find(
-                        (c) =>
-                          getCartItemKey(c.product.id, c.variant?.id) ===
-                          getCartItemKey(product.id, variant.id)
-                      )?.quantity || 0;
-                    return (
-                      <button
-                        key={variant.id}
-                        type="button"
-                        onClick={() => {
-                          setSelectedVariantId(variant.id);
-                          setQty(1);
-                        }}
-                        style={
-                          isSelected
-                            ? {
-                                borderColor: accent,
-                                backgroundColor: 'var(--brand-soft)',
-                              }
-                            : undefined
-                        }
-                        className={`relative flex items-center justify-between gap-2 rounded-[14px] border px-3 py-2.5 text-left transition-all duration-150 min-h-[52px] active:scale-[0.99] ${
-                          isSelected
-                            ? 'shadow-xs'
-                            : 'border-zinc-200 bg-white hover:border-zinc-300 hover:bg-stone-50'
-                        } ${vOutOfStock ? 'opacity-60' : ''}`}
+                  </div>
+
+                  {/* Strip Pratinjau Pilihan Grup Utama */}
+                  <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                    {variantMatrix.primaryOptions.slice(0, 6).map((opt) => (
+                      <span
+                        key={opt.value}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2 py-1 text-[12px] font-medium text-zinc-700"
                       >
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1.5">
-                            <span className="text-[14px] font-semibold text-zinc-900 truncate">
-                              {variant.name}
-                            </span>
-                            {vInCart > 0 && (
-                              <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-bold text-brand-deep tabular-nums shrink-0 border border-[var(--brand)]/25">
-                                {vInCart}x
-                              </span>
-                            )}
-                          </div>
-                          <div className="mt-0.5 flex items-center gap-2 text-[12px] tabular-nums">
-                            <span className="font-bold text-zinc-800">
-                              {formatRupiah(variant.price_idr)}
-                            </span>
-                            <span
-                              className={
-                                vOutOfStock
-                                  ? 'text-rose-700 font-semibold'
-                                  : variant.stock <= 5
-                                  ? 'text-amber-700 font-semibold'
-                                  : 'text-zinc-500'
-                              }
-                            >
-                              {vOutOfStock ? '· Habis' : `· Stok ${variant.stock}`}
-                            </span>
-                          </div>
-                        </div>
-                        {isSelected && (
-                          <span
-                            style={{ backgroundColor: accent }}
-                            className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-white"
-                          >
-                            <Check className="w-3 h-3" strokeWidth={3} />
+                        {opt.imageUrl && (
+                          <img
+                            src={opt.imageUrl}
+                            alt={opt.value}
+                            referrerPolicy="no-referrer"
+                            className="h-5 w-5 rounded object-cover"
+                          />
+                        )}
+                        <span className="truncate max-w-[120px]">{opt.value}</span>
+                      </span>
+                    ))}
+                    {variantMatrix.primaryOptions.length > 6 && (
+                      <span className="text-[11px] font-medium text-zinc-500 px-1">
+                        +{variantMatrix.primaryOptions.length - 6} lainnya
+                      </span>
+                    )}
+                  </div>
+
+                  {selectedVariant && (
+                    <p className="mt-2 text-[12px] text-zinc-600">
+                      Pilihan saat ini:{' '}
+                      <strong className="text-zinc-900">
+                        {selectedVariant.name}
+                      </strong>
+                      {variantMatrix.isTwoLevel &&
+                        variantMatrix.secondaryOptions.length > 0 && (
+                          <span className="text-zinc-500">
+                            {' '}
+                            · {variantMatrix.secondaryOptions.length} pilihan{' '}
+                            {variantMatrix.secondaryGroup}
                           </span>
                         )}
-                      </button>
-                    );
-                  })}
-                </div>
+                    </p>
+                  )}
+                </button>
               </div>
             )}
 
@@ -447,68 +452,88 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
               </span>
             </div>
 
-            {/* Jumlah & Tombol Tambah ke Keranjang */}
+            {/* Jumlah (untuk non-varian) & Tombol Tambah ke Keranjang + Beli Sekarang */}
             <div className="space-y-3 pt-1">
-              <div className="flex items-center justify-between">
-                <span className="text-[14px] font-semibold text-zinc-800">Jumlah</span>
-                <div className="flex items-center rounded-xl border border-zinc-200 bg-stone-50">
-                  <button
-                    type="button"
-                    aria-label="Kurangi jumlah"
-                    onClick={() => setQty((q) => Math.max(1, q - 1))}
-                    className="flex h-11 w-11 items-center justify-center text-zinc-700 hover:bg-stone-200/70 rounded-l-xl active:scale-95 transition-transform duration-150"
-                  >
-                    <Minus className="w-4 h-4" />
-                  </button>
-                  <span className="w-10 text-center text-[14px] font-bold text-zinc-900 tabular-nums">
-                    {qty}
-                  </span>
-                  <button
-                    type="button"
-                    aria-label="Tambah jumlah"
-                    disabled={qty >= maxAddable}
-                    onClick={() => setQty((q) => Math.min(maxAddable, q + 1))}
-                    className="flex h-11 w-11 items-center justify-center text-zinc-700 hover:bg-stone-200/70 rounded-r-xl disabled:opacity-40 active:scale-95 transition-transform duration-150"
-                  >
-                    <Plus className="w-4 h-4" />
-                  </button>
+              {!hasVariants && (
+                <div className="flex items-center justify-between">
+                  <span className="text-[14px] font-semibold text-zinc-800">Jumlah</span>
+                  <div className="flex items-center rounded-xl border border-zinc-200 bg-stone-50">
+                    <button
+                      type="button"
+                      aria-label="Kurangi jumlah"
+                      onClick={() => setQty((q) => Math.max(1, q - 1))}
+                      className="flex h-11 w-11 items-center justify-center text-zinc-700 hover:bg-stone-200/70 rounded-l-xl active:scale-95 transition-transform duration-150"
+                    >
+                      <Minus className="w-4 h-4" />
+                    </button>
+                    <span className="w-10 text-center text-[14px] font-bold text-zinc-900 tabular-nums">
+                      {qty}
+                    </span>
+                    <button
+                      type="button"
+                      aria-label="Tambah jumlah"
+                      disabled={qty >= maxAddable}
+                      onClick={() => setQty((q) => Math.min(maxAddable, q + 1))}
+                      className="flex h-11 w-11 items-center justify-center text-zinc-700 hover:bg-stone-200/70 rounded-r-xl disabled:opacity-40 active:scale-95 transition-transform duration-150"
+                    >
+                      <Plus className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
-              </div>
+              )}
 
-              <div className="flex flex-col sm:flex-row gap-2.5">
+              <div className="grid grid-cols-2 gap-2.5">
                 <button
                   type="button"
-                  disabled={outOfStock || maxAddable <= 0}
+                  disabled={!hasVariants && (outOfStock || maxAddable <= 0)}
                   onClick={handleAdd}
                   style={
-                    !outOfStock && maxAddable > 0
-                      ? { backgroundColor: accent }
+                    hasVariants || (!outOfStock && maxAddable > 0)
+                      ? { borderColor: accent, color: accent }
                       : undefined
                   }
-                  className="flex-1 min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl px-5 py-3 text-[14px] font-semibold text-white transition-all duration-150 hover:brightness-105 active:scale-[0.98] disabled:bg-zinc-200 disabled:text-zinc-500"
+                  className="min-h-[48px] inline-flex items-center justify-center gap-1.5 rounded-xl border bg-brand-soft/60 px-3 py-3 text-[13px] sm:text-[14px] font-bold transition-all duration-150 hover:brightness-95 active:scale-[0.98] disabled:border-zinc-200 disabled:bg-zinc-100 disabled:text-zinc-400"
                 >
-                  <ShoppingCart className="w-4 h-4" />
+                  <ShoppingCart className="w-4 h-4 shrink-0" />
                   <span>
-                    {outOfStock
-                      ? 'Stok Habis'
-                      : maxAddable <= 0
-                      ? 'Maksimal Stok di Keranjang'
-                      : addedFeedback
-                      ? 'Ditambahkan ke Keranjang'
-                      : 'Tambah ke Keranjang'}
+                    {addedFeedback
+                      ? 'Ditambahkan'
+                      : hasVariants
+                      ? '+ Keranjang'
+                      : 'Tambah Keranjang'}
                   </span>
                 </button>
 
-                {currentCartQty > 0 && (
-                  <button
-                    type="button"
-                    onClick={onGoToCart}
-                    className="min-h-[48px] rounded-xl border border-zinc-300 bg-white px-4 py-3 text-[14px] font-semibold text-zinc-900 hover:bg-stone-50 active:scale-[0.98] transition-all duration-150"
-                  >
-                    Lihat Keranjang ({currentCartQty})
-                  </button>
-                )}
+                <button
+                  type="button"
+                  disabled={!hasVariants && (outOfStock || maxAddable <= 0)}
+                  onClick={handleBuyNow}
+                  style={
+                    hasVariants || (!outOfStock && maxAddable > 0)
+                      ? { backgroundColor: accent }
+                      : undefined
+                  }
+                  className="min-h-[48px] inline-flex items-center justify-center rounded-xl px-4 py-3 text-[13px] sm:text-[14px] font-bold text-white transition-all duration-150 hover:brightness-105 active:scale-[0.98] disabled:bg-zinc-200 disabled:text-zinc-500"
+                >
+                  <span>
+                    {!hasVariants && outOfStock
+                      ? 'Stok Habis'
+                      : !hasVariants && maxAddable <= 0
+                      ? 'Maks. di Keranjang'
+                      : 'Beli Sekarang'}
+                  </span>
+                </button>
               </div>
+
+              {currentCartQty > 0 && (
+                <button
+                  type="button"
+                  onClick={onGoToCart}
+                  className="w-full min-h-[44px] rounded-xl border border-zinc-300 bg-white px-4 py-2.5 text-[13px] font-semibold text-zinc-900 hover:bg-stone-50 active:scale-[0.98] transition-all duration-150"
+                >
+                  Lihat Keranjang ({currentCartQty})
+                </button>
+              )}
             </div>
           </div>
         </div>

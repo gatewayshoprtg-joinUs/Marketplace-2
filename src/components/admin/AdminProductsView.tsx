@@ -40,11 +40,15 @@ import {
   resolveProductVenueSlug,
 } from '../../lib/venues';
 import {
+  extractVariantMatrix,
+  formatVariantGroupLabels,
   getActiveVariants,
   getProductDisplayPrice,
   getProductTotalStock,
   hasProductVariants,
   normalizeVariantsForSave,
+  parseVariantGroupLabels,
+  resolveVariantParts,
   syncProductFromVariants,
 } from '../../lib/variants';
 
@@ -63,6 +67,7 @@ export interface ProductFormPayload {
   is_featured: boolean;
   is_active: boolean;
   variant_group_name?: string;
+  variant_note?: string;
   variants?: ProductVariant[];
 }
 
@@ -127,8 +132,14 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
   const [estimatedDelivery, setEstimatedDelivery] = useState('');
   const [featured, setFeatured] = useState(false);
   const [active, setActive] = useState(true);
-  const [variantGroupName, setVariantGroupName] = useState('Varian');
+  const [variantModel, setVariantModel] = useState<'single' | 'double'>('single');
+  const [variantGroupPrimary, setVariantGroupPrimary] = useState('Varian');
+  const [variantGroupSecondary, setVariantGroupSecondary] = useState('Ukuran');
+  const [variantNote, setVariantNote] = useState('');
+  const [comboInputPrimary, setComboInputPrimary] = useState('');
+  const [comboInputSecondary, setComboInputSecondary] = useState('');
   const [variants, setVariants] = useState<ProductVariant[]>([]);
+  const [compressingVariantIdx, setCompressingVariantIdx] = useState<number | null>(null);
   const [imgError, setImgError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [compressingImg, setCompressingImg] = useState(false);
@@ -161,8 +172,14 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
     setEstimatedDelivery('');
     setFeatured(false);
     setActive(true);
-    setVariantGroupName('Varian');
+    setVariantModel('single');
+    setVariantGroupPrimary('Varian');
+    setVariantGroupSecondary('Ukuran');
+    setVariantNote('');
+    setComboInputPrimary('');
+    setComboInputSecondary('');
     setVariants([]);
+    setCompressingVariantIdx(null);
     setImgError(null);
     setFormError(null);
     setImgCompressionInfo(null);
@@ -190,10 +207,35 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
       setEstimatedDelivery(p.estimated_delivery_text || '');
       setFeatured(Boolean(p.is_featured));
       setActive(p.is_active !== false);
-      setVariantGroupName(p.variant_group_name || 'Varian');
-      setVariants(
-        Array.isArray(p.variants) ? p.variants.map((v) => ({ ...v })) : []
+
+      const matrix = extractVariantMatrix(p);
+      const groupLabels = parseVariantGroupLabels(p.variant_group_name);
+      const isDouble = matrix.isTwoLevel || groupLabels.isTwoLevel;
+
+      setVariantModel(isDouble ? 'double' : 'single');
+      setVariantGroupPrimary(
+        isDouble
+          ? groupLabels.primaryGroup || 'Warna'
+          : p.variant_group_name || 'Varian'
       );
+      setVariantGroupSecondary(groupLabels.secondaryGroup || 'Ukuran');
+      setVariantNote(matrix.recommendationNote || '');
+      setComboInputPrimary('');
+      setComboInputSecondary('');
+      setVariants(
+        Array.isArray(p.variants)
+          ? p.variants.map((v) => {
+              if (!isDouble) return { ...v };
+              const parts = resolveVariantParts(v);
+              return {
+                ...v,
+                primary_value: parts.primary,
+                secondary_value: parts.secondary,
+              };
+            })
+          : []
+      );
+      setCompressingVariantIdx(null);
       setImgError(null);
       setFormError(null);
       setImgCompressionInfo(null);
@@ -255,6 +297,42 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
     return pool.reduce((sum, v) => sum + Math.max(0, Number(v.stock) || 0), 0);
   }, [variants, activeDraftVariants, stock]);
 
+  const handleSwitchVariantModel = (nextModel: 'single' | 'double') => {
+    setVariantModel(nextModel);
+    if (nextModel === 'double') {
+      if (!variantGroupPrimary || variantGroupPrimary === 'Varian') {
+        setVariantGroupPrimary('Warna');
+      }
+      if (!variantGroupSecondary) {
+        setVariantGroupSecondary('Ukuran');
+      }
+      setVariants((prev) =>
+        prev.map((v) => {
+          const parts = resolveVariantParts(v);
+          return {
+            ...v,
+            primary_value: v.primary_value || parts.primary || v.name,
+            secondary_value: v.secondary_value || parts.secondary || '',
+          };
+        })
+      );
+    } else {
+      setVariants((prev) =>
+        prev.map((v) => {
+          const pVal = (v.primary_value || '').trim();
+          const sVal = (v.secondary_value || '').trim();
+          return {
+            ...v,
+            name:
+              pVal && sVal ? `${pVal} — ${sVal}` : pVal || v.name,
+            primary_value: undefined,
+            secondary_value: undefined,
+          };
+        })
+      );
+    }
+  };
+
   const handleAddVariantRow = () => {
     setFormError(null);
     setVariants((prev) => [
@@ -262,6 +340,9 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
       {
         id: `var-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         name: '',
+        ...(variantModel === 'double'
+          ? { primary_value: '', secondary_value: '' }
+          : {}),
         price_idr: Math.max(100, Number(price) || 10000),
         cost_price_idr: Math.max(0, Number(costPrice) || 0),
         stock: prev.length === 0 ? Math.max(1, Number(stock) || 10) : 10,
@@ -270,13 +351,100 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
     ]);
   };
 
+  const handleGenerateCombinations = () => {
+    const primaryList = comboInputPrimary
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const secondaryList = comboInputSecondary
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (primaryList.length === 0 || secondaryList.length === 0) {
+      setFormError(
+        `Isi pilihan ${variantGroupPrimary || 'Grup 1'} dan ${
+          variantGroupSecondary || 'Grup 2'
+        } (pisahkan dengan koma) untuk membuat kombinasi.`
+      );
+      return;
+    }
+    setFormError(null);
+    const nextRows: ProductVariant[] = [];
+    for (const pVal of primaryList) {
+      const existingColorPhoto = variants.find(
+        (v) =>
+          (v.primary_value || '').trim().toLowerCase() ===
+            pVal.toLowerCase() && v.image_url
+      )?.image_url;
+
+      for (const sVal of secondaryList) {
+        const match = variants.find(
+          (v) =>
+            (v.primary_value || '').trim().toLowerCase() ===
+              pVal.toLowerCase() &&
+            (v.secondary_value || '').trim().toLowerCase() ===
+              sVal.toLowerCase()
+        );
+        if (match) {
+          nextRows.push({
+            ...match,
+            primary_value: pVal,
+            secondary_value: sVal,
+            name: `${pVal} — ${sVal}`,
+          });
+        } else {
+          nextRows.push({
+            id: `var-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            name: `${pVal} — ${sVal}`,
+            primary_value: pVal,
+            secondary_value: sVal,
+            ...(existingColorPhoto ? { image_url: existingColorPhoto } : {}),
+            price_idr: Math.max(100, Number(price) || 10000),
+            cost_price_idr: Math.max(0, Number(costPrice) || 0),
+            stock: 10,
+            is_active: true,
+          });
+        }
+      }
+    }
+    setVariants(nextRows);
+  };
+
+  const handleApplyImageToSamePrimary = (
+    primaryVal: string,
+    imgUrl: string
+  ) => {
+    const clean = primaryVal.trim().toLowerCase();
+    if (!clean) return;
+    setVariants((prev) =>
+      prev.map((v) =>
+        (v.primary_value || '').trim().toLowerCase() === clean
+          ? { ...v, image_url: imgUrl }
+          : v
+      )
+    );
+  };
+
   const handleUpdateVariantRow = (
     idx: number,
     patch: Partial<ProductVariant>
   ) => {
     if (formError) setFormError(null);
     setVariants((prev) =>
-      prev.map((v, i) => (i === idx ? { ...v, ...patch } : v))
+      prev.map((v, i) => {
+        if (i !== idx) return v;
+        const next = { ...v, ...patch };
+        if (variantModel === 'double') {
+          const pVal = (next.primary_value || '').trim();
+          const sVal = (next.secondary_value || '').trim();
+          if (pVal && sVal) {
+            next.name = `${pVal} — ${sVal}`;
+          } else if (pVal || sVal) {
+            next.name = pVal || sVal;
+          }
+        }
+        return next;
+      })
     );
   };
 
@@ -417,19 +585,28 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
     if (usingVariants) {
       for (let i = 0; i < variants.length; i += 1) {
         const v = variants[i];
-        if (!v.name.trim()) {
+        if (variantModel === 'double') {
+          if (!(v.primary_value || '').trim() || !(v.secondary_value || '').trim()) {
+            setFormError(
+              `Lengkapi ${variantGroupPrimary || 'Grup 1'} dan ${
+                variantGroupSecondary || 'Grup 2'
+              } pada varian #${i + 1}.`
+            );
+            return;
+          }
+        } else if (!v.name.trim()) {
           setFormError(`Nama varian #${i + 1} tidak boleh kosong.`);
           return;
         }
         if (!Number.isFinite(Number(v.price_idr)) || Number(v.price_idr) < 100) {
           setFormError(
-            `Harga jual varian "${v.name.trim()}" minimal Rp100.`
+            `Harga jual varian "${v.name.trim() || `#${i + 1}`}" minimal Rp100.`
           );
           return;
         }
         if (!Number.isFinite(Number(v.stock)) || Number(v.stock) < 0) {
           setFormError(
-            `Stok varian "${v.name.trim()}" tidak boleh negatif.`
+            `Stok varian "${v.name.trim() || `#${i + 1}`}" tidak boleh negatif.`
           );
           return;
         }
@@ -451,7 +628,22 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
       const resolvedVenueSlug =
         formVenueSlug ||
         (selectedCat ? resolveCategoryVenueSlug(selectedCat) : DEFAULT_VENUE_SLUG);
-      const normalizedVariants = normalizeVariantsForSave(variants);
+      const preparedVariants = variants.map((v) =>
+        variantModel === 'double'
+          ? v
+          : { ...v, primary_value: undefined, secondary_value: undefined }
+      );
+      const normalizedVariants = normalizeVariantsForSave(
+        preparedVariants,
+        variantNote
+      );
+      const resolvedGroupName =
+        variantModel === 'double'
+          ? formatVariantGroupLabels(
+              variantGroupPrimary || 'Warna',
+              variantGroupSecondary || 'Ukuran'
+            )
+          : variantGroupPrimary.trim() || 'Varian';
       const safeCompressedImage = await compressDataUrlIfOversized(
         imageUrl.trim()
       );
@@ -471,8 +663,10 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
         is_featured: featured,
         is_active: active,
         variant_group_name:
-          normalizedVariants.length > 0
-            ? variantGroupName.trim() || 'Varian'
+          normalizedVariants.length > 0 ? resolvedGroupName : undefined,
+        variant_note:
+          normalizedVariants.length > 0 && variantNote.trim()
+            ? variantNote.trim()
             : undefined,
         variants: normalizedVariants.length > 0 ? normalizedVariants : undefined,
       };
@@ -987,10 +1181,10 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
                       <div className="space-y-0.5">
                         <div className="flex items-center gap-1.5 text-xs font-bold text-zinc-900">
                           <Layers className="w-4 h-4 text-teal-800" />
-                          <span>Varian Produk (Opsional)</span>
+                          <span>Model Varian Produk (Opsional)</span>
                         </div>
                         <p className="text-[11px] text-zinc-500">
-                          Tambahkan pilihan ukuran, kemasan, rasa, atau level dengan harga &amp; stok masing-masing.
+                          Pembeli akan diarahkan ke pop-up pilihan varian sebelum masuk keranjang atau beli langsung.
                         </p>
                       </div>
                       <button
@@ -1003,41 +1197,168 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
                       </button>
                     </div>
 
+                    {/* Pilih Model Varian (1 Pilihan vs 2 Pilihan Kombinasi) */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleSwitchVariantModel('single')}
+                        className={`rounded-lg border px-3 py-2 text-left transition-colors ${
+                          variantModel === 'single'
+                            ? 'border-teal-800 bg-teal-50/80 text-teal-950'
+                            : 'border-zinc-200 bg-white text-zinc-700 hover:bg-stone-50'
+                        }`}
+                      >
+                        <p className="text-xs font-bold">Model 1 Pilihan</p>
+                        <p className="text-[11px] opacity-75">
+                          Contoh: Kemasan, Berat, Rasa, atau Level Pedas
+                        </p>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSwitchVariantModel('double')}
+                        className={`rounded-lg border px-3 py-2 text-left transition-colors ${
+                          variantModel === 'double'
+                            ? 'border-teal-800 bg-teal-50/80 text-teal-950'
+                            : 'border-zinc-200 bg-white text-zinc-700 hover:bg-stone-50'
+                        }`}
+                      >
+                        <p className="text-xs font-bold">
+                          Model 2 Pilihan (Kombinasi)
+                        </p>
+                        <p className="text-[11px] opacity-75">
+                          Contoh: Warna &amp; Ukuran baju, Motif &amp; Kapasitas
+                        </p>
+                      </button>
+                    </div>
+
                     {variants.length > 0 && (
                       <div className="space-y-3 pt-1">
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
-                          <div>
-                            <label className="block text-[11px] font-semibold text-zinc-700 mb-1">
-                              Nama Grup Varian
-                            </label>
-                            <input
-                              type="text"
-                              value={variantGroupName}
-                              onChange={(e) =>
-                                setVariantGroupName(e.target.value)
-                              }
-                              placeholder="Contoh: Ukuran, Kemasan, Rasa"
-                              className="w-full h-9 rounded-lg border border-zinc-300 bg-white px-3 text-xs text-zinc-900 focus:border-teal-800 focus:outline-none"
-                            />
+                        {variantModel === 'single' ? (
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
+                            <div>
+                              <label className="block text-[11px] font-semibold text-zinc-700 mb-1">
+                                Nama Grup Varian
+                              </label>
+                              <input
+                                type="text"
+                                value={variantGroupPrimary}
+                                onChange={(e) =>
+                                  setVariantGroupPrimary(e.target.value)
+                                }
+                                placeholder="Contoh: Ukuran, Kemasan, Rasa"
+                                className="w-full h-9 rounded-lg border border-zinc-300 bg-white px-3 text-xs text-zinc-900 focus:border-teal-800 focus:outline-none"
+                              />
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {['Ukuran', 'Kemasan', 'Berat', 'Rasa', 'Warna'].map(
+                                (preset) => (
+                                  <button
+                                    key={preset}
+                                    type="button"
+                                    onClick={() => setVariantGroupPrimary(preset)}
+                                    className={`rounded-md border px-2 py-1 text-[11px] font-medium transition-colors ${
+                                      variantGroupPrimary === preset
+                                        ? 'border-teal-800 bg-teal-50 text-teal-900'
+                                        : 'border-zinc-200 bg-white text-zinc-600 hover:bg-stone-100'
+                                    }`}
+                                  >
+                                    {preset}
+                                  </button>
+                                )
+                              )}
+                            </div>
                           </div>
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            {['Ukuran', 'Kemasan', 'Berat', 'Rasa', 'Warna'].map(
-                              (preset) => (
-                                <button
-                                  key={preset}
-                                  type="button"
-                                  onClick={() => setVariantGroupName(preset)}
-                                  className={`rounded-md border px-2 py-1 text-[11px] font-medium transition-colors ${
-                                    variantGroupName === preset
-                                      ? 'border-teal-800 bg-teal-50 text-teal-900'
-                                      : 'border-zinc-200 bg-white text-zinc-600 hover:bg-stone-100'
-                                  }`}
-                                >
-                                  {preset}
-                                </button>
-                              )
-                            )}
+                        ) : (
+                          <div className="space-y-2.5">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                              <div>
+                                <label className="block text-[11px] font-semibold text-zinc-700 mb-1">
+                                  Nama Grup 1 (dengan foto opsional)
+                                </label>
+                                <input
+                                  type="text"
+                                  value={variantGroupPrimary}
+                                  onChange={(e) =>
+                                    setVariantGroupPrimary(e.target.value)
+                                  }
+                                  placeholder="Contoh: Warna / Motif"
+                                  className="w-full h-9 rounded-lg border border-zinc-300 bg-white px-3 text-xs text-zinc-900 focus:border-teal-800 focus:outline-none"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[11px] font-semibold text-zinc-700 mb-1">
+                                  Nama Grup 2 (Kombinasi)
+                                </label>
+                                <input
+                                  type="text"
+                                  value={variantGroupSecondary}
+                                  onChange={(e) =>
+                                    setVariantGroupSecondary(e.target.value)
+                                  }
+                                  placeholder="Contoh: Ukuran / Kemasan"
+                                  className="w-full h-9 rounded-lg border border-zinc-300 bg-white px-3 text-xs text-zinc-900 focus:border-teal-800 focus:outline-none"
+                                />
+                              </div>
+                            </div>
+
+                            {/* Generator Kombinasi Cepat 2 Dimensi */}
+                            <div className="rounded-lg border border-dashed border-zinc-300 bg-white p-2.5 space-y-2">
+                              <p className="text-[11px] font-semibold text-zinc-700">
+                                Generator Kombinasi Cepat (Opsional)
+                              </p>
+                              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
+                                <div className="sm:col-span-5">
+                                  <input
+                                    type="text"
+                                    value={comboInputPrimary}
+                                    onChange={(e) =>
+                                      setComboInputPrimary(e.target.value)
+                                    }
+                                    placeholder={`${
+                                      variantGroupPrimary || 'Warna'
+                                    }: Putih, Hijau Sage, Hitam`}
+                                    className="w-full h-8 rounded-md border border-zinc-300 px-2.5 text-xs text-zinc-900 focus:border-teal-800 focus:outline-none"
+                                  />
+                                </div>
+                                <div className="sm:col-span-4">
+                                  <input
+                                    type="text"
+                                    value={comboInputSecondary}
+                                    onChange={(e) =>
+                                      setComboInputSecondary(e.target.value)
+                                    }
+                                    placeholder={`${
+                                      variantGroupSecondary || 'Ukuran'
+                                    }: S, M, L, XL`}
+                                    className="w-full h-8 rounded-md border border-zinc-300 px-2.5 text-xs text-zinc-900 focus:border-teal-800 focus:outline-none"
+                                  />
+                                </div>
+                                <div className="sm:col-span-3">
+                                  <button
+                                    type="button"
+                                    onClick={handleGenerateCombinations}
+                                    className="w-full h-8 rounded-md bg-zinc-900 text-white text-[11px] font-semibold hover:bg-zinc-800 transition-colors"
+                                  >
+                                    Buat Kombinasi
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
                           </div>
+                        )}
+
+                        {/* Catatan / Rekomendasi Varian */}
+                        <div>
+                          <label className="block text-[11px] font-semibold text-zinc-700 mb-1">
+                            Catatan / Rekomendasi Pilihan (Opsional, tampil di pop-up pembeli)
+                          </label>
+                          <input
+                            type="text"
+                            value={variantNote}
+                            onChange={(e) => setVariantNote(e.target.value)}
+                            placeholder="Contoh: Rekomendasi Ukuran: M (BB 50–60 kg) · Potongan Regular Fit"
+                            className="w-full h-9 rounded-lg border border-zinc-300 bg-white px-3 text-xs text-zinc-900 focus:border-teal-800 focus:outline-none"
+                          />
                         </div>
 
                         <div className="space-y-2.5">
@@ -1047,23 +1368,63 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
                               className="rounded-lg border border-zinc-200 bg-white p-3 space-y-2.5"
                             >
                               <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
-                                <div className="sm:col-span-4">
-                                  <label className="block text-[11px] font-semibold text-zinc-700 mb-1">
-                                    Nama Varian #{idx + 1} *
-                                  </label>
-                                  <input
-                                    required
-                                    type="text"
-                                    value={v.name}
-                                    onChange={(e) =>
-                                      handleUpdateVariantRow(idx, {
-                                        name: e.target.value,
-                                      })
-                                    }
-                                    placeholder="Misal: Ukuran M / Kemasan 5 kg"
-                                    className="w-full h-9 rounded-lg border border-zinc-300 bg-white px-2.5 text-xs text-zinc-900 focus:border-teal-800 focus:outline-none"
-                                  />
-                                </div>
+                                {variantModel === 'double' ? (
+                                  <>
+                                    <div className="sm:col-span-3">
+                                      <label className="block text-[11px] font-semibold text-zinc-700 mb-1">
+                                        {variantGroupPrimary || 'Grup 1'} *
+                                      </label>
+                                      <input
+                                        required
+                                        type="text"
+                                        value={v.primary_value || ''}
+                                        onChange={(e) =>
+                                          handleUpdateVariantRow(idx, {
+                                            primary_value: e.target.value,
+                                          })
+                                        }
+                                        placeholder="Misal: Putih"
+                                        className="w-full h-9 rounded-lg border border-zinc-300 bg-white px-2.5 text-xs text-zinc-900 focus:border-teal-800 focus:outline-none"
+                                      />
+                                    </div>
+                                    <div className="sm:col-span-2">
+                                      <label className="block text-[11px] font-semibold text-zinc-700 mb-1">
+                                        {variantGroupSecondary || 'Grup 2'} *
+                                      </label>
+                                      <input
+                                        required
+                                        type="text"
+                                        value={v.secondary_value || ''}
+                                        onChange={(e) =>
+                                          handleUpdateVariantRow(idx, {
+                                            secondary_value: e.target.value,
+                                          })
+                                        }
+                                        placeholder="Misal: XL"
+                                        className="w-full h-9 rounded-lg border border-zinc-300 bg-white px-2.5 text-xs text-zinc-900 focus:border-teal-800 focus:outline-none"
+                                      />
+                                    </div>
+                                  </>
+                                ) : (
+                                  <div className="sm:col-span-5">
+                                    <label className="block text-[11px] font-semibold text-zinc-700 mb-1">
+                                      Nama Varian #{idx + 1} *
+                                    </label>
+                                    <input
+                                      required
+                                      type="text"
+                                      value={v.name}
+                                      onChange={(e) =>
+                                        handleUpdateVariantRow(idx, {
+                                          name: e.target.value,
+                                        })
+                                      }
+                                      placeholder="Misal: Ukuran M / Kemasan 5 kg"
+                                      className="w-full h-9 rounded-lg border border-zinc-300 bg-white px-2.5 text-xs text-zinc-900 focus:border-teal-800 focus:outline-none"
+                                    />
+                                  </div>
+                                )}
+
                                 <div className="sm:col-span-3">
                                   <label className="block text-[11px] font-semibold text-zinc-700 mb-1">
                                     Harga Jual (Rp) *
@@ -1082,9 +1443,9 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
                                     className="w-full h-9 rounded-lg border border-zinc-300 bg-white px-2.5 text-xs tabular-nums text-zinc-900 focus:border-teal-800 focus:outline-none"
                                   />
                                 </div>
-                                <div className="sm:col-span-3">
+                                <div className="sm:col-span-2">
                                   <label className="block text-[11px] font-semibold text-zinc-700 mb-1">
-                                    Modal/HPP (Rp)
+                                    Modal/HPP
                                   </label>
                                   <input
                                     type="number"
@@ -1118,28 +1479,117 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
                                 </div>
                               </div>
 
-                              <div className="flex items-center justify-between gap-2 pt-1 border-t border-zinc-100 text-[11px]">
-                                <label className="inline-flex items-center gap-1.5 font-medium text-zinc-700 cursor-pointer">
-                                  <input
-                                    type="checkbox"
-                                    checked={v.is_active !== false}
-                                    onChange={(e) =>
-                                      handleUpdateVariantRow(idx, {
-                                        is_active: e.target.checked,
-                                      })
-                                    }
-                                    className="h-3.5 w-3.5 rounded accent-teal-800"
-                                  />
-                                  <span>Varian aktif dijual</span>
-                                </label>
-                                <button
-                                  type="button"
-                                  onClick={() => handleRemoveVariantRow(idx)}
-                                  className="inline-flex items-center gap-1 text-rose-700 hover:text-rose-800 font-semibold"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                  <span>Hapus Varian</span>
-                                </button>
+                              {/* Foto Varian (Opsional) + Status + Hapus */}
+                              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-zinc-100 text-[11px]">
+                                <div className="flex flex-wrap items-center gap-2 min-w-0">
+                                  <div className="h-8 w-8 shrink-0 rounded-md border border-zinc-200 bg-stone-50 overflow-hidden flex items-center justify-center">
+                                    {v.image_url ? (
+                                      <img
+                                        src={v.image_url}
+                                        alt={v.name || `Varian ${idx + 1}`}
+                                        referrerPolicy="no-referrer"
+                                        className="h-full w-full object-cover"
+                                      />
+                                    ) : (
+                                      <Package className="w-3.5 h-3.5 text-zinc-400" />
+                                    )}
+                                  </div>
+                                  <label className="inline-flex items-center gap-1 rounded-md border border-zinc-200 bg-stone-50 px-2 py-1 font-medium text-zinc-700 hover:bg-stone-100 cursor-pointer">
+                                    <Upload className="w-3 h-3" />
+                                    <span>
+                                      {compressingVariantIdx === idx
+                                        ? 'Memproses...'
+                                        : v.image_url
+                                        ? 'Ganti Foto'
+                                        : 'Foto Varian'}
+                                    </span>
+                                    <input
+                                      type="file"
+                                      accept="image/*"
+                                      disabled={compressingVariantIdx === idx}
+                                      className="sr-only"
+                                      onChange={async (e) => {
+                                        const file = e.target.files?.[0];
+                                        if (!file) return;
+                                        if (file.size > MAX_RAW_IMAGE_BYTES) {
+                                          setFormError(
+                                            'Ukuran foto varian mentah maksimal 15 MB.'
+                                          );
+                                          return;
+                                        }
+                                        setCompressingVariantIdx(idx);
+                                        try {
+                                          const compressed =
+                                            await compressProductImage(file);
+                                          handleUpdateVariantRow(idx, {
+                                            image_url: compressed.dataUrl,
+                                          });
+                                        } catch {
+                                          setFormError(
+                                            'Gagal memproses foto varian.'
+                                          );
+                                        } finally {
+                                          setCompressingVariantIdx(null);
+                                          e.target.value = '';
+                                        }
+                                      }}
+                                    />
+                                  </label>
+                                  {v.image_url && (
+                                    <>
+                                      {variantModel === 'double' &&
+                                        v.primary_value?.trim() && (
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              handleApplyImageToSamePrimary(
+                                                v.primary_value || '',
+                                                v.image_url || ''
+                                              )
+                                            }
+                                            className="text-teal-800 hover:underline font-medium"
+                                          >
+                                            Samakan untuk {v.primary_value}
+                                          </button>
+                                        )}
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          handleUpdateVariantRow(idx, {
+                                            image_url: '',
+                                          })
+                                        }
+                                        className="text-zinc-500 hover:text-zinc-800"
+                                      >
+                                        Hapus Foto
+                                      </button>
+                                    </>
+                                  )}
+                                </div>
+
+                                <div className="flex items-center gap-3 ml-auto">
+                                  <label className="inline-flex items-center gap-1.5 font-medium text-zinc-700 cursor-pointer">
+                                    <input
+                                      type="checkbox"
+                                      checked={v.is_active !== false}
+                                      onChange={(e) =>
+                                        handleUpdateVariantRow(idx, {
+                                          is_active: e.target.checked,
+                                        })
+                                      }
+                                      className="h-3.5 w-3.5 rounded accent-teal-800"
+                                    />
+                                    <span>Aktif</span>
+                                  </label>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRemoveVariantRow(idx)}
+                                    className="inline-flex items-center gap-1 text-rose-700 hover:text-rose-800 font-semibold"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                    <span>Hapus</span>
+                                  </button>
+                                </div>
                               </div>
                             </div>
                           ))}
@@ -1147,8 +1597,11 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
 
                         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-teal-50/70 border border-teal-200/80 px-3 py-2 text-[11px] text-teal-900">
                           <span>
-                            Ringkasan: <strong>{variants.length}</strong> varian
-                            · Harga mulai{' '}
+                            Ringkasan: <strong>{variants.length}</strong> varian (
+                            {variantModel === 'double'
+                              ? 'Kombinasi 2 Pilihan'
+                              : '1 Pilihan'}
+                            ) · Harga mulai{' '}
                             <strong className="tabular-nums">
                               {formatRupiah(variantMinPrice)}
                             </strong>
