@@ -26,7 +26,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
       {/* Cahaya dekoratif halus */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -top-24 right-0 h-72 w-72 rounded-full bg-emerald-300/20 blur-3xl"
+        className="pointer-events-none absolute -top-24 right-0 h-72 w-72 rounded-full bg-white/15 blur-3xl"
       />
       <div
         aria-hidden="true"
@@ -49,7 +49,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
         <h1 className="mt-6 font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
           {storeName}
         </h1>
-        <p className="mt-2 max-w-xs text-xs sm:text-sm text-teal-50/90 leading-relaxed">
+        <p className="mt-2 max-w-xs text-[13px] sm:text-sm text-white/90 leading-relaxed">
           Belanja kebutuhan harian lokal, bayar tunai di tempat (COD) saat pesanan tiba.
         </p>
       </div>
@@ -59,7 +59,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
         <div className="h-1.5 w-36 overflow-hidden rounded-full bg-white/20">
           <div className="h-full w-1/2 rounded-full bg-white/90 animate-splash-slide" />
         </div>
-        <span className="text-[11px] font-medium tracking-wide text-teal-100/85">
+        <span className="text-[12px] font-medium tracking-wide text-white/85">
           Menyiapkan etalase toko...
         </span>
       </div>

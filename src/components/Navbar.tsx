@@ -227,14 +227,14 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   return (
     <>
-      {/* ============ Desktop & Tablet: bilah atas kaca ============ */}
-      <header className="hidden md:block fixed top-0 left-0 right-0 z-50 h-16 bg-white/75 backdrop-blur-xl backdrop-saturate-150 border-b border-black/[0.06] shadow-[0_8px_30px_-18px_rgba(13,36,33,0.35)] no-print">
+      {/* ============ Desktop & Tablet: bilah atas ============ */}
+      <header className="hidden md:block fixed top-0 left-0 right-0 z-50 h-16 bg-white/90 backdrop-blur-lg border-b border-black/[0.06] shadow-[0_2px_10px_-4px_rgba(16,24,40,0.08)] no-print">
         <div className="mx-auto flex h-full max-w-7xl items-center justify-between gap-2.5 lg:gap-6 px-4 lg:px-6">
           <button
             type="button"
             onClick={() => onNavigate('home')}
             aria-label={`${logoText} — ke Beranda`}
-            className="inline-flex min-h-[44px] min-w-0 max-w-[155px] lg:max-w-[230px] xl:max-w-none shrink items-center gap-2 lg:gap-2.5 whitespace-nowrap font-display text-base lg:text-lg font-extrabold tracking-tight text-zinc-900 transition-opacity hover:opacity-80"
+            className="inline-flex min-h-[44px] min-w-0 max-w-[165px] lg:max-w-[230px] xl:max-w-none shrink items-center gap-2 lg:gap-2.5 whitespace-nowrap font-display text-base lg:text-lg font-bold tracking-tight text-zinc-900 transition-opacity duration-150 hover:opacity-80"
           >
             <StoreLogo size="md" logoUrl={logoUrl} logoText={logoText} primaryColor={accent} className="shrink-0" />
             <span className="truncate">{logoText}</span>
@@ -251,16 +251,16 @@ export const Navbar: React.FC<NavbarProps> = ({
                   type="button"
                   onClick={() => onNavigate(item.id)}
                   aria-current={active ? 'page' : undefined}
-                  className={`relative inline-flex items-center gap-1.5 lg:gap-2 whitespace-nowrap rounded-full px-2.5 lg:px-4 py-1.5 lg:py-2 transition-all ${
+                  className={`relative inline-flex min-h-[40px] items-center gap-1.5 lg:gap-2 whitespace-nowrap rounded-full px-3 lg:px-4 py-1.5 transition-all duration-150 ${
                     active
-                      ? 'bg-white text-brand-deep shadow-[0_4px_14px_-6px_rgba(13,36,33,0.35)]'
+                      ? 'bg-white text-brand-deep shadow-xs'
                       : 'hover:bg-white/60 hover:text-zinc-900'
                   }`}
                 >
                   {item.renderIcon(active)}
                   <span>{item.label}</span>
                   {badge > 0 && (
-                    <span className="flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-rose-600 px-1 font-mono text-[10px] font-semibold text-white tabular-nums">
+                    <span className="flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-rose-600 px-1 text-[11px] font-bold text-white tabular-nums">
                       {badge > 99 ? '99+' : badge}
                     </span>
                   )}
@@ -277,11 +277,11 @@ export const Navbar: React.FC<NavbarProps> = ({
                 onClick={onOpenInbox}
                 aria-label={`Inbox Pesan${unreadChatCount > 0 ? `, ${unreadChatCount} pesan baru` : ''}`}
                 title="Inbox Pesan Penjual"
-                className="relative flex h-10 w-10 items-center justify-center rounded-xl border border-zinc-200 bg-white text-zinc-700 hover:bg-stone-100 transition-colors"
+                className="relative after:absolute after:-inset-0.5 flex h-10 w-10 items-center justify-center rounded-xl border border-zinc-200 bg-white text-zinc-700 hover:bg-stone-100 active:scale-95 transition-all duration-150"
               >
                 <MessageCircle className="w-5 h-5" />
                 {unreadChatCount > 0 && (
-                  <span className="absolute -top-1 -right-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-rose-600 px-1 font-mono text-[10px] font-bold text-white ring-2 ring-white tabular-nums">
+                  <span className="absolute -top-1 -right-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-rose-600 px-1 text-[11px] font-bold text-white ring-2 ring-white tabular-nums">
                     {unreadChatCount > 99 ? '99+' : unreadChatCount}
                   </span>
                 )}
@@ -297,23 +297,39 @@ export const Navbar: React.FC<NavbarProps> = ({
               onSelectOrder={onSelectOrderNotif}
               onViewAllOrders={() => onNavigate('orders')}
             />
-            <button
-              type="button"
-              onClick={() => onNavigate('cart')}
-              aria-label={`Keranjang, ${cartCount} barang`}
-              className="btn-brand relative inline-flex min-h-[40px] lg:min-h-[42px] items-center gap-1.5 lg:gap-2 whitespace-nowrap rounded-full py-1.5 lg:py-2 pl-3 pr-2.5 lg:pl-4 lg:pr-3 text-sm font-semibold hover:-translate-y-px hover:brightness-110"
-            >
-              <NavCartIcon active className="h-[18px] w-[18px] text-white" />
-              <span className="hidden lg:inline">Keranjang</span>
-              <span
-                key={cartCount}
-                className={`flex h-6 min-w-[24px] items-center justify-center rounded-full bg-white px-1.5 font-mono text-xs font-bold text-brand-deep tabular-nums ${
-                  cartCount > 0 ? 'animate-bump' : 'opacity-70'
-                }`}
-              >
-                {cartCount}
-              </span>
-            </button>
+            {(() => {
+              const isCartActive = route === 'cart' || route === 'checkout';
+              return (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('cart')}
+                  aria-current={isCartActive ? 'page' : undefined}
+                  aria-label={`Keranjang, ${cartCount} barang`}
+                  className={`relative inline-flex min-h-[44px] items-center gap-1.5 lg:gap-2 whitespace-nowrap rounded-full py-1.5 pl-3.5 pr-2.5 lg:pl-4 lg:pr-3 text-sm font-semibold transition-all duration-150 active:scale-[0.98] ${
+                    isCartActive
+                      ? 'bg-brand-grad text-white shadow-brand'
+                      : 'border border-zinc-200 bg-white text-zinc-700 hover:bg-stone-100 hover:text-zinc-900'
+                  }`}
+                >
+                  <NavCartIcon
+                    active={isCartActive}
+                    className={`h-[18px] w-[18px] ${isCartActive ? 'text-white' : ''}`}
+                  />
+                  <span className="hidden lg:inline">Keranjang</span>
+                  <span
+                    className={`flex h-6 min-w-[24px] items-center justify-center rounded-full px-1.5 text-xs font-bold tabular-nums ${
+                      isCartActive
+                        ? 'bg-white text-brand-deep'
+                        : cartCount > 0
+                        ? 'bg-rose-600 text-white'
+                        : 'bg-zinc-100 text-zinc-600'
+                    }`}
+                  >
+                    {cartCount}
+                  </span>
+                </button>
+              );
+            })()}
           </div>
         </div>
       </header>

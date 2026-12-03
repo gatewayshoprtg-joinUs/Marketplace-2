@@ -157,7 +157,7 @@ const canBuyerCancel = (status: Order['status']) =>
   status === 'menunggu_konfirmasi' || status === 'dikonfirmasi';
 
 const SectionTitle: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <h3 className="text-sm font-bold text-zinc-900">{children}</h3>
+  <h3 className="text-[16px] font-semibold text-zinc-900">{children}</h3>
 );
 
 const REVIEW_RATING_LABELS: Record<number, string> = {
@@ -524,32 +524,29 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
   /* ---------- Belum login ---------- */
   if (!profile) {
     return (
-      <div className="mx-auto max-w-2xl px-4 py-12 pb-28 md:pb-14 text-center">
-        <div className="relative overflow-hidden rounded-3xl bg-white border border-zinc-200/70 p-10 space-y-5 shadow-[0_20px_50px_-20px_rgba(15,76,70,0.35)]">
+      <div className="mx-auto max-w-2xl px-4 py-10 pb-[calc(78px+env(safe-area-inset-bottom,0px)+20px)] md:pb-14 text-center">
+        <div className="relative overflow-hidden rounded-2xl bg-white border border-zinc-200/90 p-7 sm:p-10 space-y-4 shadow-card">
           <div
-            aria-hidden
-            className="pointer-events-none absolute -top-24 left-1/2 h-48 w-96 -translate-x-1/2 rounded-full opacity-20 blur-3xl"
-            style={{ background: gradient }}
-          />
-          <div
-            className="relative mx-auto flex h-16 w-16 items-center justify-center rounded-2xl text-white shadow-lg"
+            className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl text-white shadow-card"
             style={{ background: gradient }}
           >
-            <Receipt className="w-8 h-8" />
+            <Receipt className="w-7 h-7" />
           </div>
-          <h1 className="relative font-display text-2xl font-bold text-zinc-900">
-            Riwayat Pesanan COD
-          </h1>
-          <p className="relative text-sm text-zinc-500 max-w-sm mx-auto">
-            Masuk dengan Google untuk melihat daftar pesanan dan status pengiriman Anda.
-          </p>
+          <div className="space-y-1.5">
+            <h1 className="font-display text-[20px] font-bold text-zinc-900 leading-tight">
+              Riwayat Pesanan COD
+            </h1>
+            <p className="text-[13px] text-zinc-500 max-w-sm mx-auto leading-relaxed">
+              Masuk ke akun Anda untuk melihat daftar pesanan dan status pengiriman.
+            </p>
+          </div>
           <button
             type="button"
             onClick={onRequireLogin}
             style={{ background: gradient }}
-            className="relative rounded-xl px-7 py-3 text-sm font-semibold text-white min-h-[46px] shadow-lg shadow-black/20 transition hover:brightness-110 hover:shadow-xl active:scale-[0.98] motion-reduce:transition-none"
+            className="w-full sm:w-auto inline-flex items-center justify-center rounded-xl px-6 text-[14px] font-semibold text-white min-h-[48px] shadow-card transition duration-150 hover:brightness-105 active:scale-[0.99]"
           >
-            Masuk dengan Google
+            Masuk Akun
           </button>
         </div>
       </div>
@@ -569,7 +566,7 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
     Number.isFinite(lng);
 
   return (
-    <div className="mx-auto max-w-7xl px-3.5 sm:px-4 md:px-6 pt-[max(1rem,env(safe-area-inset-top))] md:pt-7 pb-28 md:pb-12 space-y-5 sm:space-y-6">
+    <div className="mx-auto max-w-7xl px-4 md:px-6 pt-[max(1rem,env(safe-area-inset-top))] md:pt-7 pb-[calc(78px+env(safe-area-inset-bottom,0px)+20px)] md:pb-12 space-y-4 sm:space-y-5">
       <NotificationPermissionControl
         role="buyer"
         variant="banner"
@@ -579,39 +576,32 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
 
       {/* Hero */}
       <div
-        className="relative overflow-hidden rounded-3xl p-4 sm:p-7 text-white shadow-[0_20px_40px_-18px_rgba(0,0,0,0.45)]"
+        className="relative overflow-hidden rounded-2xl p-4 sm:p-6 text-white shadow-card"
         style={{ background: gradient }}
       >
-        <div
-          aria-hidden
-          className="pointer-events-none absolute -right-10 -top-16 h-52 w-52 rounded-full bg-white/10 blur-2xl"
-        />
-        <div
-          aria-hidden
-          className="pointer-events-none absolute -bottom-20 left-1/3 h-44 w-44 rounded-full bg-black/10 blur-2xl"
-        />
-        <div className="relative flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 sm:gap-4">
+        <div className="relative flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="min-w-0">
-            <h1 className="font-display text-xl sm:text-2xl font-bold">Pesanan Saya</h1>
-            <p className="mt-1 text-xs sm:text-sm text-white/75">
-              Pantau status pesanan COD Anda secara langsung.
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <h1 className="font-display text-[20px] font-bold leading-tight">
+                Pesanan Saya
+              </h1>
+              {orders.length > 0 && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-semibold ring-1 ring-white/20 tabular-nums">
+                  {orders.length} pesanan
+                </span>
+              )}
+            </div>
+            <p className="mt-1 text-[13px] text-white/80 leading-snug">
+              Pantau status pengiriman pesanan COD Anda.
               {lastUpdated && (
-                <span className="block text-[11px] sm:text-xs text-white/60 mt-0.5 tabular-nums">
-                  Diperbarui{' '}
-                  {lastUpdated.toLocaleTimeString('id-ID', {
+                <span className="ml-1.5 text-[11px] text-white/70 tabular-nums">
+                  · {lastUpdated.toLocaleTimeString('id-ID', {
                     hour: '2-digit',
                     minute: '2-digit',
-                    second: '2-digit',
                   })}
                 </span>
               )}
             </p>
-            {orders.length > 0 && (
-              <span className="mt-2.5 sm:mt-3 inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold backdrop-blur ring-1 ring-white/20">
-                <PackageOpen className="w-3.5 h-3.5" />
-                {orders.length} pesanan
-              </span>
-            )}
           </div>
           <div
             className={`w-full sm:w-auto shrink-0 gap-2 ${
@@ -622,12 +612,12 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
               <button
                 type="button"
                 onClick={onOpenInbox}
-                className="relative inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-white/15 px-3.5 py-2.5 text-xs font-semibold backdrop-blur ring-1 ring-white/25 transition hover:bg-white/25 min-h-[44px] whitespace-nowrap"
+                className="relative inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-white/15 px-3.5 text-[13px] font-semibold ring-1 ring-white/25 transition duration-150 hover:bg-white/25 active:scale-[0.98] min-h-[44px] whitespace-nowrap"
               >
                 <Inbox className="w-4 h-4 shrink-0" />
                 <span>Inbox Pesan</span>
                 {unreadChatCount > 0 && (
-                  <span className="flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-rose-600 px-1 font-mono text-[10px] font-bold text-white tabular-nums">
+                  <span className="flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-rose-600 px-1 text-[11px] font-bold text-white tabular-nums">
                     {unreadChatCount > 99 ? '99+' : unreadChatCount}
                   </span>
                 )}
@@ -638,7 +628,7 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
               onClick={() => void loadOrders(null, true)}
               disabled={loading}
               aria-busy={loading}
-              className="flex-1 sm:flex-initial inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-white/15 px-4 py-2.5 text-xs font-semibold backdrop-blur ring-1 ring-white/25 transition hover:bg-white/25 disabled:opacity-60 disabled:cursor-wait min-h-[44px] whitespace-nowrap motion-reduce:transition-none"
+              className="flex-1 sm:flex-initial inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-white/15 px-4 text-[13px] font-semibold ring-1 ring-white/25 transition duration-150 hover:bg-white/25 active:scale-[0.98] disabled:opacity-60 disabled:cursor-wait min-h-[44px] whitespace-nowrap"
             >
               <RefreshCw
                 className={`w-4 h-4 shrink-0 ${loading ? 'animate-spin' : ''}`}
@@ -683,18 +673,18 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
       )}
 
       {loading && orders.length === 0 ? (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6" aria-busy="true">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4" aria-busy="true">
           <div className="space-y-3">
             {[0, 1, 2].map((i) => (
-              <div key={i} className="h-24 animate-pulse rounded-2xl bg-zinc-200/70" />
+              <div key={i} className="h-[116px] rounded-2xl skeleton" />
             ))}
           </div>
-          <div className="lg:col-span-2 h-80 animate-pulse rounded-3xl bg-zinc-200/70" />
+          <div className="lg:col-span-2 h-80 rounded-2xl skeleton" />
         </div>
       ) : error && orders.length === 0 ? (
         <div
           role="alert"
-          className="flex items-start gap-3 rounded-2xl border border-rose-200 bg-gradient-to-br from-rose-50 to-white p-5 text-sm text-rose-800 shadow-sm"
+          className="flex items-start gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-[13px] text-rose-800 shadow-card"
         >
           <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
           <div>
@@ -703,50 +693,64 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
             <button
               type="button"
               onClick={() => loadOrders(null, true)}
-              className="mt-3 rounded-lg bg-rose-700 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-800 min-h-[40px]"
+              className="mt-3 rounded-xl bg-rose-700 px-4 text-[13px] font-semibold text-white hover:bg-rose-800 min-h-[44px]"
             >
               Coba lagi
             </button>
           </div>
         </div>
       ) : orders.length === 0 ? (
-        <div className="rounded-3xl bg-white border border-zinc-200/70 p-10 text-center shadow-[0_12px_30px_-18px_rgba(0,0,0,0.3)]">
-          <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-zinc-100 text-zinc-400">
+        <div className="rounded-2xl bg-white border border-zinc-200/90 p-8 sm:p-10 text-center space-y-3.5 shadow-card">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-brand-soft text-brand-deep border border-[var(--brand)]/20">
             <PackageOpen className="w-7 h-7" />
           </div>
-          <p className="text-base font-bold text-zinc-900">Belum ada pesanan</p>
-          <p className="mt-1 text-sm text-zinc-500">
-            Pesanan COD yang Anda buat akan tampil di halaman ini.
-          </p>
+          <div className="space-y-1">
+            <p className="text-[16px] font-semibold text-zinc-900">Belum ada pesanan</p>
+            <p className="text-[13px] text-zinc-500">
+              Pesanan COD yang Anda buat akan tampil di sini.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadOrders(null, true)}
+            className="btn-brand inline-flex items-center justify-center gap-2 rounded-xl px-5 text-[14px] font-semibold min-h-[48px] transition duration-150 active:scale-[0.99]"
+          >
+            <RefreshCw className="w-4 h-4" />
+            <span>Periksa Pesanan</span>
+          </button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 lg:gap-5 items-start">
           {/* Daftar Pesanan */}
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-1 gap-3 lg:sticky lg:top-20 lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto lg:pr-1 lg:pb-2">
             {orders.slice(0, visibleCount).map((ord) => {
               const meta = getMeta(ord.status);
               const cardTheme = getOrderStatusCardTheme(ord.status);
               const active = selectedOrder?.id === ord.id;
+              const items = ord.items || [];
+              const firstItem = items[0];
+              const extraItemsCount = Math.max(0, items.length - 1);
               return (
                 <button
                   key={ord.id}
                   type="button"
                   aria-pressed={active}
                   onClick={() => handleSelectOrder(ord.id)}
-                  className={`group relative w-full overflow-hidden text-left rounded-2xl border p-4 pl-5 transition-all duration-200 motion-reduce:transition-none ${
+                  className={`group relative w-full overflow-hidden text-left rounded-2xl border p-3.5 pl-4 space-y-2.5 transition duration-150 active:scale-[0.99] motion-reduce:transition-none ${
                     active
                       ? cardTheme.activeCardClass
-                      : `${cardTheme.cardClass} shadow-sm hover:-translate-y-0.5`
+                      : `${cardTheme.cardClass} shadow-card`
                   }`}
                 >
                   <span
                     aria-hidden
-                    className={`absolute inset-y-0 left-0 transition-all ${cardTheme.accentBarClass} ${
-                      active ? 'w-2 opacity-100' : 'w-1.5 opacity-85 group-hover:opacity-100'
+                    className={`absolute inset-y-0 left-0 transition-all duration-150 ${cardTheme.accentBarClass} ${
+                      active ? 'w-1.5 opacity-100' : 'w-1 opacity-85 group-hover:opacity-100'
                     }`}
                   />
+                  {/* Baris 1: Nomor pesanan + Status */}
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-xs font-bold text-zinc-900 truncate">
+                    <span className="text-[14px] font-semibold text-zinc-900 tabular-nums truncate">
                       {ord.order_number}
                     </span>
                     <span
@@ -755,39 +759,37 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
                       {meta.label}
                     </span>
                   </div>
-                  {(ord.items || []).length > 0 && (
-                    <div className="mt-3 flex items-center gap-1.5">
-                      {(ord.items || []).slice(0, 3).map((it) => (
-                        <ProductThumb
-                          key={it.id}
-                          src={resolveItemImage(it, getProductImage)}
-                          alt={it.product_name_snapshot}
-                          className="h-11 w-11"
-                        />
-                      ))}
-                      {(ord.items || []).length > 3 && (
-                        <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/80 border border-black/5 text-xs font-bold text-zinc-600">
-                          +{(ord.items || []).length - 3}
-                        </span>
-                      )}
+
+                  {/* Baris 2: Thumbnail + Ringkasan produk */}
+                  {firstItem && (
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <ProductThumb
+                        src={resolveItemImage(firstItem, getProductImage)}
+                        alt={firstItem.product_name_snapshot}
+                        className="h-11 w-11"
+                      />
+                      <span className="min-w-0 flex-1 text-[13px] font-medium text-zinc-700 truncate">
+                        {firstItem.product_name_snapshot}
+                        {extraItemsCount > 0 ? ` (+${extraItemsCount} item)` : ''}
+                      </span>
+                      <ChevronRight
+                        className={`w-4 h-4 shrink-0 transition-transform duration-150 ${
+                          active
+                            ? `${cardTheme.chevronActiveClass} translate-x-0.5`
+                            : 'text-zinc-400 group-hover:text-zinc-700'
+                        }`}
+                      />
                     </div>
                   )}
-                  <div className="mt-2 flex items-end justify-between gap-2">
-                    <div>
-                      <p className="text-base font-bold text-zinc-900 font-mono tabular-nums">
-                        {formatRupiah(ord.total_cod_idr)}
-                      </p>
-                      <p className="mt-0.5 text-[11px] text-zinc-500">
-                        {formatTanggalID(ord.created_at)}
-                      </p>
-                    </div>
-                    <ChevronRight
-                      className={`w-4 h-4 transition-transform ${
-                        active
-                          ? `${cardTheme.chevronActiveClass} translate-x-0.5`
-                          : 'text-zinc-400 group-hover:text-zinc-700 group-hover:translate-x-0.5'
-                      }`}
-                    />
+
+                  {/* Baris 3: Total + Tanggal */}
+                  <div className="flex items-center justify-between gap-2 pt-0.5">
+                    <span className="text-[15px] font-bold text-zinc-900 tabular-nums">
+                      {formatRupiah(ord.total_cod_idr)}
+                    </span>
+                    <span className="text-[12px] text-zinc-500 truncate">
+                      {formatTanggalID(ord.created_at)}
+                    </span>
                   </div>
                 </button>
               );
@@ -801,16 +803,16 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
                   type="button"
                   onClick={loadMore}
                   disabled={isStepping}
-                  className="w-full inline-flex items-center justify-center gap-2 rounded-2xl border border-zinc-200 bg-white px-4 py-2.5 text-xs font-semibold text-zinc-700 shadow-xs hover:bg-stone-50 disabled:opacity-60 min-h-[42px]"
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-2xl border border-zinc-200 bg-white px-4 text-[13px] font-semibold text-zinc-700 shadow-card hover:bg-stone-50 disabled:opacity-60 min-h-[44px]"
                 >
                   {isStepping ? (
                     <>
-                      <Loader2 className="w-3.5 h-3.5 animate-spin text-teal-800" />
+                      <Loader2 className="w-4 h-4 animate-spin text-brand-deep" />
                       <span>Memuat {nextBatchCount} pesanan...</span>
                     </>
                   ) : (
                     <>
-                      <ChevronDown className="w-3.5 h-3.5 text-teal-800" />
+                      <ChevronDown className="w-4 h-4 text-brand-deep" />
                       <span>
                         Muat {nextBatchCount} Pesanan Lainnya (sisa {remainingCount})
                       </span>
@@ -825,38 +827,34 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
           {selectedOrder && selMeta && selTheme && (
             <div
               ref={detailRef}
-              className={`lg:col-span-2 min-w-0 scroll-mt-20 overflow-hidden rounded-3xl bg-white border shadow-[0_24px_50px_-24px_rgba(0,0,0,0.35)] ${selTheme.borderClass}`}
+              className={`lg:col-span-2 min-w-0 scroll-mt-20 overflow-hidden rounded-2xl bg-white border shadow-card ${selTheme.borderClass}`}
             >
               {/* Header gradien */}
               <div
-                className="relative overflow-hidden px-5 sm:px-6 py-5 text-white"
+                className="relative overflow-hidden px-4 sm:px-6 py-4 text-white"
                 style={{ background: gradient }}
               >
-                <div
-                  aria-hidden
-                  className="pointer-events-none absolute -right-8 -top-10 h-40 w-40 rounded-full bg-white/10 blur-2xl"
-                />
-                <p className="relative text-xs font-medium text-white/70">Nomor Pesanan</p>
-                <h2 className="relative font-mono text-base sm:text-lg font-bold break-all">
+                <p className="text-[12px] font-medium text-white/75">Nomor Pesanan</p>
+                <h2 className="text-[16px] sm:text-[18px] font-bold tabular-nums break-all">
                   {selectedOrder.order_number}
                 </h2>
-                <p className="relative text-xs text-white/70 mt-0.5">
+                <p className="text-[12px] text-white/75 mt-0.5">
                   Dibuat {formatTanggalID(selectedOrder.created_at)}
                 </p>
               </div>
 
-              <div className="p-4 sm:p-6 space-y-5">
+              <div className="p-4 sm:p-5 space-y-4">
                 {/* Status */}
                 <div
-                  className={`flex flex-col sm:flex-row sm:items-center gap-2.5 rounded-2xl border p-4 ${selTheme.bannerClass}`}
+                  className={`flex flex-col sm:flex-row sm:items-center gap-2 rounded-xl border p-3.5 ${selTheme.bannerClass}`}
                 >
                   <span
-                    className={`self-start shrink-0 rounded-full border px-3.5 py-1 text-xs font-bold shadow-sm ${selMeta.colorClass}`}
+                    className={`self-start shrink-0 rounded-full border px-3 py-0.5 text-[12px] font-bold ${selMeta.colorClass}`}
                   >
                     {selMeta.label}
                   </span>
                   {selMeta.description && (
-                    <p className="text-xs text-zinc-700 leading-snug">
+                    <p className="text-[13px] text-zinc-700 leading-snug">
                       {selMeta.description}
                     </p>
                   )}
@@ -865,7 +863,7 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
                 {actionMsg && (
                   <div
                     role="status"
-                    className="rounded-xl bg-gradient-to-r from-emerald-50 to-white border border-emerald-200 p-3 text-xs font-medium text-emerald-800"
+                    className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-[13px] font-medium text-emerald-800"
                   >
                     {actionMsg}
                   </div>
@@ -873,7 +871,7 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
                 {actionErr && (
                   <div
                     role="alert"
-                    className="rounded-xl bg-gradient-to-r from-rose-50 to-white border border-rose-200 p-3 text-xs font-medium text-rose-800"
+                    className="rounded-xl bg-rose-50 border border-rose-200 p-3 text-[13px] font-medium text-rose-800"
                   >
                     {actionErr}
                   </div>
@@ -882,35 +880,35 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
                 {/* Rincian Produk */}
                 <div className="space-y-2.5">
                   <SectionTitle>Barang Pesanan</SectionTitle>
-                  <div className="divide-y divide-zinc-100 overflow-hidden rounded-2xl border border-zinc-200/70 shadow-sm">
+                  <div className="divide-y divide-zinc-100 overflow-hidden rounded-2xl border border-zinc-200/80">
                     {(selectedOrder.items || []).map((it) => (
                       <div
                         key={it.id}
-                        className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-3.5 text-sm transition-colors hover:bg-stone-50/70"
+                        className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-3.5 text-[13px] transition-colors hover:bg-stone-50/70"
                       >
                         <div className="flex min-w-0 items-center gap-3">
                           <ProductThumb
                             src={resolveItemImage(it, getProductImage)}
                             alt={it.product_name_snapshot}
-                            className="h-16 w-16 sm:h-20 sm:w-20"
+                            className="h-14 w-14 sm:h-16 sm:w-16"
                           />
                           <div className="min-w-0">
-                            <p className="font-semibold text-zinc-900 break-words">
+                            <p className="text-[14px] font-semibold text-zinc-900 break-words">
                               {it.product_name_snapshot}
                             </p>
                             {it.variant_name_snapshot && (
-                              <span className="mt-0.5 inline-flex items-center rounded-md border border-teal-200 bg-teal-50 px-2 py-0.5 text-[11px] font-semibold text-teal-900">
+                              <span className="mt-0.5 inline-flex items-center rounded-md border border-[var(--brand)]/20 bg-brand-soft px-2 py-0.5 text-[11px] font-semibold text-brand-deep">
                                 {it.variant_name_snapshot}
                               </span>
                             )}
-                            <p className="text-xs text-zinc-500 font-mono tabular-nums mt-0.5">
+                            <p className="text-[12px] text-zinc-500 tabular-nums mt-0.5">
                               {it.quantity} {it.unit_snapshot} ×{' '}
                               {formatRupiah(it.price_idr_snapshot)}
                             </p>
                           </div>
                         </div>
                         <div className="flex sm:flex-col items-center sm:items-end justify-between gap-2 shrink-0">
-                          <span className="font-bold text-zinc-900 font-mono tabular-nums">
+                          <span className="text-[14px] font-bold text-zinc-900 tabular-nums">
                             {formatRupiah(it.subtotal_idr)}
                           </span>
                           {selectedOrder.status === 'selesai' &&
@@ -923,7 +921,7 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
                               <button
                                 type="button"
                                 onClick={() => void openReviewModal(selectedOrder, it)}
-                                className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-amber-400 to-orange-400 px-3 py-1.5 text-[11px] font-bold text-amber-950 shadow-md shadow-amber-500/30 transition hover:brightness-105 active:scale-[0.98] min-h-[36px] motion-reduce:transition-none"
+                                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 px-3 text-[12px] font-bold text-amber-950 transition duration-150 active:scale-[0.98] min-h-[44px]"
                               >
                                 <Star className="w-3.5 h-3.5 fill-amber-950 text-amber-950" />
                                 <span>Beri Rating &amp; Ulasan</span>
@@ -936,24 +934,24 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
                 </div>
 
                 {/* Total & Ongkir */}
-                <div className="overflow-hidden rounded-2xl border border-zinc-200/70 shadow-sm text-sm">
-                  <div className="space-y-2 bg-gradient-to-b from-stone-50 to-white p-4">
-                    <div className="flex justify-between gap-3">
+                <div className="overflow-hidden rounded-2xl border border-zinc-200/80 text-[13px]">
+                  <div className="space-y-2 bg-stone-50/80 p-3.5">
+                    <div className="flex items-center justify-between gap-3">
                       <span className="text-zinc-600">Subtotal Barang</span>
-                      <span className="font-semibold font-mono tabular-nums text-zinc-900">
+                      <span className="font-semibold tabular-nums text-zinc-900">
                         {formatRupiah(selectedOrder.subtotal_idr)}
                       </span>
                     </div>
-                    <div className="flex justify-between gap-3">
+                    <div className="flex items-center justify-between gap-3">
                       <span className="text-zinc-600">
                         Ongkir{' '}
                         {selectedOrder.route_distance_km != null
                           ? `(${selectedOrder.route_distance_km} km)`
                           : selectedOrder.shipping_status === 'pending_confirmation'
-                          ? '(Sementara — menunggu konfirmasi admin)'
+                          ? '(Sementara — menunggu konfirmasi)'
                           : '(Ditetapkan admin)'}
                       </span>
-                      <span className="shrink-0 font-semibold font-mono tabular-nums text-zinc-900">
+                      <span className="shrink-0 font-semibold tabular-nums text-zinc-900">
                         {formatRupiah(selectedOrder.shipping_fee_idr)}
                       </span>
                     </div>
@@ -962,18 +960,18 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
                     className="flex items-center justify-between gap-3 px-4 py-3.5 text-white"
                     style={{ background: gradient }}
                   >
-                    <span className="text-sm font-semibold">Total COD (Bayar Tunai)</span>
-                    <span className="text-lg font-bold font-mono tabular-nums">
+                    <span className="text-[14px] font-semibold">Total COD (Bayar Tunai)</span>
+                    <span className="text-[18px] font-bold tabular-nums">
                       {formatRupiah(selectedOrder.total_cod_idr)}
                     </span>
                   </div>
                 </div>
 
                 {/* Alamat Pengiriman */}
-                <div className="rounded-2xl border border-zinc-200/70 bg-gradient-to-br from-white to-stone-50 p-4 text-xs text-zinc-700 space-y-1.5 break-words shadow-sm">
-                  <div className="flex items-center gap-2 font-bold text-zinc-900 text-sm">
+                <div className="rounded-2xl border border-zinc-200/80 bg-stone-50/60 p-3.5 text-[13px] text-zinc-700 space-y-1 break-words">
+                  <div className="flex items-center gap-2 font-semibold text-zinc-900 text-[14px]">
                     <span
-                      className="flex h-7 w-7 items-center justify-center rounded-lg text-white shadow"
+                      className="flex h-7 w-7 items-center justify-center rounded-lg text-white"
                       style={{ background: gradient }}
                     >
                       <MapPin className="w-4 h-4" />
@@ -983,12 +981,12 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
                   <p className="font-semibold text-zinc-900 pt-1">
                     {selectedOrder.recipient_name} · {selectedOrder.recipient_phone}
                   </p>
-                  <p>{buildAddress(selectedOrder)}</p>
+                  <p className="leading-snug">{buildAddress(selectedOrder)}</p>
                   {selectedOrder.landmark && (
-                    <p className="text-zinc-500">Patokan: {selectedOrder.landmark}</p>
+                    <p className="text-[12px] text-zinc-500">Patokan: {selectedOrder.landmark}</p>
                   )}
                   {selectedOrder.courier_note && (
-                    <p className="text-zinc-500">
+                    <p className="text-[12px] text-zinc-500">
                       Catatan kurir: {selectedOrder.courier_note}
                     </p>
                   )}
@@ -997,9 +995,9 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
                       href={`https://www.google.com/maps?q=${lat},${lng}`}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 pt-1 font-mono text-[11px] text-zinc-500 break-all hover:text-zinc-900 hover:underline"
+                      className="inline-flex items-center gap-1.5 pt-1 text-[12px] text-zinc-500 tabular-nums break-all hover:text-zinc-900 hover:underline min-h-[36px]"
                     >
-                      <ExternalLink className="w-3 h-3 shrink-0" />
+                      <ExternalLink className="w-3.5 h-3.5 shrink-0" />
                       <span>
                         {lat.toFixed(6)}, {lng.toFixed(6)}
                       </span>
@@ -1024,7 +1022,7 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
                         <MessageCircle className="w-4 h-4 shrink-0" />
                         <span>Chat Penjual</span>
                         {orderUnread > 0 && (
-                          <span className="flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-rose-600 px-1 font-mono text-[10px] font-bold text-white tabular-nums">
+                          <span className="flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-rose-600 px-1 text-[11px] font-bold text-white tabular-nums">
                             {orderUnread > 99 ? '99+' : orderUnread}
                           </span>
                         )}
@@ -1132,11 +1130,11 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
               <div className="min-w-0">
                 <h2
                   id="order-review-modal-title"
-                  className="font-display text-base font-bold text-zinc-900"
+                  className="font-display text-[16px] font-semibold text-zinc-900"
                 >
                   Beri Rating &amp; Ulasan
                 </h2>
-                <p className="text-[11px] text-zinc-500 font-mono truncate">
+                <p className="text-[12px] text-zinc-500 tabular-nums truncate">
                   Pesanan {reviewTarget.order.order_number}
                 </p>
               </div>
@@ -1145,7 +1143,7 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
                 onClick={closeReviewModal}
                 disabled={submittingReview}
                 aria-label="Tutup form ulasan"
-                className="flex h-9 w-9 items-center justify-center rounded-lg text-zinc-500 hover:bg-stone-100 hover:text-zinc-900 disabled:opacity-50"
+                className="relative flex h-10 w-10 items-center justify-center rounded-xl text-zinc-500 hover:bg-stone-100 hover:text-zinc-900 disabled:opacity-50 after:absolute after:-inset-0.5"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -1160,13 +1158,13 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
                   className="h-14 w-14"
                 />
                 <div className="min-w-0 flex-1">
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-teal-800">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-brand-deep">
                     Produk yang Anda Beli
                   </p>
-                  <p className="text-sm font-bold text-zinc-900 break-words">
+                  <p className="text-[14px] font-semibold text-zinc-900 break-words">
                     {reviewTarget.item.product_name_snapshot}
                   </p>
-                  <p className="text-[11px] text-zinc-500 font-mono tabular-nums">
+                  <p className="text-[12px] text-zinc-500 tabular-nums">
                     {reviewTarget.item.quantity} {reviewTarget.item.unit_snapshot} ·{' '}
                     {formatRupiah(reviewTarget.item.subtotal_idr)}
                   </p>
@@ -1221,10 +1219,10 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
                 <form onSubmit={handleSubmitOrderItemReview} className="space-y-4">
                   <div>
                     <div className="flex items-center justify-between mb-1.5">
-                      <span className="text-xs font-semibold text-zinc-700">
+                      <span className="text-[12px] font-semibold text-zinc-700">
                         Rating Bintang
                       </span>
-                      <span className="text-xs font-bold text-teal-800">
+                      <span className="text-[12px] font-bold text-brand-deep">
                         {REVIEW_RATING_LABELS[reviewHoverRating || reviewRating]}
                       </span>
                     </div>
@@ -1242,7 +1240,7 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
                             className="flex h-11 w-11 items-center justify-center rounded-xl hover:bg-stone-100 transition-colors"
                           >
                             <Star
-                              className={`w-6 h-6 transition-transform ${
+                              className={`w-6 h-6 transition-transform duration-150 ${
                                 filled
                                   ? 'text-amber-500 fill-amber-500 scale-105'
                                   : 'text-zinc-300'
@@ -1258,7 +1256,7 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
                     <div className="flex items-center justify-between mb-1">
                       <label
                         htmlFor="order-item-review-comment"
-                        className="text-xs font-semibold text-zinc-700"
+                        className="text-[12px] font-semibold text-zinc-700"
                       >
                         Ulasan Produk
                       </label>
@@ -1275,13 +1273,13 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
                       value={reviewComment}
                       onChange={(e) => setReviewComment(e.target.value)}
                       placeholder="Ceritakan kualitas produk yang Anda terima..."
-                      className="w-full rounded-xl border border-zinc-300 p-3 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-teal-800 focus:outline-none"
+                      className="w-full rounded-xl border border-zinc-300 p-3 text-[14px] text-zinc-900 placeholder:text-zinc-400 focus:border-[var(--brand)] focus:outline-none"
                     />
                   </div>
 
                   <div>
                     <div className="flex items-center justify-between mb-1.5">
-                      <label className="block text-xs font-semibold text-zinc-700">
+                      <label className="block text-[12px] font-semibold text-zinc-700">
                         Foto Produk Diterima (Opsional, Maks. 3)
                       </label>
                       <span className="text-[11px] text-zinc-400">
@@ -1305,7 +1303,7 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
                               setReviewPhotos((prev) => prev.filter((_, i) => i !== idx))
                             }
                             aria-label="Hapus foto"
-                            className="absolute top-1 right-1 flex h-5 w-5 items-center justify-center rounded-full bg-zinc-900/75 text-white hover:bg-rose-700"
+                            className="relative absolute top-1 right-1 flex h-6 w-6 items-center justify-center rounded-full bg-zinc-900/75 text-white hover:bg-rose-700 after:absolute after:-inset-2"
                           >
                             &times;
                           </button>
@@ -1313,13 +1311,13 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
                       ))}
 
                       {reviewPhotos.length < 3 && (
-                        <label className="flex h-16 w-16 cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-zinc-300 bg-stone-50 hover:bg-teal-50/50 hover:border-teal-800 text-zinc-500 transition-colors">
+                        <label className="flex h-16 w-16 cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-zinc-300 bg-stone-50 hover:bg-brand-soft/60 hover:border-[var(--brand)] text-zinc-500 transition-colors">
                           {compressingReviewPhoto ? (
-                            <div className="w-5 h-5 border-2 border-teal-800 border-t-transparent rounded-full animate-spin" />
+                            <div className="w-5 h-5 border-2 border-[var(--brand)] border-t-transparent rounded-full animate-spin" />
                           ) : (
                             <>
                               <span className="text-xl font-bold leading-none">+</span>
-                              <span className="text-[10px] font-medium mt-0.5">Foto</span>
+                              <span className="text-[11px] font-medium mt-0.5">Foto</span>
                             </>
                           )}
                           <input

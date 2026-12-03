@@ -127,31 +127,31 @@ export const NotificationPermissionControl: React.FC<
       return null;
     }
     return (
-      <div className="rounded-xl border border-teal-200 bg-teal-50/90 px-3.5 py-3 sm:px-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="rounded-2xl border border-[var(--brand)]/25 bg-brand-soft px-3.5 py-3 sm:px-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-start gap-2.5 min-w-0">
           <div
             style={{ backgroundColor: accentColor }}
-            className="h-8 w-8 rounded-lg text-white flex items-center justify-center shrink-0 mt-0.5"
+            className="h-9 w-9 rounded-xl text-white flex items-center justify-center shrink-0 mt-0.5"
           >
             <BellRing className="w-4 h-4" />
           </div>
           <div className="min-w-0 space-y-0.5">
-            <p className="text-xs font-bold text-zinc-900">
+            <p className="text-[13px] font-semibold text-zinc-900">
               {role === 'admin'
                 ? 'Aktifkan Notifikasi Pesanan Baru di Luar Aplikasi'
-                : 'Aktifkan Notifikasi Status Pesanan di Luar Aplikasi'}
+                : 'Aktifkan Notifikasi Status Pesanan'}
             </p>
-            <p className="text-[11px] text-zinc-600 leading-snug">
+            <p className="text-[12px] text-zinc-600 leading-snug">
               {permission === 'denied'
                 ? isRunningInsideIframe()
                   ? 'Buka aplikasi di tab penuh atau pasang sebagai aplikasi HP agar notifikasi perangkat dapat diaktifkan.'
                   : 'Izin notifikasi masih diblokir browser. Buka Setelan Situs → Notifikasi → Izinkan.'
                 : role === 'admin'
                 ? 'Dapatkan bunyi & popup notifikasi saat pembeli memesan atau mengirim chat tanpa harus standby di halaman ini.'
-                : 'Dapatkan pemberitahuan saat toko mengonfirmasi, mengantar kurir, atau membalas pesan Anda.'}
+                : 'Dapatkan pemberitahuan saat pesanan diproses atau ada balasan toko.'}
             </p>
             {testNotice && (
-              <p className="text-[11px] font-semibold text-teal-800 pt-0.5">
+              <p className="text-[12px] font-semibold text-brand-deep pt-0.5">
                 {testNotice}
               </p>
             )}
@@ -165,7 +165,7 @@ export const NotificationPermissionControl: React.FC<
               onClick={() => void handleActivate()}
               disabled={requesting}
               style={{ backgroundColor: accentColor }}
-              className="inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold text-white hover:opacity-95 disabled:opacity-60 min-h-[36px]"
+              className="inline-flex items-center gap-1.5 rounded-xl px-3.5 text-[12px] font-semibold text-white hover:opacity-95 disabled:opacity-60 min-h-[44px]"
             >
               <Bell className="w-3.5 h-3.5" />
               <span>{requesting ? 'Mengaktifkan...' : 'Aktifkan Notifikasi'}</span>
@@ -175,7 +175,7 @@ export const NotificationPermissionControl: React.FC<
             type="button"
             onClick={handleDismissBanner}
             aria-label="Tutup ajakan notifikasi"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-500 hover:bg-teal-100 hover:text-zinc-800"
+            className="relative inline-flex h-10 w-10 items-center justify-center rounded-xl text-zinc-500 hover:bg-black/5 hover:text-zinc-800 after:absolute after:-inset-0.5"
           >
             <X className="w-4 h-4" />
           </button>
@@ -188,7 +188,7 @@ export const NotificationPermissionControl: React.FC<
     if (permission === 'unsupported') return null;
     if (permission === 'granted') {
       return (
-        <div className="flex items-center justify-between gap-2 px-4 py-2 bg-emerald-50/70 border-b border-emerald-100 text-[11px]">
+        <div className="flex items-center justify-between gap-2 px-4 py-2.5 bg-emerald-50/70 border-b border-emerald-100 text-[12px]">
           <span className="inline-flex items-center gap-1.5 font-medium text-emerald-900">
             <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
             <span>
@@ -198,7 +198,7 @@ export const NotificationPermissionControl: React.FC<
           <button
             type="button"
             onClick={() => void handleTest()}
-            className="font-semibold text-teal-800 hover:underline shrink-0"
+            className="font-semibold text-brand-deep hover:underline shrink-0 min-h-[36px] px-1"
           >
             Uji Notifikasi
           </button>
@@ -206,7 +206,7 @@ export const NotificationPermissionControl: React.FC<
       );
     }
     return (
-      <div className="flex items-center justify-between gap-2 px-4 py-2.5 bg-teal-50/80 border-b border-teal-100 text-[11px]">
+      <div className="flex items-center justify-between gap-2 px-4 py-2.5 bg-brand-soft border-b border-[var(--brand)]/15 text-[12px]">
         <span className="text-zinc-700 leading-snug">
           {permission === 'denied'
             ? 'Aktifkan izin Notifikasi di setelan browser/HP agar muncul di luar aplikasi.'
@@ -218,7 +218,7 @@ export const NotificationPermissionControl: React.FC<
             onClick={() => void handleActivate()}
             disabled={requesting}
             style={{ backgroundColor: accentColor }}
-            className="rounded-md px-2.5 py-1 text-[11px] font-semibold text-white shrink-0"
+            className="rounded-lg px-3 py-1.5 text-[12px] font-semibold text-white shrink-0 min-h-[36px]"
           >
             {requesting ? '...' : 'Aktifkan'}
           </button>
@@ -229,24 +229,24 @@ export const NotificationPermissionControl: React.FC<
 
   // variant === 'card'
   return (
-    <div className="rounded-2xl bg-white border border-zinc-200 p-4 sm:p-6 space-y-3.5">
+    <div className="rounded-2xl bg-white border border-zinc-200/90 p-4 sm:p-5 space-y-3.5 shadow-card">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex items-start gap-2.5 min-w-0">
-          <div className="h-9 w-9 rounded-xl bg-teal-50 border border-teal-100 flex items-center justify-center shrink-0">
+          <div className="h-10 w-10 rounded-xl bg-brand-soft border border-[var(--brand)]/15 flex items-center justify-center shrink-0">
             {permission === 'granted' && enabled ? (
-              <BellRing className="w-4 h-4 text-teal-800" />
+              <BellRing className="w-4 h-4 text-brand-deep" />
             ) : (
               <BellOff className="w-4 h-4 text-zinc-500" />
             )}
           </div>
           <div className="min-w-0">
-            <h2 className="font-display text-sm sm:text-base font-bold text-zinc-900">
+            <h2 className="font-display text-[15px] sm:text-[16px] font-semibold text-zinc-900">
               Notifikasi di Luar Aplikasi
             </h2>
-            <p className="text-xs text-zinc-500 leading-relaxed mt-0.5">
+            <p className="text-[13px] text-zinc-500 leading-relaxed mt-0.5">
               {role === 'admin'
                 ? 'Terima bunyi & notifikasi perangkat saat pesanan baru atau pesan pembeli masuk meskipun halaman ini tidak dibuka.'
-                : 'Terima pemberitahuan perangkat saat pesanan dikonfirmasi, sedang diantar kurir, atau ada balasan toko.'}
+                : 'Terima pemberitahuan perangkat saat pesanan dikonfirmasi, diantar kurir, atau ada balasan toko.'}
             </p>
           </div>
         </div>
@@ -257,7 +257,7 @@ export const NotificationPermissionControl: React.FC<
             onClick={() => setExternalNotificationEnabled(!enabled)}
             role="switch"
             aria-checked={enabled}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold border transition-colors min-h-[36px] shrink-0 ${
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 text-[12px] font-semibold border transition-colors min-h-[44px] shrink-0 ${
               enabled
                 ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
                 : 'bg-stone-100 border-zinc-200 text-zinc-600'
@@ -275,7 +275,7 @@ export const NotificationPermissionControl: React.FC<
             onClick={() => void handleActivate()}
             disabled={requesting}
             style={{ backgroundColor: accentColor }}
-            className="inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold text-white hover:opacity-95 disabled:opacity-60 min-h-[40px]"
+            className="inline-flex items-center gap-1.5 rounded-xl px-4 text-[13px] font-semibold text-white hover:opacity-95 disabled:opacity-60 min-h-[48px]"
           >
             <Bell className="w-4 h-4" />
             <span>
@@ -289,10 +289,10 @@ export const NotificationPermissionControl: React.FC<
             <button
               type="button"
               onClick={() => setExternalNotificationSoundEnabled(!soundEnabled)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-3.5 py-2 text-xs font-semibold text-zinc-700 hover:bg-stone-50 min-h-[40px]"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-300 bg-white px-3.5 text-[13px] font-semibold text-zinc-700 hover:bg-stone-50 min-h-[44px]"
             >
               {soundEnabled ? (
-                <Volume2 className="w-4 h-4 text-teal-800" />
+                <Volume2 className="w-4 h-4 text-brand-deep" />
               ) : (
                 <VolumeX className="w-4 h-4 text-zinc-400" />
               )}
@@ -302,7 +302,7 @@ export const NotificationPermissionControl: React.FC<
             <button
               type="button"
               onClick={() => void handleTest()}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-teal-200 bg-teal-50 px-3.5 py-2 text-xs font-semibold text-teal-900 hover:bg-teal-100 min-h-[40px]"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--brand)]/25 bg-brand-soft px-3.5 text-[13px] font-semibold text-brand-deep hover:brightness-95 min-h-[44px]"
             >
               <BellRing className="w-4 h-4" />
               <span>Kirim Tes Notifikasi</span>
@@ -311,7 +311,7 @@ export const NotificationPermissionControl: React.FC<
         )}
 
         {permission === 'denied' && (
-          <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+          <p className="text-[12px] text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2.5">
             {isRunningInsideIframe()
               ? 'Notifikasi diblokir dalam pratinjau frame. Buka URL aplikasi langsung atau pasang ke layar utama HP untuk mengaktifkannya.'
               : 'Izin notifikasi ditolak browser. Buka ikon gembok/setelan di bilah alamat → Izin Notifikasi → Izinkan.'}
@@ -319,14 +319,14 @@ export const NotificationPermissionControl: React.FC<
         )}
 
         {permission === 'unsupported' && (
-          <p className="text-xs text-zinc-600 bg-stone-50 border border-zinc-200 rounded-lg px-3 py-2">
+          <p className="text-[12px] text-zinc-600 bg-stone-50 border border-zinc-200 rounded-xl px-3 py-2.5">
             Browser ini belum mendukung notifikasi push web. Pasang sebagai aplikasi (PWA) atau gunakan Chrome / Android.
           </p>
         )}
       </div>
 
       {testNotice && (
-        <p className="text-xs font-medium text-teal-800 bg-teal-50 border border-teal-200 rounded-lg px-3 py-2">
+        <p className="text-[12px] font-medium text-brand-deep bg-brand-soft border border-[var(--brand)]/20 rounded-xl px-3 py-2.5">
           {testNotice}
         </p>
       )}

@@ -593,8 +593,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({
           </div>
 
           {redirectedFromCheckout && (
-            <div className="flex items-start gap-2.5 rounded-xl border border-teal-200 bg-teal-50/90 px-3.5 py-2.5 text-xs text-teal-950">
-              <ShoppingBag className="w-4 h-4 text-teal-800 shrink-0 mt-0.5" />
+            <div className="flex items-start gap-2.5 rounded-xl border border-[var(--brand)]/25 bg-brand-soft px-3.5 py-2.5 text-[13px] text-brand-deep">
+              <ShoppingBag className="w-4 h-4 text-brand-deep shrink-0 mt-0.5" />
               <span className="leading-relaxed">
                 Khusus pengguna baru, silakan daftar atau masuk terlebih dahulu untuk melanjutkan checkout COD. Keranjang Anda tetap tersimpan.
               </span>
@@ -602,13 +602,13 @@ export const LoginPage: React.FC<LoginPageProps> = ({
           )}
 
           {infoMsg && (
-            <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-medium text-emerald-800">
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-[13px] font-medium text-emerald-800">
               {infoMsg}
             </div>
           )}
 
           {errorMsg && (
-            <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700">
+            <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-[13px] font-medium text-rose-700">
               {errorMsg}
             </div>
           )}
@@ -619,11 +619,11 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                 <div>
                   <label
                     htmlFor="login-email"
-                    className="block text-xs font-semibold text-zinc-700 mb-1.5"
+                    className="block text-[12px] font-semibold text-zinc-700 mb-1.5"
                   >
                     Alamat Email *
                   </label>
-                  <div className="flex items-center gap-2.5 rounded-xl border border-zinc-300 focus-within:border-teal-800 bg-white px-3.5 h-12 transition-colors">
+                  <div className="flex items-center gap-2.5 rounded-xl border border-zinc-300 focus-within:border-[var(--brand)] bg-white px-3.5 h-12 transition-colors">
                     <Mail className="w-4 h-4 text-zinc-400 shrink-0" />
                     <input
                       id="login-email"
@@ -634,17 +634,17 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="nama@email.com"
-                      className="w-full min-w-0 bg-transparent text-sm text-zinc-900 placeholder:text-zinc-400 focus:outline-none"
+                      className="w-full min-w-0 bg-transparent text-[14px] text-zinc-900 placeholder:text-zinc-400 focus:outline-none"
                     />
                   </div>
                 </div>
 
-                <label className="flex items-center gap-2 cursor-pointer select-none text-xs text-zinc-600">
+                <label className="flex items-center gap-2.5 cursor-pointer select-none text-[13px] text-zinc-600 min-h-[44px]">
                   <input
                     type="checkbox"
                     checked={stayLoggedIn}
                     onChange={(e) => setStayLoggedIn(e.target.checked)}
-                    className="h-4 w-4 rounded border-zinc-300 accent-teal-800"
+                    className="h-4 w-4 rounded border-zinc-300 accent-[var(--brand)]"
                   />
                   <span>Tetap login di perangkat ini</span>
                 </label>
@@ -692,7 +692,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
           {step === 'buyer_details' && (
             <form onSubmit={handleCompleteBuyerDetails} className="space-y-4">
-              <div className="flex items-center justify-between gap-2 rounded-xl border border-zinc-200 bg-stone-50 px-3.5 py-2.5 text-xs">
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-zinc-200 bg-stone-50 px-3.5 py-2 text-[13px]">
                 <span className="text-zinc-700 font-medium truncate">
                   {email.trim().toLowerCase()}
                 </span>
@@ -703,7 +703,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                     setErrorMsg(null);
                     setInfoMsg(null);
                   }}
-                  className="text-teal-800 font-semibold hover:underline shrink-0"
+                  className="text-brand-deep font-semibold hover:underline shrink-0 min-h-[36px] px-1"
                 >
                   Ubah email
                 </button>
@@ -714,11 +714,11 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                 <div>
                   <label
                     htmlFor="reg-full-name"
-                    className="block text-xs font-semibold text-zinc-700 mb-1"
+                    className="block text-[12px] font-semibold text-zinc-700 mb-1"
                   >
                     Nama Lengkap *
                   </label>
-                  <div className="flex items-center gap-2.5 rounded-xl border border-zinc-300 focus-within:border-teal-800 bg-white px-3.5 h-11 transition-colors">
+                  <div className="flex items-center gap-2.5 rounded-xl border border-zinc-300 focus-within:border-[var(--brand)] bg-white px-3.5 h-11 transition-colors">
                     <User className="w-4 h-4 text-zinc-400 shrink-0" />
                     <input
                       id="reg-full-name"
@@ -728,7 +728,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                       value={regName}
                       onChange={(e) => setRegName(e.target.value)}
                       placeholder="Masukkan nama lengkap Anda"
-                      className="w-full min-w-0 bg-transparent text-sm text-zinc-900 placeholder:text-zinc-400 focus:outline-none"
+                      className="w-full min-w-0 bg-transparent text-[14px] text-zinc-900 placeholder:text-zinc-400 focus:outline-none"
                     />
                   </div>
                 </div>
@@ -736,11 +736,11 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                 <div>
                   <label
                     htmlFor="reg-phone"
-                    className="block text-xs font-semibold text-zinc-700 mb-1"
+                    className="block text-[12px] font-semibold text-zinc-700 mb-1"
                   >
                     Nomor WhatsApp *
                   </label>
-                  <div className="flex items-center gap-2.5 rounded-xl border border-zinc-300 focus-within:border-teal-800 bg-white px-3.5 h-11 transition-colors">
+                  <div className="flex items-center gap-2.5 rounded-xl border border-zinc-300 focus-within:border-[var(--brand)] bg-white px-3.5 h-11 transition-colors">
                     <Phone className="w-4 h-4 text-zinc-400 shrink-0" />
                     <input
                       id="reg-phone"
@@ -749,7 +749,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                       value={regPhone}
                       onChange={(e) => setRegPhone(e.target.value)}
                       placeholder="081234567890"
-                      className="w-full min-w-0 bg-transparent text-sm text-zinc-900 placeholder:text-zinc-400 focus:outline-none"
+                      className="w-full min-w-0 bg-transparent text-[14px] text-zinc-900 placeholder:text-zinc-400 focus:outline-none"
                     />
                   </div>
                 </div>
@@ -759,13 +759,13 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               <div className="rounded-2xl border border-zinc-200 bg-stone-50/70 p-4 space-y-3.5">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <MapPin className="w-4 h-4 text-teal-800 shrink-0" />
+                    <MapPin className="w-4 h-4 text-brand-deep shrink-0" />
                     <div>
-                      <p className="text-xs font-bold text-zinc-900">
+                      <p className="text-[13px] font-semibold text-zinc-900">
                         Alamat Pengiriman COD Utama *
                       </p>
                       <p className="text-[11px] text-zinc-500">
-                        Nanti dapat diganti atau ditambah lewat menu Pengaturan di tab Profil.
+                        Dapat diganti atau ditambah lewat menu Pengaturan di tab Profil.
                       </p>
                     </div>
                   </div>
@@ -773,7 +773,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                     type="button"
                     onClick={() => void handleQuickGpsFill(false)}
                     disabled={gpsFilling}
-                    className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-teal-800/30 bg-teal-50 hover:bg-teal-100 px-3 py-2 text-xs font-semibold text-teal-900 min-h-[38px] disabled:opacity-70 transition-colors shrink-0"
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[var(--brand)]/25 bg-brand-soft hover:brightness-95 px-3 text-[12px] font-semibold text-brand-deep min-h-[44px] disabled:opacity-70 transition duration-150 shrink-0"
                   >
                     {gpsFilling ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
@@ -787,7 +787,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                 {gpsFillMsg && (
                   <div
                     role={gpsFillStatus === 'warning' ? 'alert' : 'status'}
-                    className={`rounded-xl border px-3 py-2.5 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
+                    className={`rounded-xl border px-3 py-2.5 text-[12px] flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
                       gpsFillStatus === 'warning'
                         ? 'border-amber-200 bg-amber-50 text-amber-950'
                         : 'border-emerald-200 bg-emerald-50 text-emerald-900'
@@ -806,7 +806,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                         type="button"
                         onClick={() => void handleQuickGpsFill(true)}
                         disabled={gpsFilling}
-                        className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 px-3 py-1.5 text-xs font-semibold text-white whitespace-nowrap shrink-0 min-h-[36px]"
+                        className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-amber-700 hover:bg-amber-800 px-3 text-[12px] font-semibold text-white whitespace-nowrap shrink-0 min-h-[44px]"
                       >
                         <LocateFixed className="w-3.5 h-3.5" />
                         <span>Coba GPS</span>
@@ -818,7 +818,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                 <div>
                   <label
                     htmlFor="reg-addr-label"
-                    className="block text-xs font-semibold text-zinc-700 mb-1"
+                    className="block text-[12px] font-semibold text-zinc-700 mb-1"
                   >
                     Label Alamat *
                   </label>
@@ -828,7 +828,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                     value={addrLabel}
                     onChange={(e) => setAddrLabel(e.target.value)}
                     placeholder="Contoh: Rumah / Kos / Kantor"
-                    className="w-full h-10 rounded-lg border border-zinc-300 bg-white px-3 text-sm text-zinc-900 focus:border-teal-800 focus:outline-none"
+                    className="w-full h-11 rounded-xl border border-zinc-300 bg-white px-3 text-[14px] text-zinc-900 focus:border-[var(--brand)] focus:outline-none"
                   />
                 </div>
 
@@ -853,7 +853,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                 <div>
                   <label
                     htmlFor="reg-addr-landmark"
-                    className="block text-xs font-semibold text-zinc-700 mb-1"
+                    className="block text-[12px] font-semibold text-zinc-700 mb-1"
                   >
                     Patokan Lokasi *
                   </label>
@@ -864,7 +864,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                     value={addrLandmark}
                     onChange={(e) => setAddrLandmark(e.target.value)}
                     placeholder="Contoh: Rumah pagar hijau sebelah masjid"
-                    className="w-full h-10 rounded-lg border border-zinc-300 bg-white px-3 text-sm text-zinc-900 focus:border-teal-800 focus:outline-none"
+                    className="w-full h-11 rounded-xl border border-zinc-300 bg-white px-3 text-[14px] text-zinc-900 focus:border-[var(--brand)] focus:outline-none"
                   />
                 </div>
 
@@ -906,7 +906,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
           {step === 'otp' && (
             <form onSubmit={handleVerifyOtp} className="space-y-4">
-              <div className="flex items-center justify-between gap-2 rounded-xl border border-zinc-200 bg-stone-50 px-3.5 py-2.5 text-xs">
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-zinc-200 bg-stone-50 px-3.5 py-2 text-[13px]">
                 <span className="text-zinc-700 font-medium truncate">
                   {email.trim().toLowerCase()}
                 </span>
@@ -918,7 +918,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                     setErrorMsg(null);
                     setInfoMsg(null);
                   }}
-                  className="text-teal-800 font-semibold hover:underline shrink-0"
+                  className="text-brand-deep font-semibold hover:underline shrink-0 min-h-[36px] px-1"
                 >
                   Ubah email
                 </button>
@@ -927,11 +927,11 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               <div>
                 <label
                   htmlFor="login-otp"
-                  className="block text-xs font-semibold text-zinc-700 mb-1.5"
+                  className="block text-[12px] font-semibold text-zinc-700 mb-1.5"
                 >
                   Kode Verifikasi (6 Digit) *
                 </label>
-                <div className="flex items-center gap-2.5 rounded-xl border border-zinc-300 focus-within:border-teal-800 bg-white px-3.5 h-12 transition-colors">
+                <div className="flex items-center gap-2.5 rounded-xl border border-zinc-300 focus-within:border-[var(--brand)] bg-white px-3.5 h-12 transition-colors">
                   <KeyRound className="w-4 h-4 text-zinc-400 shrink-0" />
                   <input
                     id="login-otp"
@@ -943,7 +943,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                     value={otpCode}
                     onChange={(e) => setOtpCode(e.target.value)}
                     placeholder="Masukkan 6 digit kode dari email"
-                    className="w-full min-w-0 bg-transparent text-sm text-zinc-900 placeholder:text-zinc-400 focus:outline-none font-mono tracking-widest"
+                    className="w-full min-w-0 bg-transparent text-[14px] text-zinc-900 placeholder:text-zinc-400 focus:outline-none tabular-nums tracking-widest"
                   />
                 </div>
               </div>
@@ -952,7 +952,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                 type="submit"
                 disabled={loading || !otpCode.trim()}
                 style={{ backgroundColor: accent }}
-                className="w-full h-12 rounded-xl text-sm font-semibold text-white hover:opacity-95 active:scale-[0.99] transition-all flex items-center justify-center gap-2 disabled:opacity-60"
+                className="w-full h-12 rounded-xl text-[14px] font-semibold text-white hover:opacity-95 active:scale-[0.99] transition duration-150 flex items-center justify-center gap-2 disabled:opacity-60"
               >
                 {loading && <Loader2 className="w-4 h-4 animate-spin" />}
                 <span>Verifikasi &amp; Masuk</span>
@@ -963,13 +963,13 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       </div>
 
       {/* Footer Syarat Layanan & Kebijakan Privasi */}
-      <footer className="w-full max-w-md mx-auto text-center text-xs text-zinc-500 leading-relaxed pt-4">
+      <footer className="w-full max-w-md mx-auto text-center text-[12px] text-zinc-500 leading-relaxed pt-4">
         <p>Dengan mendaftar atau masuk, kamu menyetujui</p>
         <p className="mt-0.5">
           <button
             type="button"
             onClick={() => setLegalModal('terms')}
-            className="text-teal-800 hover:underline font-medium"
+            className="text-brand-deep hover:underline font-medium"
           >
             SYARAT LAYANAN
           </button>
@@ -977,7 +977,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
           <button
             type="button"
             onClick={() => setLegalModal('privacy')}
-            className="text-teal-800 hover:underline font-medium"
+            className="text-brand-deep hover:underline font-medium"
           >
             KEBIJAKAN PRIVASI
           </button>
@@ -988,19 +988,19 @@ export const LoginPage: React.FC<LoginPageProps> = ({
         <div className="fixed inset-0 z-50 bg-zinc-950/40 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
           <div className="w-full max-w-md rounded-t-3xl sm:rounded-2xl bg-white border border-zinc-200 p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 shadow-xl space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="font-display text-base font-bold text-zinc-900">
+              <h2 className="font-display text-[16px] font-semibold text-zinc-900">
                 {legalModal === 'terms' ? 'Syarat Layanan' : 'Kebijakan Privasi'}
               </h2>
               <button
                 type="button"
                 onClick={() => setLegalModal(null)}
                 aria-label="Tutup"
-                className="flex h-9 w-9 items-center justify-center rounded-lg text-zinc-400 hover:bg-stone-100 hover:text-zinc-700"
+                className="relative flex h-10 w-10 items-center justify-center rounded-xl text-zinc-400 hover:bg-stone-100 hover:text-zinc-700 after:absolute after:-inset-0.5"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <p className="text-xs text-zinc-600 leading-relaxed">
+            <p className="text-[13px] text-zinc-600 leading-relaxed">
               {legalModal === 'terms'
                 ? `${storeConfig.store_name} melayani pembelian kebutuhan harian dalam satu wilayah kabupaten dengan metode pembayaran tunai di tempat (COD) saat pesanan tiba.`
                 : `${storeConfig.store_name} hanya menggunakan data profil dan titik lokasi GPS Anda untuk keperluan pengisian alamat pengantaran, perhitungan estimasi ongkir COD, serta kelancaran pengantaran pesanan.`}
@@ -1009,7 +1009,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               type="button"
               onClick={() => setLegalModal(null)}
               style={{ backgroundColor: accent }}
-              className="w-full min-h-[44px] rounded-xl text-xs font-semibold text-white hover:opacity-95"
+              className="w-full min-h-[48px] rounded-xl text-[14px] font-semibold text-white hover:opacity-95"
             >
               Mengerti
             </button>

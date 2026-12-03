@@ -31,16 +31,16 @@ export const BatchedProductFooter: React.FC<BatchedProductFooterProps> = ({
   return (
     <div
       ref={sentinelRef}
-      className="mt-6 flex flex-col items-center justify-center gap-3 rounded-2xl border border-zinc-200/80 bg-white/80 px-4 py-4 text-center"
+      className="mt-5 flex flex-col items-center justify-center gap-3 rounded-[15px] border border-zinc-200/80 bg-white px-4 py-4 text-center shadow-card"
     >
       <div className="w-full max-w-xs space-y-1.5">
-        <p className="text-xs font-medium text-zinc-600 tabular-nums">
+        <p className="text-[13px] font-medium text-zinc-600 tabular-nums">
           Menampilkan <strong className="text-zinc-900">{visibleCount}</strong> dari{' '}
           <strong className="text-zinc-900">{totalCount}</strong> produk
         </p>
         <div className="h-1.5 w-full overflow-hidden rounded-full bg-zinc-200">
           <div
-            className="h-full rounded-full transition-all duration-300"
+            className="h-full rounded-full transition-all duration-150"
             style={{
               width: `${pct}%`,
               backgroundColor: accentColor,
@@ -54,16 +54,16 @@ export const BatchedProductFooter: React.FC<BatchedProductFooterProps> = ({
           type="button"
           onClick={onLoadMore}
           disabled={isStepping}
-          className="inline-flex items-center justify-center gap-2 rounded-xl border border-zinc-300 bg-white px-4 py-2.5 text-xs sm:text-sm font-semibold text-zinc-900 shadow-xs hover:bg-stone-50 active:scale-[0.98] disabled:opacity-70 min-h-[42px] transition"
+          className="inline-flex items-center justify-center gap-2 rounded-xl border border-zinc-300 bg-white px-4 py-2.5 text-[13px] font-semibold text-zinc-900 shadow-xs hover:bg-stone-50 active:scale-[0.98] disabled:opacity-70 min-h-[44px] transition-all duration-150"
         >
           {isStepping ? (
             <>
-              <Loader2 className="w-4 h-4 animate-spin text-teal-800" />
+              <Loader2 className="w-4 h-4 animate-spin" style={{ color: accentColor }} />
               <span>Memuat {nextBatchCount} produk...</span>
             </>
           ) : (
             <>
-              <ChevronDown className="w-4 h-4 text-teal-800" />
+              <ChevronDown className="w-4 h-4" style={{ color: accentColor }} />
               <span>
                 Muat {nextBatchCount} Produk Berikutnya (sisa {remainingCount})
               </span>
@@ -72,7 +72,7 @@ export const BatchedProductFooter: React.FC<BatchedProductFooterProps> = ({
         </button>
       ) : (
         totalCount > 8 && (
-          <p className="text-[11px] font-medium text-zinc-400">
+          <p className="text-[12px] font-medium text-zinc-500">
             Semua {totalCount} produk pada pilihan ini sudah ditampilkan
           </p>
         )

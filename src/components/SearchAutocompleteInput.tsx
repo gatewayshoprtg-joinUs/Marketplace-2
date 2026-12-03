@@ -175,7 +175,7 @@ function HighlightMatch({ text, query }: { text: string; query: string }) {
   return (
     <>
       {before}
-      <mark className="bg-teal-100 text-teal-950 font-bold rounded-[3px] px-0.5">
+      <mark className="bg-brand-soft text-brand-deep font-bold rounded-[3px] px-0.5">
         {match}
       </mark>
       {after}
@@ -501,14 +501,14 @@ export const SearchAutocompleteInput: React.FC<SearchAutocompleteInputProps> = (
         className={
           compact
             ? 'relative flex items-center'
-            : 'bg-white rounded-xl p-1.5 flex items-center gap-1.5 shadow-sm ring-1 ring-black/[0.04] focus-within:ring-2 focus-within:ring-teal-500/40 transition-shadow'
+            : 'bg-white rounded-[14px] p-1 flex items-center gap-1.5 shadow-card ring-1 ring-black/[0.06] focus-within:ring-2 focus-within:ring-[var(--brand)]/40 transition-shadow duration-150'
         }
       >
         <form onSubmit={handleSubmit} className="flex flex-1 items-center min-w-0">
           {compact ? (
-            <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           ) : (
-            <Search className="w-5 h-5 text-zinc-400 ml-2 shrink-0" />
+            <Search className="w-[18px] h-[18px] text-zinc-400 ml-2.5 shrink-0" />
           )}
 
           <input
@@ -524,16 +524,16 @@ export const SearchAutocompleteInput: React.FC<SearchAutocompleteInputProps> = (
             placeholder={
               placeholder ||
               (activeVenueName
-                ? `Cari produk di ${activeVenueName}...`
-                : 'Cari susu, beras, kopi, atau produk lainnya...')
+                ? `Cari di ${activeVenueName}...`
+                : 'Cari produk...')
             }
             aria-label="Cari produk"
             aria-expanded={isOpen && hasAnythingToShow}
             aria-autocomplete="list"
             className={
               compact
-                ? 'w-full h-9 bg-stone-100 rounded-lg pl-8 pr-8 py-1.5 text-sm text-zinc-900 placeholder:text-zinc-400 focus:outline-none focus:ring-1 focus:ring-teal-800 [&::-webkit-search-cancel-button]:hidden'
-                : 'flex-1 min-w-0 min-h-[40px] bg-transparent px-2 py-2 text-sm text-zinc-900 placeholder:text-zinc-400 focus:outline-none [&::-webkit-search-cancel-button]:hidden'
+                ? 'w-full h-10 bg-stone-100 rounded-xl pl-9 pr-9 py-1.5 text-[14px] text-zinc-900 placeholder:text-zinc-500 focus:bg-white focus:outline-none focus:ring-1 focus:ring-[var(--brand)] [&::-webkit-search-cancel-button]:hidden'
+                : 'flex-1 min-w-0 min-h-[42px] bg-transparent px-2.5 py-2 text-[14px] text-zinc-900 placeholder:text-zinc-500 focus:outline-none [&::-webkit-search-cancel-button]:hidden'
             }
           />
 
@@ -544,8 +544,8 @@ export const SearchAutocompleteInput: React.FC<SearchAutocompleteInputProps> = (
               aria-label="Hapus kata pencarian"
               className={
                 compact
-                  ? 'absolute right-1.5 top-1/2 -translate-y-1/2 flex h-7 w-7 items-center justify-center rounded-md text-zinc-400 hover:text-zinc-700 hover:bg-zinc-200/70'
-                  : 'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-zinc-400 hover:text-zinc-700 hover:bg-stone-100 mr-1'
+                  ? 'absolute right-1 top-1/2 -translate-y-1/2 flex h-8 w-8 after:absolute after:-inset-1 items-center justify-center rounded-lg text-zinc-400 hover:text-zinc-700 hover:bg-zinc-200/70'
+                  : 'relative after:absolute after:-inset-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-zinc-400 hover:text-zinc-700 hover:bg-stone-100 mr-0.5'
               }
             >
               <X className="w-4 h-4" />
@@ -563,8 +563,8 @@ export const SearchAutocompleteInput: React.FC<SearchAutocompleteInputProps> = (
           aria-label="Saran pencarian terkait"
           className={
             compact
-              ? 'fixed left-3 right-3 top-[calc(env(safe-area-inset-top,0px)+3.55rem)] z-50 rounded-2xl bg-white border border-zinc-200 shadow-2xl overflow-hidden max-h-[58dvh] overflow-y-auto overscroll-contain text-zinc-900'
-              : 'absolute left-0 right-0 top-[calc(100%+0.45rem)] z-50 rounded-2xl bg-white border border-zinc-200 shadow-2xl overflow-hidden max-h-[58dvh] overflow-y-auto overscroll-contain text-zinc-900'
+              ? 'fixed left-4 right-4 top-[calc(env(safe-area-inset-top,0px)+3.85rem)] z-50 rounded-2xl bg-white border border-zinc-200 shadow-lift overflow-hidden max-h-[58dvh] overflow-y-auto overscroll-contain text-zinc-900'
+              : 'absolute left-0 right-0 top-[calc(100%+0.45rem)] z-50 rounded-2xl bg-white border border-zinc-200 shadow-lift overflow-hidden max-h-[58dvh] overflow-y-auto overscroll-contain text-zinc-900'
           }
         >
           {showEmptyPrompt ? (
@@ -579,7 +579,7 @@ export const SearchAutocompleteInput: React.FC<SearchAutocompleteInputProps> = (
                     <button
                       type="button"
                       onClick={() => setRecentSearches(clearAllRecentSearches())}
-                      className="text-[11px] font-semibold text-zinc-400 hover:text-rose-600"
+                      className="min-h-[36px] px-2 text-[11px] font-semibold text-zinc-500 hover:text-rose-600"
                     >
                       Hapus
                     </button>
@@ -588,12 +588,12 @@ export const SearchAutocompleteInput: React.FC<SearchAutocompleteInputProps> = (
                     {recentSearches.map((term) => (
                       <div
                         key={term}
-                        className="inline-flex items-center rounded-lg border border-zinc-200 bg-stone-50 text-xs font-medium text-zinc-800 overflow-hidden"
+                        className="inline-flex items-center rounded-lg border border-zinc-200 bg-stone-50 text-[13px] font-medium text-zinc-800 overflow-hidden"
                       >
                         <button
                           type="button"
                           onClick={() => commitKeyword(term)}
-                          className="px-2.5 py-1.5 hover:bg-teal-50 hover:text-teal-900 transition-colors"
+                          className="min-h-[40px] px-3 py-1.5 hover:bg-brand-soft hover:text-brand-deep transition-colors duration-150"
                         >
                           {term}
                         </button>
@@ -601,9 +601,9 @@ export const SearchAutocompleteInput: React.FC<SearchAutocompleteInputProps> = (
                           type="button"
                           onClick={() => setRecentSearches(removeRecentSearch(term))}
                           aria-label={`Hapus ${term}`}
-                          className="px-1.5 py-1.5 text-zinc-400 hover:text-rose-600 hover:bg-stone-100"
+                          className="min-h-[40px] px-2 py-1.5 text-zinc-400 hover:text-rose-600 hover:bg-stone-100"
                         >
-                          <X className="w-3 h-3" />
+                          <X className="w-3.5 h-3.5" />
                         </button>
                       </div>
                     ))}
@@ -623,9 +623,9 @@ export const SearchAutocompleteInput: React.FC<SearchAutocompleteInputProps> = (
                         key={kw}
                         type="button"
                         onClick={() => commitKeyword(kw)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-teal-200/70 bg-teal-50/60 px-2.5 py-1.5 text-xs font-semibold text-teal-900 hover:bg-teal-100 transition-colors"
+                        className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[var(--brand)]/25 bg-brand-soft px-3 py-1.5 text-[13px] font-semibold text-brand-deep hover:brightness-95 transition-all duration-150"
                       >
-                        <Search className="w-3 h-3 text-teal-700 shrink-0" />
+                        <Search className="w-3.5 h-3.5 text-brand shrink-0" />
                         <span>{kw}</span>
                       </button>
                     ))}
@@ -639,15 +639,15 @@ export const SearchAutocompleteInput: React.FC<SearchAutocompleteInputProps> = (
               <button
                 type="button"
                 onClick={() => commitKeyword(value)}
-                className="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 text-left bg-teal-50/50 hover:bg-teal-50 transition-colors"
+                className="w-full min-h-[44px] flex items-center justify-between gap-2 px-3.5 py-2.5 text-left bg-brand-soft/60 hover:bg-brand-soft transition-colors duration-150"
               >
-                <span className="flex items-center gap-2.5 min-w-0 text-xs sm:text-sm font-semibold text-teal-900">
-                  <Search className="w-4 h-4 text-teal-700 shrink-0" />
+                <span className="flex items-center gap-2.5 min-w-0 text-[13px] sm:text-[14px] font-semibold text-brand-deep">
+                  <Search className="w-4 h-4 text-brand shrink-0" />
                   <span className="truncate">
                     Cari &ldquo;{value.trim()}&rdquo;
                   </span>
                 </span>
-                <span className="text-[11px] font-medium text-teal-700 shrink-0">
+                <span className="text-[11px] font-semibold text-brand-deep shrink-0">
                   Lihat semua
                 </span>
               </button>
@@ -655,7 +655,7 @@ export const SearchAutocompleteInput: React.FC<SearchAutocompleteInputProps> = (
               {/* Seksi 1: Tulisan Terkait */}
               {suggestions.keywords.length > 0 && (
                 <div className="py-1.5">
-                  <p className="px-3.5 py-1 text-[10.5px] font-bold uppercase tracking-wider text-zinc-400">
+                  <p className="px-3.5 py-1 text-[11px] font-bold uppercase tracking-wider text-zinc-400">
                     Tulisan Terkait
                   </p>
                   <ul>
@@ -664,7 +664,7 @@ export const SearchAutocompleteInput: React.FC<SearchAutocompleteInputProps> = (
                         <button
                           type="button"
                           onClick={() => commitKeyword(kw)}
-                          className="w-full flex items-center justify-between gap-2 px-3.5 py-2 text-left text-xs sm:text-sm text-zinc-800 hover:bg-stone-50 active:bg-stone-100 transition-colors min-h-[40px]"
+                          className="w-full flex items-center justify-between gap-2 px-3.5 py-2 text-left text-[13px] sm:text-[14px] text-zinc-800 hover:bg-stone-50 active:bg-stone-100 transition-colors duration-150 min-h-[44px]"
                         >
                           <span className="flex items-center gap-2.5 min-w-0">
                             <Search className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
@@ -683,7 +683,7 @@ export const SearchAutocompleteInput: React.FC<SearchAutocompleteInputProps> = (
               {/* Seksi 2: Kategori Terkait */}
               {suggestions.matchedCategories.length > 0 && onSelectCategory && (
                 <div className="px-3.5 py-2.5 space-y-1.5 bg-stone-50/50">
-                  <p className="text-[10.5px] font-bold uppercase tracking-wider text-zinc-400">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
                     Kategori Terkait
                   </p>
                   <div className="flex flex-wrap gap-1.5">
@@ -695,9 +695,9 @@ export const SearchAutocompleteInput: React.FC<SearchAutocompleteInputProps> = (
                           setIsOpen(false);
                           onSelectCategory(cat.slug, cat.venue_slug);
                         }}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-zinc-800 hover:border-teal-700 hover:text-teal-900 transition-colors"
+                        className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-[13px] font-semibold text-zinc-800 hover:border-[var(--brand)] hover:text-brand-deep transition-colors duration-150"
                       >
-                        <Tag className="w-3 h-3 text-teal-700 shrink-0" />
+                        <Tag className="w-3.5 h-3.5 text-brand shrink-0" />
                         <span>
                           <HighlightMatch text={cat.name} query={value} />
                         </span>
@@ -707,10 +707,10 @@ export const SearchAutocompleteInput: React.FC<SearchAutocompleteInputProps> = (
                 </div>
               )}
 
-              {/* Seksi 3: Produk Terkait (Klik langsung ke detail produk) */}
+              {/* Seksi 3: Produk Terkait */}
               {suggestions.matchedProducts.length > 0 && (
                 <div className="py-1.5">
-                  <p className="px-3.5 py-1 text-[10.5px] font-bold uppercase tracking-wider text-zinc-400">
+                  <p className="px-3.5 py-1 text-[11px] font-bold uppercase tracking-wider text-zinc-400">
                     {suggestions.hasSemanticExpansion
                       ? 'Produk Sejenis di Katalog'
                       : 'Produk Terkait'}
@@ -730,7 +730,7 @@ export const SearchAutocompleteInput: React.FC<SearchAutocompleteInputProps> = (
                               setIsOpen(false);
                               onSelectProduct(product);
                             }}
-                            className="w-full flex items-center gap-3 px-3.5 py-2 text-left hover:bg-stone-50 active:bg-stone-100 transition-colors"
+                            className="w-full min-h-[48px] flex items-center gap-3 px-3.5 py-2 text-left hover:bg-stone-50 active:bg-stone-100 transition-colors duration-150"
                           >
                             <div className="h-10 w-10 rounded-lg border border-zinc-200 bg-stone-100 overflow-hidden shrink-0 flex items-center justify-center">
                               {product.image_url ? (
@@ -745,12 +745,12 @@ export const SearchAutocompleteInput: React.FC<SearchAutocompleteInputProps> = (
                               ) : (
                                 <CategoryIcon
                                   iconName={iconName}
-                                  className="w-4 h-4 text-teal-800"
+                                  className="w-4 h-4 text-brand-deep"
                                 />
                               )}
                             </div>
                             <div className="min-w-0 flex-1">
-                              <p className="text-xs sm:text-sm font-semibold text-zinc-900 truncate">
+                              <p className="text-[13px] sm:text-[14px] font-semibold text-zinc-900 truncate">
                                 <HighlightMatch text={product.name} query={value} />
                               </p>
                               <p className="text-[11px] text-zinc-500 truncate flex items-center gap-1.5">
@@ -758,15 +758,15 @@ export const SearchAutocompleteInput: React.FC<SearchAutocompleteInputProps> = (
                                   {venueName} · {product.category_name || 'Produk'}
                                 </span>
                                 {hasVar && (
-                                  <span className="inline-flex items-center gap-0.5 text-teal-800 font-semibold">
-                                    <Layers className="w-2.5 h-2.5" />
+                                  <span className="inline-flex items-center gap-0.5 text-brand-deep font-semibold">
+                                    <Layers className="w-3 h-3" />
                                     Varian
                                   </span>
                                 )}
                               </p>
                             </div>
                             <div className="text-right shrink-0">
-                              <span className="text-xs font-mono font-bold text-teal-900 tabular-nums">
+                              <span className="text-[13px] font-bold text-brand-deep tabular-nums whitespace-nowrap">
                                 {priceInfo.hasRange ? 'Mulai ' : ''}
                                 {formatRupiah(priceInfo.minPrice)}
                               </span>

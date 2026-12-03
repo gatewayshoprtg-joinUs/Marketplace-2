@@ -218,13 +218,13 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   const activeStarValue = hoverRating || ratingInput;
 
   return (
-    <div className="mx-auto max-w-7xl px-4 sm:px-6 pt-[max(0.75rem,env(safe-area-inset-top))] md:pt-7 pb-28 md:pb-12 space-y-6">
+    <div className="mx-auto max-w-7xl px-4 sm:px-6 pt-[max(0.75rem,env(safe-area-inset-top))] md:pt-7 pb-[calc(78px+env(safe-area-inset-bottom,0px)+16px)] md:pb-12 space-y-5">
       <div>
         <div className="flex items-center justify-between gap-2">
           <button
             type="button"
             onClick={onBack}
-            className="inline-flex items-center gap-1.5 min-h-[42px] px-3 py-1.5 text-xs font-semibold text-zinc-700 bg-white border border-zinc-200 hover:border-zinc-300 rounded-lg transition-colors whitespace-nowrap"
+            className="relative after:absolute after:-inset-0.5 inline-flex items-center gap-1.5 h-10 px-3 text-[13px] font-semibold text-zinc-700 bg-white border border-zinc-200 hover:border-zinc-300 rounded-xl transition-colors duration-150 whitespace-nowrap"
           >
             <ArrowLeft className="w-4 h-4 shrink-0" />
             <span className="sm:hidden">Kembali</span>
@@ -256,7 +256,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 // Ignore clipboard error
               }
             }}
-            className="inline-flex items-center gap-1.5 min-h-[42px] px-3.5 py-1.5 text-xs font-semibold text-teal-900 bg-teal-50 border border-teal-200 hover:bg-teal-100 rounded-lg transition-colors whitespace-nowrap"
+            className="relative after:absolute after:-inset-0.5 inline-flex items-center gap-1.5 h-10 px-3.5 text-[13px] font-semibold text-brand-deep bg-brand-soft border border-[var(--brand)]/25 hover:brightness-95 rounded-xl transition-all duration-150 whitespace-nowrap"
           >
             <Share2 className="w-4 h-4 shrink-0" />
             <span className="sm:hidden">{shareFeedback ? 'Tersalin!' : 'Bagikan'}</span>
@@ -264,9 +264,9 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
           </button>
         </div>
 
-        <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-6 lg:gap-10 items-start">
-          {/* Foto Produk */}
-          <div className="aspect-[4/3] w-full rounded-2xl bg-stone-100 border border-zinc-200 overflow-hidden md:sticky md:top-20">
+        <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-4 lg:gap-8 items-start">
+          {/* Foto Produk (4:3 seragam) */}
+          <div className="aspect-[4/3] w-full rounded-[15px] bg-stone-100 border border-zinc-200/80 overflow-hidden shadow-card md:sticky md:top-20">
             {!imgError && product.image_url ? (
               <img
                 src={product.image_url}
@@ -278,29 +278,29 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
             ) : (
               <div className="flex h-full w-full flex-col items-center justify-center bg-stone-100 p-6 text-center">
                 <Package className="w-12 h-12 text-zinc-400 mb-2" />
-                <span className="text-sm font-medium text-zinc-500">
+                <span className="text-[14px] font-medium text-zinc-500">
                   {product.name}
                 </span>
               </div>
             )}
           </div>
 
-          {/* Contiguous Purchase Module */}
-          <div className="rounded-2xl bg-white border border-zinc-200 p-4 sm:p-6 space-y-5 min-w-0">
+          {/* Info Produk & Aksi Beli */}
+          <div className="rounded-[15px] bg-white border border-zinc-200/80 p-3.5 sm:p-5 shadow-card space-y-4 min-w-0">
             <div>
-              <p className="text-xs font-medium text-zinc-500">
+              <p className="text-[12px] font-medium text-zinc-500">
                 {venueName ? `${venueName} · ` : ''}
-                {product.category_name || 'Produk Lokal'} · Satuan {product.unit}
+                {product.category_name || 'Produk Lokal'} · per {product.unit}
               </p>
-              <h1 className="mt-1 font-display text-xl sm:text-2xl font-bold text-zinc-900 leading-snug break-words">
+              <h1 className="mt-1 font-display text-[20px] sm:text-2xl font-bold text-zinc-900 leading-snug break-words">
                 {product.name}
               </h1>
 
               {/* Ringkasan Rating & Terjual Inline */}
-              <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs font-medium text-zinc-600 tabular-nums">
+              <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[12px] font-medium text-zinc-600 tabular-nums">
                 <a
                   href="#ulasan-produk"
-                  className="inline-flex items-center gap-1.5 hover:text-teal-800"
+                  className="inline-flex min-h-[36px] items-center gap-1.5 hover:text-brand-deep"
                 >
                   <Star className="w-4 h-4 text-amber-500 fill-amber-500" />
                   <span className="font-bold text-zinc-900">
@@ -310,7 +310,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                     <>
                       <span aria-hidden="true">·</span>
                       <span className="underline decoration-zinc-300 underline-offset-4">
-                        {displayCount} ulasan pembeli
+                        {displayCount} ulasan
                       </span>
                     </>
                   )}
@@ -321,31 +321,31 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 </span>
               </div>
 
-              <p className="mt-3 font-display text-2xl font-bold text-zinc-900 tabular-nums">
+              <p className="mt-2.5 font-display text-[22px] sm:text-2xl font-bold text-zinc-900 tabular-nums">
                 {formatRupiah(activePrice)}
               </p>
-              <p className="mt-1 text-xs font-medium text-zinc-600 tabular-nums">
+              <p className="mt-1 text-[13px] font-medium text-zinc-600 tabular-nums">
                 {outOfStock
                   ? `Stok${selectedVariant ? ` varian ${selectedVariant.name}` : ''} saat ini habis`
                   : `Stok tersedia: ${activeStock} ${product.unit}`}
-                {variantCartQty > 0 && ` (${variantCartQty} sudah di keranjang)`}
+                {variantCartQty > 0 && ` (${variantCartQty} di keranjang)`}
               </p>
             </div>
 
             {hasVariants && (
               <div className="border-t border-zinc-100 pt-4 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
-                  <h2 className="inline-flex items-center gap-1.5 text-xs font-bold text-zinc-800 uppercase tracking-wider">
-                    <Layers className="w-3.5 h-3.5 text-teal-800" />
+                  <h2 className="inline-flex items-center gap-1.5 text-[14px] font-semibold text-zinc-900">
+                    <Layers className="w-4 h-4 text-brand-deep" />
                     <span>Pilih {product.variant_group_name || 'Varian'}</span>
                   </h2>
                   {selectedVariant && (
-                    <span className="text-xs font-semibold text-teal-800">
+                    <span className="text-[12px] font-semibold text-brand-deep">
                       {selectedVariant.name}
                     </span>
                   )}
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   {activeVariants.map((variant) => {
                     const isSelected = selectedVariant?.id === variant.id;
                     const vOutOfStock = variant.stock <= 0;
@@ -367,29 +367,29 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                           isSelected
                             ? {
                                 borderColor: accent,
-                                backgroundColor: '#F0FDFA',
+                                backgroundColor: 'var(--brand-soft)',
                               }
                             : undefined
                         }
-                        className={`relative flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition-all min-h-[48px] ${
+                        className={`relative flex items-center justify-between gap-2 rounded-[14px] border px-3 py-2.5 text-left transition-all duration-150 min-h-[52px] active:scale-[0.99] ${
                           isSelected
-                            ? 'ring-1 ring-teal-700/20 shadow-xs'
+                            ? 'shadow-xs'
                             : 'border-zinc-200 bg-white hover:border-zinc-300 hover:bg-stone-50'
                         } ${vOutOfStock ? 'opacity-60' : ''}`}
                       >
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-1.5">
-                            <span className="text-xs font-bold text-zinc-900 truncate">
+                            <span className="text-[14px] font-semibold text-zinc-900 truncate">
                               {variant.name}
                             </span>
                             {vInCart > 0 && (
-                              <span className="rounded-full bg-teal-100 px-1.5 py-0.5 text-[10px] font-bold text-teal-900 tabular-nums shrink-0">
+                              <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-bold text-brand-deep tabular-nums shrink-0 border border-[var(--brand)]/25">
                                 {vInCart}x
                               </span>
                             )}
                           </div>
-                          <div className="mt-0.5 flex items-center gap-2 text-[11px] tabular-nums">
-                            <span className="font-mono font-semibold text-zinc-800">
+                          <div className="mt-0.5 flex items-center gap-2 text-[12px] tabular-nums">
+                            <span className="font-bold text-zinc-800">
                               {formatRupiah(variant.price_idr)}
                             </span>
                             <span
@@ -421,46 +421,46 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
             )}
 
             <div className="border-t border-zinc-100 pt-4">
-              <h2 className="text-xs font-bold text-zinc-800 uppercase tracking-wider">
+              <h2 className="text-[15px] font-semibold text-zinc-900">
                 Deskripsi Produk
               </h2>
-              <p className="mt-2 text-sm text-zinc-600 leading-relaxed break-words">
+              <p className="mt-1.5 text-[13px] sm:text-[14px] text-zinc-600 leading-relaxed break-words">
                 {product.description || 'Produk pilihan segar langsung dari toko lokal.'}
               </p>
             </div>
 
-            <div className="rounded-xl bg-teal-50/70 border border-teal-200 p-3.5 flex items-start gap-2.5 text-xs text-zinc-700">
-              <Truck className="w-4 h-4 text-teal-800 shrink-0 mt-0.5" />
+            <div className="rounded-[14px] bg-brand-soft border border-[var(--brand)]/20 p-3.5 flex items-start gap-2.5 text-[13px] text-zinc-700">
+              <Truck className="w-4 h-4 text-brand-deep shrink-0 mt-0.5" />
               <div className="space-y-0.5">
-                <p className="font-bold text-zinc-900">Estimasi Tiba Barang</p>
-                <p className="text-zinc-700 leading-relaxed">
+                <p className="font-semibold text-zinc-900">Estimasi Tiba Barang</p>
+                <p className="text-zinc-700 leading-snug">
                   {product.estimated_delivery_text?.trim() ||
                     'Pengantaran di hari yang sama sesuai jadwal operasional toko.'}
                 </p>
               </div>
             </div>
 
-            <div className="rounded-xl bg-stone-50 border border-zinc-200 p-3.5 flex items-start gap-2.5 text-xs text-zinc-600">
-              <ShieldCheck className="w-4 h-4 text-teal-800 shrink-0 mt-0.5" />
+            <div className="rounded-[14px] bg-stone-50 border border-zinc-200 p-3.5 flex items-start gap-2.5 text-[13px] text-zinc-600">
+              <ShieldCheck className="w-4 h-4 text-brand-deep shrink-0 mt-0.5" />
               <span>
-                Pembayaran hanya dilakukan secara tunai (COD) saat kurir mengantarkan pesanan ke alamat Anda.
+                Bayar tunai (COD) saat kurir mengantarkan pesanan ke alamat Anda.
               </span>
             </div>
 
-            {/* Quantity & Add CTA */}
+            {/* Jumlah & Tombol Tambah ke Keranjang */}
             <div className="space-y-3 pt-1">
               <div className="flex items-center justify-between">
-                <span className="text-sm font-semibold text-zinc-700">Jumlah</span>
-                <div className="flex items-center rounded-lg border border-zinc-200 bg-stone-50">
+                <span className="text-[14px] font-semibold text-zinc-800">Jumlah</span>
+                <div className="flex items-center rounded-xl border border-zinc-200 bg-stone-50">
                   <button
                     type="button"
                     aria-label="Kurangi jumlah"
                     onClick={() => setQty((q) => Math.max(1, q - 1))}
-                    className="flex h-11 w-11 items-center justify-center text-zinc-700 hover:bg-stone-200/70 rounded-l-lg"
+                    className="flex h-11 w-11 items-center justify-center text-zinc-700 hover:bg-stone-200/70 rounded-l-xl active:scale-95 transition-transform duration-150"
                   >
                     <Minus className="w-4 h-4" />
                   </button>
-                  <span className="w-10 text-center text-sm font-bold text-zinc-900 tabular-nums">
+                  <span className="w-10 text-center text-[14px] font-bold text-zinc-900 tabular-nums">
                     {qty}
                   </span>
                   <button
@@ -468,7 +468,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                     aria-label="Tambah jumlah"
                     disabled={qty >= maxAddable}
                     onClick={() => setQty((q) => Math.min(maxAddable, q + 1))}
-                    className="flex h-11 w-11 items-center justify-center text-zinc-700 hover:bg-stone-200/70 rounded-r-lg disabled:opacity-40"
+                    className="flex h-11 w-11 items-center justify-center text-zinc-700 hover:bg-stone-200/70 rounded-r-xl disabled:opacity-40 active:scale-95 transition-transform duration-150"
                   >
                     <Plus className="w-4 h-4" />
                   </button>
@@ -485,7 +485,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                       ? { backgroundColor: accent }
                       : undefined
                   }
-                  className="flex-1 min-h-[46px] inline-flex items-center justify-center gap-2 rounded-lg px-5 py-3 text-sm font-semibold text-white transition-opacity hover:opacity-95 disabled:bg-zinc-200 disabled:text-zinc-500"
+                  className="flex-1 min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl px-5 py-3 text-[14px] font-semibold text-white transition-all duration-150 hover:brightness-105 active:scale-[0.98] disabled:bg-zinc-200 disabled:text-zinc-500"
                 >
                   <ShoppingCart className="w-4 h-4" />
                   <span>
@@ -503,7 +503,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                   <button
                     type="button"
                     onClick={onGoToCart}
-                    className="min-h-[46px] rounded-lg border border-zinc-300 bg-white px-4 py-3 text-sm font-semibold text-zinc-900 hover:bg-stone-50"
+                    className="min-h-[48px] rounded-xl border border-zinc-300 bg-white px-4 py-3 text-[14px] font-semibold text-zinc-900 hover:bg-stone-50 active:scale-[0.98] transition-all duration-150"
                   >
                     Lihat Keranjang ({currentCartQty})
                   </button>
@@ -517,29 +517,29 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
       {/* Bagian Rating Bintang & Testimoni Pelanggan */}
       <section
         id="ulasan-produk"
-        className="rounded-2xl bg-white border border-zinc-200 p-4 sm:p-6 space-y-5 sm:space-y-6"
+        className="rounded-[15px] bg-white border border-zinc-200/80 p-3.5 sm:p-5 shadow-card space-y-4 sm:space-y-5"
       >
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-100 pb-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-100 pb-3.5">
           <div className="flex items-start sm:items-center gap-2.5 min-w-0">
-            <MessageSquareText className="w-5 h-5 text-teal-800 shrink-0 mt-0.5 sm:mt-0" />
+            <MessageSquareText className="w-5 h-5 text-brand-deep shrink-0 mt-0.5 sm:mt-0" />
             <div className="min-w-0">
-              <h2 className="font-display text-base sm:text-lg font-bold text-zinc-900">
+              <h2 className="font-display text-[16px] font-semibold text-zinc-900">
                 Rating &amp; Testimoni Pelanggan
               </h2>
-              <p className="text-xs text-zinc-500">
-                Ulasan berasal dari pelanggan yang telah menerima produk ini.
+              <p className="text-[12px] text-zinc-500">
+                Ulasan dari pembeli yang telah menerima produk ini.
               </p>
             </div>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-start">
           {/* Ringkasan Bintang & Form Testimoni */}
-          <div className="lg:col-span-5 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-1 gap-4 sm:gap-5 items-start lg:sticky lg:top-20 min-w-0">
+          <div className="lg:col-span-5 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-1 gap-4 items-start lg:sticky lg:top-20 min-w-0">
             {/* Skor Rata-Rata & Distribusi */}
-            <div className="rounded-xl bg-stone-50 border border-zinc-200 p-4 space-y-4">
-              <div className="flex items-center gap-3 sm:gap-4">
-                <div className="text-center pr-3 sm:pr-4 border-r border-zinc-200 shrink-0">
+            <div className="rounded-[14px] bg-stone-50 border border-zinc-200 p-3.5 space-y-3.5">
+              <div className="flex items-center gap-3.5">
+                <div className="text-center pr-3.5 border-r border-zinc-200 shrink-0">
                   <p className="font-display text-3xl font-bold text-zinc-900 tabular-nums leading-none">
                     {displayCount > 0 ? displayRating.toFixed(1) : '0.0'}
                   </p>
@@ -560,7 +560,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                       />
                     ))}
                   </div>
-                  <p className="text-xs font-semibold text-zinc-700 tabular-nums">
+                  <p className="text-[13px] font-semibold text-zinc-700 tabular-nums">
                     {displayCount > 0
                       ? `${displayCount} testimoni terverifikasi`
                       : 'Belum ada testimoni'}
@@ -577,14 +577,14 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                   return (
                     <div
                       key={star}
-                      className="flex items-center gap-2 text-xs text-zinc-600 tabular-nums"
+                      className="flex items-center gap-2 text-[12px] text-zinc-600 tabular-nums"
                     >
                       <span className="w-8 font-semibold text-zinc-700">
                         {star} ★
                       </span>
                       <div className="flex-1 h-2 rounded-full bg-zinc-200 overflow-hidden">
                         <div
-                          className="h-full rounded-full bg-amber-500 transition-all"
+                          className="h-full rounded-full bg-amber-500 transition-all duration-150"
                           style={{ width: `${pct}%` }}
                         />
                       </div>
@@ -596,49 +596,49 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
             </div>
 
             {/* Form Tulis Testimoni */}
-            <div className="rounded-xl border border-zinc-200 p-4 space-y-3">
-              <h3 className="font-display text-sm font-bold text-zinc-900">
+            <div className="rounded-[14px] border border-zinc-200 p-3.5 space-y-3">
+              <h3 className="font-display text-[15px] font-semibold text-zinc-900">
                 Tulis Testimoni Anda
               </h3>
 
               {!profile ? (
                 <div className="space-y-3">
-                  <p className="text-xs text-zinc-600 leading-relaxed">
-                    Masuk dengan akun Google untuk memberikan rating bintang dan ulasan singkat setelah pesanan Anda diterima.
+                  <p className="text-[13px] text-zinc-600 leading-relaxed">
+                    Masuk dengan akun Google untuk memberikan ulasan setelah pesanan diterima.
                   </p>
                   <button
                     type="button"
                     onClick={onRequireLogin}
                     style={{ backgroundColor: accent }}
-                    className="w-full rounded-lg px-4 py-2.5 text-xs font-semibold text-white min-h-[42px]"
+                    className="w-full rounded-xl px-4 py-2.5 text-[14px] font-semibold text-white min-h-[48px]"
                   >
                     Masuk dengan Google
                   </button>
                 </div>
               ) : reviewsLoading || !eligibility ? (
                 <div className="space-y-2.5 py-2">
-                  <div className="h-4 w-36 rounded bg-stone-100 animate-pulse" />
-                  <div className="h-16 w-full rounded-lg bg-stone-100 animate-pulse" />
+                  <div className="h-4 w-36 rounded skeleton" />
+                  <div className="h-16 w-full rounded-xl skeleton" />
                 </div>
               ) : !eligibility.can_review ? (
                 <div className="space-y-3">
-                  <div className="rounded-lg bg-stone-50 border border-zinc-200 p-3.5 text-xs text-zinc-600 leading-relaxed">
+                  <div className="rounded-xl bg-stone-50 border border-zinc-200 p-3.5 text-[13px] text-zinc-600 leading-relaxed">
                     {eligibility.reason ||
-                      'Testimoni hanya dapat dikirim setelah Anda menerima pesanan yang berisi produk ini (status Selesai).'}
+                      'Testimoni dapat dikirim setelah Anda menerima pesanan yang berisi produk ini.'}
                   </div>
                   {(eligibility.already_reviewed || eligibility.existing_review) &&
                     eligibility.existing_review && (
-                      <div className="rounded-lg border border-emerald-200 bg-emerald-50/60 p-3.5 space-y-1.5">
+                      <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3.5 space-y-1.5">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-800">
+                          <span className="inline-flex items-center gap-1 text-[12px] font-bold text-emerald-800">
                             <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                            <span>Ulasan Anda Sudah Terkirim</span>
+                            <span>Ulasan Terkirim</span>
                           </span>
                           <div className="flex items-center gap-0.5">
                             {[1, 2, 3, 4, 5].map((star) => (
                               <Star
                                 key={star}
-                                className={`w-3 h-3 ${
+                                className={`w-3.5 h-3.5 ${
                                   star <= eligibility.existing_review!.rating
                                     ? 'text-amber-500 fill-amber-500'
                                     : 'text-zinc-300'
@@ -647,36 +647,35 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                             ))}
                           </div>
                         </div>
-                        <p className="text-xs text-zinc-700 leading-relaxed break-words">
+                        <p className="text-[13px] text-zinc-700 leading-relaxed break-words">
                           &ldquo;{eligibility.existing_review.comment}&rdquo;
                         </p>
                         <p className="text-[11px] text-zinc-500">
-                          Ulasan bersifat final dan tidak dapat diedit. Beli produk ini lagi untuk memberi ulasan baru.
+                          Ulasan bersifat final. Beli produk ini lagi untuk memberi ulasan baru.
                         </p>
                       </div>
                     )}
                 </div>
               ) : (
                 <form onSubmit={handleSubmitReview} className="space-y-3.5">
-                  <div className="rounded-lg border border-zinc-200 bg-stone-50 px-3 py-2 text-xs text-zinc-700">
-                    Produk yang diulas:{' '}
-                    <strong className="text-zinc-900">{product.name}</strong>
+                  <div className="rounded-xl border border-zinc-200 bg-stone-50 px-3 py-2 text-[13px] text-zinc-700">
+                    Produk: <strong className="text-zinc-900">{product.name}</strong>
                   </div>
                   {eligibility.already_reviewed && (
-                    <p className="rounded-lg bg-teal-50 border border-teal-200 px-3 py-2 text-xs text-teal-900 leading-relaxed">
-                      Anda memiliki pembelian baru yang telah selesai. Silakan tulis ulasan baru untuk pesanan terbaru Anda.
+                    <p className="rounded-xl bg-brand-soft border border-[var(--brand)]/25 px-3 py-2 text-[12px] text-brand-deep leading-relaxed">
+                      Anda memiliki pembelian baru yang telah selesai. Silakan tulis ulasan baru.
                     </p>
                   )}
                   <div>
                     <div className="flex items-center justify-between mb-1.5">
-                      <span className="text-xs font-semibold text-zinc-700">
+                      <span className="text-[13px] font-semibold text-zinc-700">
                         Pilih Rating Bintang
                       </span>
-                      <span className="text-xs font-bold text-teal-800">
+                      <span className="text-[13px] font-bold text-brand-deep">
                         {RATING_LABELS[activeStarValue]}
                       </span>
                     </div>
-                    <div className="flex items-center gap-0.5 sm:gap-1">
+                    <div className="flex items-center gap-1">
                       {[1, 2, 3, 4, 5].map((star) => {
                         const filled = star <= activeStarValue;
                         return (
@@ -687,10 +686,10 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                             onMouseEnter={() => setHoverRating(star)}
                             onMouseLeave={() => setHoverRating(0)}
                             onClick={() => setRatingInput(star)}
-                            className="flex h-11 w-10 sm:w-11 items-center justify-center rounded-xl hover:bg-stone-100 transition-colors"
+                            className="flex h-11 w-11 items-center justify-center rounded-xl hover:bg-stone-100 transition-colors duration-150"
                           >
                             <Star
-                              className={`w-6 h-6 transition-transform ${
+                              className={`w-6 h-6 transition-transform duration-150 ${
                                 filled
                                   ? 'text-amber-500 fill-amber-500 scale-105'
                                   : 'text-zinc-300'
@@ -706,11 +705,11 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                     <div className="flex items-center justify-between mb-1">
                       <label
                         htmlFor="review-comment"
-                        className="text-xs font-semibold text-zinc-700"
+                        className="text-[13px] font-semibold text-zinc-700"
                       >
                         Ulasan Singkat
                       </label>
-                      <span className="text-[11px] text-zinc-400 tabular-nums">
+                      <span className="text-[11px] text-zinc-500 tabular-nums">
                         {commentInput.length}/500
                       </span>
                     </div>
@@ -722,26 +721,26 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                       rows={3}
                       value={commentInput}
                       onChange={(e) => setCommentInput(e.target.value)}
-                      placeholder="Ceritakan kualitas produk dan pengalaman pengantaran COD Anda..."
-                      className="w-full rounded-lg border border-zinc-300 p-3 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-teal-800 focus:outline-none"
+                      placeholder="Ceritakan kualitas produk dan pengantaran COD Anda..."
+                      className="w-full rounded-xl border border-zinc-300 p-3 text-[14px] text-zinc-900 placeholder:text-zinc-400 focus:border-[var(--brand)] focus:outline-none"
                     />
                   </div>
 
-                  {/* Unggah Foto Ulasan (Maksimal 3 foto, kompresi otomatis) */}
+                  {/* Unggah Foto Ulasan */}
                   <div>
                     <div className="flex items-center justify-between mb-1.5">
-                      <label className="block text-xs font-semibold text-zinc-700">
-                        Foto Produk Diterima (Maks. 3 Foto)
+                      <label className="block text-[13px] font-semibold text-zinc-700">
+                        Foto Produk (Maks. 3)
                       </label>
-                      <span className="text-[11px] text-zinc-400">
-                        {reviewPhotos.length}/3 foto terunggah
+                      <span className="text-[11px] text-zinc-500 tabular-nums">
+                        {reviewPhotos.length}/3 foto
                       </span>
                     </div>
                     <div className="flex flex-wrap items-center gap-2.5">
                       {reviewPhotos.map((photoUrl, idx) => (
                         <div
                           key={idx}
-                          className="relative h-16 w-16 rounded-xl border border-zinc-200 overflow-hidden bg-stone-100 group"
+                          className="relative h-16 w-16 rounded-xl border border-zinc-200 overflow-hidden bg-stone-100"
                         >
                           <img
                             src={photoUrl}
@@ -755,7 +754,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                                 prev.filter((_, i) => i !== idx)
                               )
                             }
-                            className="absolute top-1 right-1 flex h-5 w-5 items-center justify-center rounded-full bg-zinc-900/75 text-white hover:bg-rose-700 transition-colors"
+                            className="absolute top-1 right-1 flex h-6 w-6 items-center justify-center rounded-full bg-zinc-900/80 text-white hover:bg-rose-700 transition-colors"
                             aria-label="Hapus foto"
                           >
                             &times;
@@ -764,13 +763,13 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                       ))}
 
                       {reviewPhotos.length < 3 && (
-                        <label className="flex h-16 w-16 cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-zinc-300 bg-stone-50 hover:bg-teal-50/50 hover:border-teal-800 text-zinc-500 transition-colors">
+                        <label className="flex h-16 w-16 cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-zinc-300 bg-stone-50 hover:bg-brand-soft hover:border-[var(--brand)] text-zinc-500 transition-colors duration-150">
                           {compressingPhoto ? (
-                            <div className="w-5 h-5 border-2 border-teal-800 border-t-transparent rounded-full animate-spin" />
+                            <div className="w-5 h-5 border-2 border-[var(--brand)] border-t-transparent rounded-full animate-spin" />
                           ) : (
                             <>
                               <span className="text-xl font-bold leading-none">+</span>
-                              <span className="text-[10px] font-medium mt-0.5">Foto</span>
+                              <span className="text-[11px] font-medium mt-0.5">Foto</span>
                             </>
                           )}
                           <input
@@ -812,12 +811,12 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                   </div>
 
                   {reviewError && (
-                    <p className="rounded-lg bg-rose-50 border border-rose-200 px-3 py-2 text-xs font-medium text-rose-800">
+                    <p className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-[13px] font-medium text-rose-800">
                       {reviewError}
                     </p>
                   )}
                   {reviewSuccess && (
-                    <p className="rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs font-medium text-emerald-800 flex items-center gap-1.5">
+                    <p className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-[13px] font-medium text-emerald-800 flex items-center gap-1.5">
                       <CheckCircle2 className="w-4 h-4 shrink-0" />
                       <span>{reviewSuccess}</span>
                     </p>
@@ -827,7 +826,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                     type="submit"
                     disabled={submittingReview}
                     style={{ backgroundColor: accent }}
-                    className="w-full min-h-[42px] rounded-lg px-4 py-2.5 text-xs font-semibold text-white hover:opacity-95 disabled:opacity-60"
+                    className="w-full min-h-[48px] rounded-xl px-4 py-2.5 text-[14px] font-semibold text-white hover:brightness-105 active:scale-[0.98] disabled:opacity-60 transition-all duration-150"
                   >
                     {submittingReview ? 'Mengirim...' : 'Kirim Testimoni'}
                   </button>
@@ -843,28 +842,29 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 {[1, 2].map((i) => (
                   <div
                     key={i}
-                    className="h-24 rounded-xl bg-stone-100 animate-pulse"
+                    className="h-24 rounded-[14px] skeleton"
                   />
                 ))}
               </div>
             ) : !reviewsData || reviewsData.items.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-zinc-200 bg-stone-50 p-8 text-center">
-                <p className="font-display text-sm font-bold text-zinc-800">
+              <div className="rounded-[14px] border border-dashed border-zinc-200 bg-stone-50 p-6 sm:p-8 text-center space-y-2">
+                <MessageSquareText className="w-8 h-8 text-zinc-300 mx-auto" />
+                <p className="text-[14px] font-semibold text-zinc-800">
                   Belum ada ulasan untuk produk ini
                 </p>
-                <p className="mt-1 text-xs text-zinc-500">
-                  Jadilah pembeli pertama yang membagikan testimoni setelah menerima pesanan.
+                <p className="text-[13px] text-zinc-500">
+                  Jadilah pembeli pertama yang membagikan ulasan setelah pesanan diterima.
                 </p>
               </div>
             ) : (
               reviewsData.items.map((rev) => (
                 <article
                   key={rev.id}
-                  className="rounded-xl border border-zinc-200 bg-white p-4 space-y-2"
+                  className="rounded-[14px] border border-zinc-200 bg-white p-3.5 space-y-2"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <p className="text-sm font-bold text-zinc-900">
+                      <p className="text-[14px] font-semibold text-zinc-900">
                         {rev.reviewer_name}
                       </p>
                       <p className="text-[11px] font-medium text-zinc-500">
@@ -887,18 +887,18 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                       ))}
                     </div>
                   </div>
-                  <p className="text-sm text-zinc-700 leading-relaxed break-words">
+                  <p className="text-[13px] sm:text-[14px] text-zinc-700 leading-relaxed break-words">
                     {rev.comment}
                   </p>
                   {rev.photos && rev.photos.length > 0 && (
-                    <div className="flex flex-wrap gap-2 pt-1.5">
+                    <div className="flex flex-wrap gap-2 pt-1">
                       {rev.photos.map((pUrl, pIdx) => (
                         <a
                           key={pIdx}
                           href={pUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="block h-16 w-16 rounded-lg border border-zinc-200 overflow-hidden bg-stone-100 hover:opacity-95 transition-opacity"
+                          className="block h-16 w-16 rounded-xl border border-zinc-200 overflow-hidden bg-stone-100 hover:opacity-95 transition-opacity"
                         >
                           <img
                             src={pUrl}

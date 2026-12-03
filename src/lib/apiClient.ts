@@ -1805,9 +1805,16 @@ export const apiClient = {
   ): Promise<Category> {
     if (IS_DEMO_MODE) {
       syncDemoStateFromStorage();
+      const targetVenue = c.venue_slug || DEFAULT_VENUE_SLUG;
+      let nextSlug =
+        (c.slug || '').trim().toLowerCase() || `kategori-${Date.now()}`;
+      if (demo.categories.some((x) => x.slug === nextSlug)) {
+        nextSlug = `${nextSlug}-${targetVenue}`;
+      }
       const created: Category = {
         ...c,
-        venue_slug: c.venue_slug || DEFAULT_VENUE_SLUG,
+        slug: nextSlug,
+        venue_slug: targetVenue,
         id: `cat-${Date.now()}`,
       };
       demo.categories.push(created);
@@ -1830,9 +1837,16 @@ export const apiClient = {
       syncDemoStateFromStorage();
       const idx = demo.categories.findIndex((x) => x.id === id);
       if (idx === -1) throw new ApiError(404, 'NOT_FOUND', 'Kategori tidak ditemukan.');
+      const targetVenue = c.venue_slug || DEFAULT_VENUE_SLUG;
+      let nextSlug =
+        (c.slug || '').trim().toLowerCase() || demo.categories[idx].slug;
+      if (demo.categories.some((x) => x.id !== id && x.slug === nextSlug)) {
+        nextSlug = `${nextSlug}-${targetVenue}`;
+      }
       const updated: Category = {
         ...c,
-        venue_slug: c.venue_slug || DEFAULT_VENUE_SLUG,
+        slug: nextSlug,
+        venue_slug: targetVenue,
         id,
       };
       demo.categories[idx] = updated;
@@ -1856,7 +1870,13 @@ export const apiClient = {
     if (IS_DEMO_MODE) {
       syncDemoStateFromStorage();
       demo.categories = demo.categories.filter((c) => c.id !== id);
+      demo.products = demo.products.map((p) =>
+        p.category_id === id
+          ? { ...p, category_id: null, category_name: '' }
+          : p
+      );
       saveStoredArray(CATEGORIES_STORAGE_KEY, demo.categories);
+      saveStoredArray(PRODUCTS_STORAGE_KEY, demo.products);
       return;
     }
     await request(`/api/admin/categories/${id}`, { method: 'DELETE' }, token);

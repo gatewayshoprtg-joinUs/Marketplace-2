@@ -169,7 +169,7 @@ export const PromoBannerCarousel: React.FC<PromoBannerCarouselProps> = ({
 
   return (
     <div
-      className="group relative rounded-2xl overflow-hidden border border-white/15 bg-teal-950/50 shadow-sm"
+      className="group relative rounded-2xl overflow-hidden border border-black/[0.06] bg-zinc-900 shadow-card"
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => {
         endMouseDrag();
@@ -194,7 +194,7 @@ export const PromoBannerCarousel: React.FC<PromoBannerCarouselProps> = ({
           return (
             <div
               key={slide.id}
-              className="relative w-full shrink-0 snap-center h-56 sm:h-64 md:h-[252px] lg:h-[280px]"
+              className="relative w-full shrink-0 snap-center h-[136px] sm:h-[146px] md:h-[150px]"
             >
               {slide.imageUrl && !imgFailed ? (
                 <img
@@ -208,34 +208,40 @@ export const PromoBannerCarousel: React.FC<PromoBannerCarouselProps> = ({
                   className="w-full h-full object-cover pointer-events-none"
                 />
               ) : (
-                <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-teal-900 to-teal-950">
-                  <ShoppingBag className="w-12 h-12 text-teal-200/70" />
+                <div className="flex h-full w-full items-center justify-center hero-surface">
+                  <ShoppingBag className="w-10 h-10 text-white/70" />
                 </div>
               )}
 
-              {/* contrast scrim */}
-              <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/45 to-black/15 flex flex-col justify-end p-4 sm:p-5 pb-11 sm:pb-12">
-                <p className="text-[11px] font-semibold tracking-wide text-teal-200 truncate">
-                  {slide.kicker}
-                </p>
-                <h2 className="mt-1 font-display text-base sm:text-xl font-bold text-white leading-snug line-clamp-2 [text-wrap:balance]">
-                  {slide.title}
-                </h2>
-                <p className="mt-1 text-xs text-white/85 line-clamp-2 sm:line-clamp-1 max-w-lg leading-relaxed">
-                  {slide.subtitle}
-                </p>
-                <div className="mt-3">
+              {/* Scrim & Konten Ringkas */}
+              <div className="absolute inset-0 bg-gradient-to-r from-black/85 via-black/55 to-black/25 flex flex-col justify-between p-3.5 sm:p-4">
+                <div className="min-w-0 pr-6">
+                  <p className="text-[11px] font-semibold tracking-wide text-white/85 truncate">
+                    {slide.kicker}
+                  </p>
+                  <h2 className="mt-0.5 font-display text-[15px] sm:text-[18px] font-bold text-white leading-snug truncate">
+                    {slide.title}
+                  </h2>
+                </div>
+
+                <div className="flex items-end justify-between gap-3">
                   <button
                     type="button"
                     onClick={() => {
                       if (dragStateRef.current.moved) return;
                       onSelectVenue(slide.venueSlug);
                     }}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-white px-3.5 py-2 text-xs font-semibold text-zinc-900 hover:bg-teal-50 transition-colors min-h-[40px] whitespace-nowrap"
+                    className="relative after:absolute after:-inset-1 inline-flex items-center gap-1.5 rounded-xl bg-white px-3 py-1.5 text-[12px] font-semibold text-zinc-900 hover:bg-stone-100 active:scale-[0.98] transition-all duration-150 h-9 whitespace-nowrap"
                   >
                     <span>{slide.ctaLabel}</span>
                     <ArrowRight className="w-3.5 h-3.5" />
                   </button>
+
+                  {slides.length > 1 && (
+                    <span className="text-[11px] font-semibold text-white/80 tabular-nums pb-0.5">
+                      {activeIndex + 1}/{slides.length}
+                    </span>
+                  )}
                 </div>
               </div>
             </div>
@@ -243,14 +249,14 @@ export const PromoBannerCarousel: React.FC<PromoBannerCarouselProps> = ({
         })}
       </div>
 
-      {/* Tombol Geser Kiri / Kanan (Desktop/Tablet; Mobile pakai geser sentuh) */}
+      {/* Tombol Geser Kiri / Kanan (Desktop/Tablet) */}
       {slides.length > 1 && (
         <>
           <button
             type="button"
             onClick={() => scrollToSlide(activeIndex - 1)}
             aria-label="Banner sebelumnya"
-            className="hidden sm:flex absolute left-2.5 top-1/2 -translate-y-1/2 h-9 w-9 items-center justify-center rounded-full bg-black/40 text-white backdrop-blur-sm border border-white/20 hover:bg-black/65 transition-all md:opacity-75 lg:opacity-0 lg:group-hover:opacity-100 focus:opacity-100"
+            className="hidden sm:flex absolute left-2.5 top-1/2 -translate-y-1/2 h-9 w-9 after:absolute after:-inset-1 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-xs border border-white/20 hover:bg-black/70 transition-all duration-150 md:opacity-75 lg:opacity-0 lg:group-hover:opacity-100 focus:opacity-100"
           >
             <ChevronLeft className="w-4 h-4" />
           </button>
@@ -258,16 +264,14 @@ export const PromoBannerCarousel: React.FC<PromoBannerCarouselProps> = ({
             type="button"
             onClick={() => scrollToSlide(activeIndex + 1)}
             aria-label="Banner berikutnya"
-            className="hidden sm:flex absolute right-2.5 top-1/2 -translate-y-1/2 h-9 w-9 items-center justify-center rounded-full bg-black/40 text-white backdrop-blur-sm border border-white/20 hover:bg-black/65 transition-all md:opacity-75 lg:opacity-0 lg:group-hover:opacity-100 focus:opacity-100"
+            className="hidden sm:flex absolute right-2.5 top-1/2 -translate-y-1/2 h-9 w-9 after:absolute after:-inset-1 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-xs border border-white/20 hover:bg-black/70 transition-all duration-150 md:opacity-75 lg:opacity-0 lg:group-hover:opacity-100 focus:opacity-100"
           >
             <ChevronRight className="w-4 h-4" />
           </button>
 
-          {/* Indikator Slide di Bawah */}
-          <div
-            className="absolute bottom-3 left-4 sm:left-5 right-4 flex items-center justify-between gap-3 pointer-events-none"
-          >
-            <div className="flex items-center gap-1.5 pointer-events-auto">
+          {/* Indikator Slide */}
+          <div className="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 flex items-center gap-1.5">
+            <div className="flex items-center gap-1 pointer-events-auto">
               {slides.map((s, idx) => {
                 const active = idx === activeIndex;
                 return (
@@ -277,18 +281,15 @@ export const PromoBannerCarousel: React.FC<PromoBannerCarouselProps> = ({
                     onClick={() => scrollToSlide(idx)}
                     aria-label={`Tampilkan banner ${idx + 1}: ${s.title}`}
                     aria-current={active ? 'true' : undefined}
-                    className={`h-1.5 rounded-full transition-all duration-300 ${
+                    className={`h-1.5 rounded-full transition-all duration-150 ${
                       active
-                        ? 'w-6 bg-white'
-                        : 'w-2 bg-white/45 hover:bg-white/75'
+                        ? 'w-5 bg-white'
+                        : 'w-1.5 bg-white/50 hover:bg-white/80'
                     }`}
                   />
                 );
               })}
             </div>
-            <span className="text-[11px] font-mono text-white/75 tabular-nums">
-              {activeIndex + 1}/{slides.length}
-            </span>
           </div>
         </>
       )}

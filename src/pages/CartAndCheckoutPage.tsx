@@ -5,7 +5,6 @@ import {
   CheckCircle2,
   Loader2,
   LocateFixed,
-  Lock,
   MapPin,
   Minus,
   Plus,
@@ -614,23 +613,23 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
   // ---------------------------------------------------------------------------
   if (cart.length === 0) {
     return (
-      <div className="mx-auto max-w-3xl px-3.5 sm:px-4 pt-[max(2rem,env(safe-area-inset-top))] md:pt-12 pb-28 md:pb-14 text-center">
-        <div className="rounded-2xl bg-white border border-zinc-200 p-8 sm:p-10 space-y-4">
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-teal-50 text-teal-800 border border-teal-200">
+      <div className="mx-auto max-w-2xl px-4 pt-[max(1.5rem,env(safe-area-inset-top))] md:pt-12 pb-[calc(78px+env(safe-area-inset-bottom,0px)+20px)] md:pb-14 text-center">
+        <div className="rounded-2xl bg-white border border-zinc-200/90 p-7 sm:p-10 space-y-4 shadow-card">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-brand-soft text-brand-deep border border-[var(--brand)]/20">
             <ShoppingBag className="w-7 h-7" />
           </div>
-          <h1 className="font-display text-xl font-bold text-zinc-900">
-            Keranjang Belanja Kosong
-          </h1>
-          <p className="text-sm text-zinc-500 max-w-md mx-auto">
-            Tambahkan bahan pokok atau kebutuhan harian ke keranjang untuk
-            memesan dengan pembayaran COD.
-          </p>
+          <div className="space-y-1.5">
+            <h1 className="font-display text-[20px] font-bold text-zinc-900 leading-tight">
+              Keranjang Belanja Kosong
+            </h1>
+            <p className="text-[13px] text-zinc-500 max-w-sm mx-auto leading-relaxed">
+              Pilih produk kebutuhan harian Anda dan bayar tunai (COD) saat pesanan tiba.
+            </p>
+          </div>
           <button
             type="button"
             onClick={onBackToHome}
-            style={{ backgroundColor: storeConfig.primary_color || '#0F4C46' }}
-            className="inline-flex items-center justify-center rounded-xl px-6 py-3 text-sm font-semibold text-white hover:opacity-95 min-h-[44px] transition-opacity"
+            className="btn-brand inline-flex items-center justify-center rounded-xl px-6 text-[14px] font-semibold min-h-[48px] transition duration-150 active:scale-[0.99]"
           >
             Mulai Belanja
           </button>
@@ -644,23 +643,22 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
   // ---------------------------------------------------------------------------
   if (mode === 'cart') {
     return (
-      <div className="mx-auto max-w-6xl px-3.5 sm:px-4 md:px-6 pt-[max(1rem,env(safe-area-inset-top))] md:pt-7 pb-28 md:pb-12 space-y-5 sm:space-y-6">
+      <div className="mx-auto max-w-6xl px-4 md:px-6 pt-[max(1rem,env(safe-area-inset-top))] md:pt-7 pb-[calc(78px+env(safe-area-inset-bottom,0px)+20px)] md:pb-12 space-y-4 sm:space-y-5">
         <div className="flex items-center gap-3">
           <button
             type="button"
             onClick={onBackToHome}
             aria-label="Kembali ke beranda"
-            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-700 hover:bg-stone-50"
+            className="relative inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-zinc-200 bg-white text-zinc-700 hover:bg-stone-50 active:scale-[0.98] transition duration-150 after:absolute after:-inset-0.5"
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
-          <h1 className="font-display text-lg sm:text-xl font-bold text-zinc-900">
-            Keranjang Belanja ({cart.reduce((s, i) => s + i.quantity, 0)}{' '}
-            barang)
+          <h1 className="font-display text-[20px] font-bold text-zinc-900 leading-tight">
+            Keranjang ({cart.reduce((s, i) => s + i.quantity, 0)} item)
           </h1>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-5 lg:gap-6 items-start">
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-4 lg:gap-6 items-start">
           <div className="md:col-span-7 lg:col-span-8 space-y-3 min-w-0">
             {cart.map((item) => {
               const { product, variant, quantity } = item;
@@ -674,39 +672,39 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
               return (
                 <div
                   key={itemKey}
-                  className="flex gap-3 sm:gap-4 rounded-xl bg-white border border-zinc-200 p-3 sm:p-4"
+                  className="flex gap-3 sm:gap-3.5 rounded-2xl bg-white border border-zinc-200/90 p-3.5 shadow-card"
                 >
                   <img
                     src={product.image_url}
                     alt={product.name}
                     referrerPolicy="no-referrer"
-                    className="h-20 w-20 sm:h-24 sm:w-24 rounded-lg object-cover bg-stone-100 shrink-0"
+                    className="h-20 w-20 sm:h-24 sm:w-24 rounded-xl object-cover bg-stone-100 shrink-0"
                   />
                   <div className="flex-1 min-w-0">
-                    <h2 className="text-sm font-semibold text-zinc-900 line-clamp-2 break-words">
+                    <h2 className="text-[14px] font-semibold text-zinc-900 line-clamp-2 break-words leading-snug">
                       {product.name}
                     </h2>
                     {variantLabel && (
-                      <span className="mt-1 inline-flex items-center rounded-md border border-teal-200 bg-teal-50 px-2 py-0.5 text-[11px] font-semibold text-teal-900">
+                      <span className="mt-1 inline-flex items-center rounded-md border border-[var(--brand)]/20 bg-brand-soft px-2 py-0.5 text-[11px] font-semibold text-brand-deep">
                         {variantLabel}
                       </span>
                     )}
-                    <p className="mt-1 text-sm font-bold text-zinc-900 font-mono tabular-nums">
+                    <p className="mt-1 text-[15px] font-bold text-zinc-900 tabular-nums">
                       {formatRupiah(unitPrice)}
-                      <span className="text-xs font-sans font-normal text-zinc-500">
+                      <span className="text-[12px] font-normal text-zinc-500">
                         {' '}
                         / {product.unit}
                       </span>
                     </p>
                     {quantity > maxStock && (
-                      <p className="mt-1 text-xs font-semibold text-rose-700">
+                      <p className="mt-1 text-[12px] font-semibold text-rose-700">
                         {maxStock <= 0
                           ? 'Stok varian ini habis. Hapus barang ini dari keranjang.'
                           : `Stok tersisa ${maxStock}. Kurangi jumlah pesanan.`}
                       </p>
                     )}
                     <div className="mt-2.5 flex items-center justify-between gap-2">
-                      <div className="flex items-center rounded-lg border border-zinc-200 bg-stone-50">
+                      <div className="flex items-center rounded-xl border border-zinc-200 bg-stone-50">
                         <button
                           type="button"
                           disabled={quantity <= 1}
@@ -714,11 +712,11 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
                           onClick={() =>
                             onChangeQty(product.id, quantity - 1, variant?.id ?? null)
                           }
-                          className="flex h-10 w-10 items-center justify-center text-zinc-700 hover:text-zinc-900 disabled:opacity-40"
+                          className="flex h-11 w-11 items-center justify-center text-zinc-700 hover:text-zinc-900 disabled:opacity-40 active:scale-95 transition duration-150"
                         >
                           <Minus className="w-4 h-4" />
                         </button>
-                        <span className="w-8 text-center text-sm font-bold text-zinc-900 tabular-nums">
+                        <span className="w-8 text-center text-[14px] font-bold text-zinc-900 tabular-nums">
                           {quantity}
                         </span>
                         <button
@@ -728,21 +726,21 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
                           onClick={() =>
                             onChangeQty(product.id, quantity + 1, variant?.id ?? null)
                           }
-                          className="flex h-10 w-10 items-center justify-center text-zinc-700 hover:text-zinc-900 disabled:opacity-40"
+                          className="flex h-11 w-11 items-center justify-center text-zinc-700 hover:text-zinc-900 disabled:opacity-40 active:scale-95 transition duration-150"
                         >
                           <Plus className="w-4 h-4" />
                         </button>
                       </div>
 
-                      <div className="flex items-center gap-3">
-                        <span className="hidden sm:inline text-xs font-bold text-zinc-800 font-mono tabular-nums">
+                      <div className="flex items-center gap-2.5">
+                        <span className="hidden sm:inline text-[14px] font-bold text-zinc-800 tabular-nums">
                           {formatRupiah(unitPrice * quantity)}
                         </span>
                         <button
                           type="button"
                           onClick={() => onRemoveItem(product.id, variant?.id ?? null)}
                           aria-label={`Hapus ${product.name}`}
-                          className="flex h-10 w-10 items-center justify-center rounded-lg text-rose-700 hover:bg-rose-50 transition-colors"
+                          className="flex h-11 w-11 items-center justify-center rounded-xl text-rose-700 hover:bg-rose-50 active:scale-95 transition duration-150"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
@@ -754,19 +752,18 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
             })}
           </div>
 
-          <div className="md:col-span-5 lg:col-span-4 rounded-2xl bg-white border border-zinc-200 p-5 space-y-4 md:sticky md:top-20">
-            <h2 className="font-display text-base font-bold text-zinc-900">
+          <div className="md:col-span-5 lg:col-span-4 rounded-2xl bg-white border border-zinc-200/90 p-4 space-y-3.5 shadow-card md:sticky md:top-20">
+            <h2 className="font-display text-[16px] font-semibold text-zinc-900">
               Ringkasan Belanja
             </h2>
-            <div className="flex items-center justify-between text-sm">
+            <div className="flex items-center justify-between gap-3 text-[13px]">
               <span className="text-zinc-600">Subtotal Barang</span>
-              <span className="font-bold text-zinc-900 font-mono tabular-nums">
+              <span className="text-[16px] font-bold text-zinc-900 tabular-nums">
                 {formatRupiah(subtotal)}
               </span>
             </div>
-            <p className="text-xs text-zinc-500 leading-relaxed">
-              Ongkir COD akan ditampilkan pada langkah berikutnya sesuai alamat
-              pengantaran Anda.
+            <p className="text-[12px] text-zinc-500 leading-relaxed">
+              Ongkir COD dihitung sesuai alamat pengantaran pada langkah berikutnya.
             </p>
             <button
               type="button"
@@ -778,8 +775,7 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
                   onProceedToCheckout();
                 }
               }}
-              style={{ backgroundColor: storeConfig.primary_color || '#0F4C46' }}
-              className="w-full min-h-[48px] rounded-xl px-5 py-3 text-sm font-semibold text-white hover:opacity-95 disabled:opacity-50 transition-opacity"
+              className="btn-brand w-full min-h-[48px] rounded-xl px-5 text-[14px] font-semibold disabled:opacity-50 transition duration-150 active:scale-[0.99]"
             >
               Lanjut ke Checkout COD
             </button>
@@ -793,35 +789,33 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
   // MODE CHECKOUT
   // ---------------------------------------------------------------------------
   return (
-    <div className="mx-auto max-w-6xl px-3.5 sm:px-4 md:px-6 pt-[max(1rem,env(safe-area-inset-top))] md:pt-7 pb-28 md:pb-12">
+    <div className="mx-auto max-w-6xl px-4 md:px-6 pt-[max(1rem,env(safe-area-inset-top))] md:pt-7 pb-[calc(78px+env(safe-area-inset-bottom,0px)+24px)] md:pb-12">
       <div className="flex items-center gap-3">
         <button
           type="button"
           onClick={onBackToCart}
-          className="inline-flex items-center gap-2 rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs font-semibold text-zinc-700 hover:bg-stone-50 min-h-[40px]"
+          aria-label="Kembali ke Keranjang"
+          className="relative inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-zinc-200 bg-white text-zinc-700 hover:bg-stone-50 active:scale-[0.98] transition duration-150 after:absolute after:-inset-0.5"
         >
           <ArrowLeft className="w-4 h-4" />
-          <span>Kembali ke Keranjang</span>
         </button>
+        <h1 className="font-display text-[20px] font-bold text-zinc-900 leading-tight">
+          Checkout Pesanan COD
+        </h1>
       </div>
 
-      <h1 className="mt-3 font-display text-xl sm:text-2xl font-bold text-zinc-900">
-        Checkout Pesanan COD
-      </h1>
-
       {!profile ? (
-        <div className="mt-4 rounded-2xl bg-amber-50 border border-amber-200 p-6 space-y-3">
-          <p className="text-sm font-bold text-amber-900">
-            Pendaftaran Akun Diperlukan Sebelum Checkout
+        <div className="mt-4 rounded-2xl bg-amber-50 border border-amber-200 p-5 space-y-3">
+          <p className="text-[15px] font-semibold text-amber-950">
+            Masuk Akun Diperlukan Sebelum Checkout
           </p>
-          <p className="text-sm text-amber-800">
-            Silakan daftar atau masuk terlebih dahulu agar riwayat pesanan dan
-            alamat pengantaran Anda terlindungi.
+          <p className="text-[13px] text-amber-900 leading-relaxed">
+            Daftar atau masuk terlebih dahulu agar riwayat pesanan dan alamat pengantaran Anda tersimpan aman.
           </p>
           <button
             type="button"
             onClick={onRequireLogin}
-            className="rounded-xl bg-teal-800 hover:bg-teal-900 px-5 py-2.5 text-sm font-semibold text-white min-h-[44px]"
+            className="btn-brand w-full sm:w-auto rounded-xl px-5 text-[14px] font-semibold min-h-[48px] transition duration-150 active:scale-[0.99]"
           >
             Daftar / Masuk Sekarang
           </button>
@@ -829,92 +823,81 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
       ) : (
         <form
           onSubmit={handleSubmitOrder}
-          className="mt-5 grid grid-cols-1 md:grid-cols-12 gap-5 lg:gap-6 items-start"
+          className="mt-4 grid grid-cols-1 md:grid-cols-12 gap-4 lg:gap-6 items-start"
         >
-          <div className="md:col-span-7 lg:col-span-8 space-y-5 sm:space-y-6 min-w-0">
+          <div className="md:col-span-7 lg:col-span-8 space-y-4 min-w-0">
             {activeAddress ? (
-              <div className="rounded-2xl bg-white border border-zinc-200 p-4 sm:p-6 space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="flex items-center gap-2">
-                    <MapPin className="w-5 h-5 text-teal-800 shrink-0" />
-                    <h2 className="font-display text-base font-bold text-zinc-900">
-                      1. Alamat Pengiriman COD
+              <div className="rounded-2xl bg-white border border-zinc-200/90 p-3.5 sm:p-5 space-y-3.5 shadow-card">
+                <div className="flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <MapPin className="w-5 h-5 text-brand-deep shrink-0" />
+                    <h2 className="font-display text-[16px] font-semibold text-zinc-900">
+                      Alamat Pengiriman
                     </h2>
                   </div>
                   {onOpenAddressSettings && (
                     <button
                       type="button"
                       onClick={onOpenAddressSettings}
-                      className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-teal-800/30 bg-teal-50 hover:bg-teal-100 px-3.5 py-2 text-xs font-semibold text-teal-900 min-h-[40px] transition-colors shrink-0"
+                      className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[var(--brand)]/25 bg-brand-soft hover:brightness-95 px-3 text-[12px] font-semibold text-brand-deep min-h-[44px] transition duration-150 active:scale-[0.98] shrink-0"
                     >
                       <Settings className="w-3.5 h-3.5" />
-                      <span>Ganti / Tambah Alamat di Pengaturan</span>
+                      <span>Ganti / Tambah Alamat</span>
                     </button>
                   )}
                 </div>
 
-                <div className="rounded-xl border-2 border-teal-700/70 bg-teal-50/35 p-4 space-y-2 text-xs">
+                <div className="rounded-xl border border-[var(--brand)]/35 bg-brand-soft/60 p-3.5 space-y-1">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-bold text-sm text-zinc-900">
+                      <span className="font-semibold text-[14px] text-zinc-900">
                         {activeAddress.label}
                       </span>
-                      <span className="inline-flex items-center gap-1 rounded-md bg-teal-800 px-2 py-0.5 text-[11px] font-semibold text-white">
+                      <span className="inline-flex items-center gap-1 rounded-md bg-[var(--brand)] px-2 py-0.5 text-[11px] font-semibold text-white">
                         <CheckCircle2 className="w-3 h-3" />
-                        <span>Alamat Aktif · Sedang Digunakan</span>
+                        <span>Aktif</span>
                       </span>
                     </div>
                     {addresses.length > 1 && (
-                      <span className="text-[11px] font-medium text-teal-900">
+                      <span className="text-[11px] font-medium text-brand-deep">
                         {addresses.length} alamat tersimpan
                       </span>
                     )}
                   </div>
 
-                  <p className="font-semibold text-zinc-900">
+                  <p className="text-[13px] font-semibold text-zinc-900">
                     {activeAddress.recipient_name} · {activeAddress.phone}
                   </p>
-                  <p className="text-zinc-700 leading-relaxed">
+                  <p className="text-[13px] text-zinc-700 leading-snug line-clamp-2">
                     {activeAddress.street_address}, {activeAddress.village},{' '}
                     {activeAddress.district}, {activeAddress.regency},{' '}
                     {activeAddress.province}
                   </p>
-                  {activeAddress.landmark && (
-                    <p className="text-zinc-500">Patokan: {activeAddress.landmark}</p>
-                  )}
-                  <div className="pt-1 flex flex-wrap items-center gap-2 text-[11px] text-teal-900">
-                    <span className="inline-flex items-center gap-1 font-medium">
-                      <Lock className="w-3.5 h-3.5 shrink-0" />
-                      <span>
-                        Alamat tetap sesuai pengaturan akun. Ingin ubah atau pakai alamat lain? Buka menu Pengaturan di tab Profil.
-                      </span>
-                    </span>
-                  </div>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-zinc-700 mb-1">
+                  <label className="block text-[12px] font-semibold text-zinc-700 mb-1">
                     Catatan untuk Kurir (Opsional)
                   </label>
                   <input
                     maxLength={300}
                     value={courierNote}
                     onChange={(e) => setCourierNote(e.target.value)}
-                    placeholder="Contoh: Titip di pos satpam atau hubungi saat sudah di depan pagar"
-                    className="w-full h-11 rounded-lg border border-zinc-300 bg-white px-3.5 text-sm text-zinc-900 focus:border-teal-800 focus:outline-none"
+                    placeholder="Contoh: Titip di pos satpam atau hubungi di pagar"
+                    className="w-full h-11 rounded-xl border border-zinc-300 bg-white px-3.5 text-[14px] text-zinc-900 placeholder:text-zinc-400 focus:border-[var(--brand)] focus:outline-none"
                   />
                 </div>
               </div>
             ) : (
               <>
                 {/* Form Alamat Pertama Kali (Jika akun belum punya alamat) */}
-                <div className="rounded-2xl bg-white border border-zinc-200 p-4 sm:p-6 space-y-4">
-                  <div className="rounded-xl border border-teal-200 bg-teal-50/70 px-3.5 py-2.5 text-xs text-teal-950 leading-relaxed">
-                    Isi alamat COD Anda sekali saja. Setelah pesanan dibuat, alamat ini otomatis tersimpan sebagai <strong>Alamat Aktif</strong> untuk belanja berikutnya.
+                <div className="rounded-2xl bg-white border border-zinc-200/90 p-3.5 sm:p-5 space-y-4 shadow-card">
+                  <div className="rounded-xl border border-[var(--brand)]/25 bg-brand-soft px-3.5 py-2.5 text-[12px] text-brand-deep leading-relaxed">
+                    Isi alamat COD Anda sekali saja. Setelah pesanan dibuat, alamat ini otomatis menjadi <strong>Alamat Aktif</strong>.
                   </div>
 
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                    <h2 className="font-display text-base font-bold text-zinc-900">
+                    <h2 className="font-display text-[16px] font-semibold text-zinc-900">
                       1. Data Penerima &amp; Alamat Lengkap
                     </h2>
                     <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full sm:w-auto">
@@ -922,7 +905,7 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
                         type="button"
                         onClick={() => void handleQuickGpsFill(false)}
                         disabled={gpsFilling}
-                        className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-teal-800/30 bg-teal-50 hover:bg-teal-100 px-3 py-2 text-xs font-semibold text-teal-900 min-h-[42px] disabled:opacity-70 transition-colors whitespace-nowrap"
+                        className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[var(--brand)]/25 bg-brand-soft hover:brightness-95 px-3 text-[12px] font-semibold text-brand-deep min-h-[44px] disabled:opacity-70 transition duration-150 whitespace-nowrap"
                       >
                         {gpsFilling ? (
                           <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
@@ -936,7 +919,7 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
                       <button
                         type="button"
                         onClick={clearAddressForm}
-                        className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-zinc-200 bg-stone-50 hover:bg-stone-100 px-3 py-2 text-xs font-semibold text-zinc-700 min-h-[42px] whitespace-nowrap"
+                        className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-zinc-200 bg-stone-50 hover:bg-stone-100 px-3 text-[12px] font-semibold text-zinc-700 min-h-[44px] whitespace-nowrap transition duration-150"
                       >
                         <Trash2 className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
                         <span className="truncate">Kosongkan</span>
@@ -947,7 +930,7 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
                   {gpsFillMsg && (
                     <div
                       role={gpsFillStatus === 'warning' ? 'alert' : 'status'}
-                      className={`rounded-xl border px-3.5 py-3 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
+                      className={`rounded-xl border px-3.5 py-3 text-[12px] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
                         gpsFillStatus === 'warning'
                           ? 'border-amber-200 bg-amber-50 text-amber-950'
                           : 'border-emerald-200 bg-emerald-50 text-emerald-900'
@@ -975,7 +958,7 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
                             void handleQuickGpsFill(true);
                           }}
                           disabled={gpsFilling}
-                          className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 px-3 py-2 text-xs font-semibold text-white whitespace-nowrap shrink-0 min-h-[38px] disabled:opacity-60"
+                          className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-amber-700 hover:bg-amber-800 px-3 text-[12px] font-semibold text-white whitespace-nowrap shrink-0 min-h-[44px] disabled:opacity-60"
                         >
                           <LocateFixed className="w-3.5 h-3.5" />
                           <span>Aktifkan &amp; Coba GPS</span>
@@ -984,9 +967,9 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
                     </div>
                   )}
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                     <div>
-                      <label className="block text-xs font-semibold text-zinc-700 mb-1">
+                      <label className="block text-[12px] font-semibold text-zinc-700 mb-1">
                         Nama Penerima *
                       </label>
                       <input
@@ -996,11 +979,11 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
                         value={recipientName}
                         onChange={(e) => setRecipientName(e.target.value)}
                         placeholder="Contoh: Budi Santoso"
-                        className="w-full h-11 rounded-lg border border-zinc-300 bg-white px-3.5 text-sm text-zinc-900 focus:border-teal-800 focus:outline-none"
+                        className="w-full h-11 rounded-xl border border-zinc-300 bg-white px-3.5 text-[14px] text-zinc-900 focus:border-[var(--brand)] focus:outline-none"
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-zinc-700 mb-1">
+                      <label className="block text-[12px] font-semibold text-zinc-700 mb-1">
                         Nomor Telepon / WhatsApp *
                       </label>
                       <input
@@ -1011,7 +994,7 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
                         value={phone}
                         onChange={(e) => setPhone(e.target.value)}
                         placeholder="Contoh: 081234567890"
-                        className="w-full h-11 rounded-lg border border-zinc-300 bg-white px-3.5 text-sm text-zinc-900 focus:border-teal-800 focus:outline-none"
+                        className="w-full h-11 rounded-xl border border-zinc-300 bg-white px-3.5 text-[14px] text-zinc-900 focus:border-[var(--brand)] focus:outline-none"
                       />
                     </div>
                   </div>
@@ -1034,9 +1017,8 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
                   />
 
                   <div>
-                    <label className="block text-xs font-semibold text-zinc-700 mb-1">
-                      Patokan Lokasi * (Wajib diisi agar kurir mudah menemukan
-                      rumah)
+                    <label className="block text-[12px] font-semibold text-zinc-700 mb-1">
+                      Patokan Lokasi * (Wajib diisi)
                     </label>
                     <input
                       required
@@ -1044,12 +1026,12 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
                       value={landmark}
                       onChange={(e) => setLandmark(e.target.value)}
                       placeholder="Contoh: Rumah pagar hijau sebelah masjid"
-                      className="w-full h-11 rounded-lg border border-zinc-300 bg-white px-3.5 text-sm text-zinc-900 focus:border-teal-800 focus:outline-none"
+                      className="w-full h-11 rounded-xl border border-zinc-300 bg-white px-3.5 text-[14px] text-zinc-900 focus:border-[var(--brand)] focus:outline-none"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold text-zinc-700 mb-1">
+                    <label className="block text-[12px] font-semibold text-zinc-700 mb-1">
                       Catatan untuk Kurir (Opsional)
                     </label>
                     <input
@@ -1057,16 +1039,16 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
                       value={courierNote}
                       onChange={(e) => setCourierNote(e.target.value)}
                       placeholder="Contoh: Titip di pos satpam jika rumah sepi"
-                      className="w-full h-11 rounded-lg border border-zinc-300 bg-white px-3.5 text-sm text-zinc-900 focus:border-teal-800 focus:outline-none"
+                      className="w-full h-11 rounded-xl border border-zinc-300 bg-white px-3.5 text-[14px] text-zinc-900 focus:border-[var(--brand)] focus:outline-none"
                     />
                   </div>
                 </div>
 
                 {/* Pin Lokasi Pada Peta */}
-                <div className="rounded-2xl bg-white border border-zinc-200 p-4 sm:p-6 space-y-4">
+                <div className="rounded-2xl bg-white border border-zinc-200/90 p-3.5 sm:p-5 space-y-3.5 shadow-card">
                   <div className="flex items-center gap-2">
-                    <MapPin className="w-5 h-5 text-teal-800" />
-                    <h2 className="font-display text-base font-bold text-zinc-900">
+                    <MapPin className="w-5 h-5 text-brand-deep" />
+                    <h2 className="font-display text-[16px] font-semibold text-zinc-900">
                       2. Pin Lokasi Pengantaran di Peta
                     </h2>
                   </div>
@@ -1095,22 +1077,22 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
           </div>
           
           {/* Ringkasan & Total COD */}
-          <div className="md:col-span-5 lg:col-span-4 rounded-2xl bg-white border border-zinc-200 p-5 space-y-4 md:sticky md:top-20">
-            <h2 className="font-display text-base font-bold text-zinc-900">
-              Ringkasan &amp; Ongkir COD
+          <div className="md:col-span-5 lg:col-span-4 rounded-2xl bg-white border border-zinc-200/90 p-4 space-y-3.5 shadow-card md:sticky md:top-20">
+            <h2 className="font-display text-[16px] font-semibold text-zinc-900">
+              Ringkasan Biaya COD
             </h2>
 
-            <div className="space-y-2 text-xs text-zinc-600 border-b border-zinc-100 pb-3">
+            <div className="space-y-2 text-[13px] text-zinc-600 border-b border-zinc-100 pb-3">
               {cart.map((c) => (
                 <div
                   key={getCartItemKey(c.product.id, c.variant?.id)}
-                  className="flex justify-between gap-2"
+                  className="flex justify-between gap-2.5"
                 >
                   <span className="min-w-0 break-words">
                     {c.product.name}
                     {c.variant ? ` (${c.variant.name})` : ''} × {c.quantity}
                   </span>
-                  <span className="font-semibold text-zinc-900 font-mono tabular-nums shrink-0">
+                  <span className="font-semibold text-zinc-900 tabular-nums shrink-0">
                     {formatRupiah(getEffectiveCartPrice(c) * c.quantity)}
                   </span>
                 </div>
@@ -1118,23 +1100,24 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
             </div>
 
             {!pinConfirmed ? (
-              <div className="rounded-xl bg-stone-50 border border-zinc-200 p-3.5 text-xs text-zinc-600">
+              <div className="rounded-xl bg-stone-50 border border-zinc-200 p-3.5 text-[12px] text-zinc-600">
                 Ketuk peta dan klik <strong>Konfirmasi Titik Lokasi</strong>{' '}
                 untuk menghitung estimasi ongkir pengantaran.
               </div>
             ) : quoteLoading ? (
-              <div className="rounded-xl bg-stone-50 p-4 text-xs text-zinc-600 animate-pulse">
-                Menghitung estimasi ongkir...
+              <div className="space-y-2 rounded-xl bg-stone-50 p-3.5" aria-busy="true">
+                <div className="h-4 w-3/4 rounded skeleton" />
+                <div className="h-4 w-1/2 rounded skeleton" />
               </div>
             ) : quoteError ? (
-              <div className="rounded-xl bg-rose-50 border border-rose-200 p-3.5 text-xs text-rose-800 flex items-start gap-2">
+              <div className="rounded-xl bg-rose-50 border border-rose-200 p-3.5 text-[12px] text-rose-800 flex items-start gap-2">
                 <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
                 <div className="space-y-1.5">
                   <span>{quoteError}</span>
                   <button
                     type="button"
                     onClick={fetchQuote}
-                    className="block font-bold underline"
+                    className="block font-semibold underline min-h-[36px]"
                   >
                     Coba lagi
                   </button>
@@ -1142,9 +1125,9 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
               </div>
             ) : quote ? (
               <div className="space-y-3">
-                <div className="rounded-xl bg-stone-50 border border-zinc-200 p-3.5 text-xs space-y-1.5">
-                  <div className="flex items-center gap-1.5 font-bold text-zinc-900">
-                    <Truck className="w-4 h-4 text-teal-800" />
+                <div className="rounded-xl bg-stone-50 border border-zinc-200 p-3 text-[12px] space-y-1">
+                  <div className="flex items-center gap-1.5 font-semibold text-zinc-900">
+                    <Truck className="w-4 h-4 text-brand-deep shrink-0" />
                     <span>
                       {quote.shipping_status === 'pending_confirmation'
                         ? 'Ongkir Perlu Konfirmasi Admin'
@@ -1161,26 +1144,26 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
                   )}
                 </div>
 
-                <div className="space-y-1.5 text-sm">
-                  <div className="flex justify-between">
+                <div className="space-y-2 text-[13px]">
+                  <div className="flex items-center justify-between gap-3">
                     <span className="text-zinc-600">Subtotal Barang</span>
-                    <span className="font-semibold font-mono tabular-nums text-zinc-900">
+                    <span className="font-semibold tabular-nums text-zinc-900">
                       {formatRupiah(quote.subtotal_idr)}
                     </span>
                   </div>
-                  <div className="flex justify-between">
+                  <div className="flex items-center justify-between gap-3">
                     <span className="text-zinc-600">
                       {quote.shipping_status === 'pending_confirmation'
                         ? 'Ongkir Sementara'
                         : 'Ongkos Kirim'}
                     </span>
-                    <span className="font-semibold font-mono tabular-nums text-zinc-900">
+                    <span className="font-semibold tabular-nums text-zinc-900">
                       {formatRupiah(quote.shipping_fee_idr)}
                     </span>
                   </div>
-                  <div className="flex justify-between border-t border-zinc-200 pt-2 text-base font-bold text-zinc-900">
-                    <span>Total COD</span>
-                    <span className="font-mono tabular-nums text-teal-800">
+                  <div className="flex items-center justify-between gap-3 rounded-xl bg-brand-soft/80 border border-[var(--brand)]/25 px-3.5 py-3 mt-1">
+                    <span className="text-[14px] font-bold text-zinc-900">Total COD</span>
+                    <span className="text-[18px] font-bold tabular-nums text-brand-deep">
                       {formatRupiah(quote.total_cod_idr)}
                     </span>
                   </div>
@@ -1188,38 +1171,20 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
               </div>
             ) : null}
 
-            {/* Alamat ringkas preview */}
-            {streetAddress && (
-              <div className="rounded-xl bg-stone-50 border border-zinc-200/80 p-3 text-xs text-zinc-600 space-y-1 break-words">
-                <p className="font-semibold text-zinc-900">Dikirim ke:</p>
-                <p>
-                  {recipientName} ({phone})
-                </p>
-                <p>
-                  {streetAddress}, {village}, {district}, {regency}
-                </p>
-                {landmark.trim() && (
-                  <p className="text-zinc-500">Patokan: {landmark}</p>
-                )}
-              </div>
-            )}
-
-            <label className="flex items-start gap-2.5 rounded-xl border border-zinc-200 p-3 cursor-pointer hover:bg-stone-50">
+            <label className="flex items-start gap-2.5 rounded-xl border border-zinc-200 p-3 cursor-pointer hover:bg-stone-50 min-h-[44px] transition duration-150">
               <input
                 type="checkbox"
                 checked={codAgreed}
                 onChange={(e) => setCodAgreed(e.target.checked)}
-                className="mt-0.5 h-5 w-5 rounded border-zinc-300 accent-teal-800"
+                className="mt-0.5 h-5 w-5 rounded border-zinc-300 accent-[var(--brand)] shrink-0"
               />
-              <span className="text-xs text-zinc-700 leading-relaxed">
-                Saya menyetujui bahwa pembayaran dilakukan secara{' '}
-                <strong>tunai (COD)</strong> saat barang diterima di alamat di
-                atas.
+              <span className="text-[12px] text-zinc-700 leading-relaxed">
+                Saya setuju membayar secara <strong>tunai (COD)</strong> saat pesanan tiba.
               </span>
             </label>
 
             {submitError && (
-              <div className="rounded-xl bg-rose-50 border border-rose-200 p-3 text-xs font-medium text-rose-800">
+              <div className="rounded-xl bg-rose-50 border border-rose-200 p-3 text-[12px] font-medium text-rose-800">
                 {submitError}
               </div>
             )}
@@ -1227,14 +1192,13 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
             <button
               type="submit"
               disabled={!canSubmit}
-              style={
+              className={`w-full min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl px-5 text-[15px] font-semibold transition duration-150 active:scale-[0.99] ${
                 canSubmit
-                  ? { backgroundColor: storeConfig.primary_color || '#0F4C46' }
-                  : undefined
-              }
-              className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl px-5 py-3 text-sm font-semibold text-white transition-opacity hover:opacity-95 disabled:bg-zinc-200 disabled:text-zinc-500"
+                  ? 'btn-brand'
+                  : 'bg-zinc-200 text-zinc-500 cursor-not-allowed'
+              }`}
             >
-              <CheckCircle2 className="w-4 h-4" />
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
               <span>{submitting ? 'Memproses Pesanan...' : 'Buat Pesanan'}</span>
             </button>
           </div>

@@ -865,15 +865,15 @@ export default function App() {
 
       <main className={isDedicatedAdminView ? 'flex-1' : 'flex-1 md:pt-16'}>
         {!isDedicatedAdminView && profile?.role === 'admin' && (
-          <div className="bg-[#0F4C46] border-b border-teal-900/40 text-white px-4 sm:px-6 py-2 text-xs">
+          <div className="hero-surface border-b border-black/15 text-white px-4 sm:px-6 py-2 text-[12px]">
             <div className="mx-auto max-w-7xl flex items-center justify-between gap-3">
-              <span className="font-medium text-teal-100">
+              <span className="font-medium text-white/90">
                 Pratinjau Etalase Pembeli
               </span>
               <button
                 type="button"
                 onClick={() => handleNavigate('admin')}
-                className="rounded-lg bg-white/15 hover:bg-white/25 px-3 py-1.5 font-semibold text-white transition-colors whitespace-nowrap"
+                className="relative rounded-lg bg-white/15 hover:bg-white/25 px-3 min-h-[36px] font-semibold text-white transition-colors whitespace-nowrap after:absolute after:-inset-1"
               >
                 Kembali ke Pusat Penjual
               </button>
