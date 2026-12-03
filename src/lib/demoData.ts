@@ -29,6 +29,8 @@ export const DEMO_STORE_SETTINGS: StoreSettingsAdmin = {
   operating_days: ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'],
   operating_open_time: '07:00',
   operating_close_time: '20:00',
+  product_grid_columns_mobile: 2,
+  product_grid_columns_desktop: 4,
 };
 
 export const DEMO_CATEGORIES: Category[] = [

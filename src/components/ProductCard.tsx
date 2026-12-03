@@ -3,6 +3,11 @@ import { Award, Layers, Minus, Plus, Star, Zap } from 'lucide-react';
 import { Product } from '../types/marketplace';
 import { formatRupiah } from '../lib/format';
 import { getActiveVariants, getProductDisplayPrice } from '../lib/variants';
+import {
+  DEFAULT_DESKTOP_GRID_COLUMNS,
+  DEFAULT_MOBILE_GRID_COLUMNS,
+  getProductCardScaleClasses,
+} from '../lib/gridLayout';
 import { CategoryIcon, getCategoryTheme } from './CategoryIcon';
 
 interface ProductCardProps {
@@ -13,6 +18,11 @@ interface ProductCardProps {
   iconName?: string;
   /** Ditandai true hanya ketika produk berada di dalam kategori dan menjadi peringkat #1 penjualan & review terbaik. */
   isCategoryFeatured?: boolean;
+  /** Pengaturan kolom grid mobile & desktop untuk menyesuaikan ukuran huruf & kerapatan kartu. */
+  gridColumnsMobile?: number;
+  gridColumnsDesktop?: number;
+  /** Mode pratinjau di Pengaturan Penjual untuk memaksa skala mobile/desktop. */
+  forcePreviewViewport?: 'mobile' | 'desktop';
   onSelect: (product: Product) => void;
   onAdd: (product: Product) => void;
   onChangeQty: (productId: string, qty: number) => void;
@@ -25,6 +35,9 @@ const ProductCardInner: React.FC<ProductCardProps> = ({
   cartQuantity,
   iconName,
   isCategoryFeatured = false,
+  gridColumnsMobile = DEFAULT_MOBILE_GRID_COLUMNS,
+  gridColumnsDesktop = DEFAULT_DESKTOP_GRID_COLUMNS,
+  forcePreviewViewport,
   onSelect,
   onAdd,
   onChangeQty,
@@ -54,6 +67,21 @@ const ProductCardInner: React.FC<ProductCardProps> = ({
     };
   }, [product]);
 
+  const scale = useMemo(
+    () =>
+      getProductCardScaleClasses(
+        gridColumnsMobile,
+        gridColumnsDesktop,
+        forcePreviewViewport
+      ),
+    [gridColumnsMobile, gridColumnsDesktop, forcePreviewViewport]
+  );
+
+  const isCompactMobile =
+    forcePreviewViewport !== 'desktop' && Number(gridColumnsMobile) >= 3;
+  const isCompactDesktop =
+    forcePreviewViewport !== 'mobile' && Number(gridColumnsDesktop) >= 5;
+
   const outOfStock = totalStock <= 0;
   const lowStock = !outOfStock && totalStock <= LOW_STOCK_THRESHOLD;
   const theme = getCategoryTheme(iconName);
@@ -71,7 +99,9 @@ const ProductCardInner: React.FC<ProductCardProps> = ({
   };
 
   return (
-    <article className="card-lazy group relative flex flex-col overflow-hidden rounded-[15px] bg-white ring-1 ring-black/[0.06] shadow-card transition-all duration-150 hover:shadow-lift">
+    <article
+      className={`card-lazy group relative flex flex-col overflow-hidden ${scale.radius} bg-white ring-1 ring-black/[0.06] shadow-card transition-all duration-150 hover:shadow-lift`}
+    >
       {/* ---------- Thumbnail (seragam 4:3) ---------- */}
       <button
         type="button"
@@ -120,14 +150,14 @@ const ProductCardInner: React.FC<ProductCardProps> = ({
           className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/40 via-black/0 to-black/15"
         />
 
-        {/* Label kategori: 1 baris, 11px, ellipsis rapi */}
+        {/* Label kategori: 1 baris, ellipsis rapi & proporsional terhadap jumlah kolom */}
         <span
-          className={`glass absolute left-2 top-2 inline-flex ${
+          className={`glass absolute ${scale.thumbChipGap} inline-flex ${
             lowStock ? 'max-w-[52%]' : 'max-w-[78%]'
-          } items-center gap-1 rounded-full py-0.5 pl-1 pr-2 text-[11px] font-semibold leading-tight text-zinc-800`}
+          } items-center gap-1 rounded-full ${scale.thumbBadge} font-semibold leading-tight text-zinc-800`}
         >
           <span
-            className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full"
+            className="flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full"
             style={{ backgroundImage: `linear-gradient(145deg, ${theme.from}, ${theme.to})`, color: theme.ink }}
           >
             <CategoryIcon iconName={iconName} className="h-2.5 w-2.5" strokeWidth={2.5} />
@@ -137,25 +167,33 @@ const ProductCardInner: React.FC<ProductCardProps> = ({
 
         {/* Sisa stok menipis */}
         {lowStock && (
-          <span className="absolute right-2 top-2 inline-flex items-center gap-0.5 rounded-full bg-amber-400 px-2 py-0.5 text-[11px] font-bold leading-tight text-amber-950">
-            <Zap className="h-3 w-3 shrink-0" fill="currentColor" />
+          <span
+            className={`absolute right-1.5 top-1.5 sm:right-2 sm:top-2 inline-flex items-center gap-0.5 rounded-full bg-amber-400 ${scale.thumbBadge} font-bold leading-tight text-amber-950`}
+          >
+            <Zap className="h-2.5 w-2.5 shrink-0" fill="currentColor" />
             <span className="tabular-nums">Sisa {totalStock}</span>
           </span>
         )}
 
         {/* Rating */}
         {hasRating && (
-          <span className="absolute bottom-2 left-2 inline-flex items-center gap-1 rounded-full bg-black/55 px-2 py-0.5 text-[11px] font-semibold leading-tight text-white backdrop-blur-xs">
-            <Star className="h-3 w-3 fill-amber-300 text-amber-300 shrink-0" />
+          <span
+            className={`absolute bottom-1.5 left-1.5 sm:bottom-2 sm:left-2 inline-flex items-center gap-1 rounded-full bg-black/55 ${scale.thumbBadge} font-semibold leading-tight text-white backdrop-blur-xs`}
+          >
+            <Star className="h-2.5 w-2.5 fill-amber-300 text-amber-300 shrink-0" />
             <span className="tabular-nums">{(product.avg_rating || 0).toFixed(1)}</span>
-            <span className="font-normal text-white/80 tabular-nums">({product.review_count})</span>
+            {!isCompactMobile && !isCompactDesktop && (
+              <span className="font-normal text-white/80 tabular-nums">({product.review_count})</span>
+            )}
           </span>
         )}
 
         {/* Badge Varian */}
         {hasVariants && !outOfStock && (
-          <span className="glass absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold leading-tight text-zinc-800">
-            <Layers className="h-3 w-3 text-brand-deep shrink-0" />
+          <span
+            className={`glass absolute bottom-1.5 right-1.5 sm:bottom-2 sm:right-2 inline-flex items-center gap-1 rounded-full ${scale.thumbBadge} font-semibold leading-tight text-zinc-800`}
+          >
+            <Layers className="h-2.5 w-2.5 text-brand-deep shrink-0" />
             <span className="tabular-nums">{activeVariants.length} Varian</span>
           </span>
         )}
@@ -169,43 +207,47 @@ const ProductCardInner: React.FC<ProductCardProps> = ({
         )}
       </button>
 
-      {/* ---------- Info ---------- */}
-      <div className="flex flex-1 flex-col justify-between gap-2.5 p-3 sm:p-3.5">
+      {/* ---------- Info (ukuran huruf dinamis mengikuti grid) ---------- */}
+      <div className={`flex flex-1 flex-col justify-between ${scale.bodyPadding}`}>
         <div className="min-w-0">
           {isCategoryFeatured && (
-            <span className="mb-1 inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[11px] font-semibold text-amber-900">
+            <span
+              className={`mb-1 inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50 ${scale.featuredBadge} font-semibold text-amber-900`}
+            >
               <Award className="h-3 w-3 text-amber-600 shrink-0" />
-              <span>Produk Unggulan</span>
+              <span>Unggulan</span>
             </span>
           )}
           <button
             type="button"
             onClick={() => onSelect(product)}
-            className="block w-full text-left text-[14px] sm:text-[15px] font-semibold leading-[1.35] text-zinc-900 line-clamp-2 min-h-[2.36rem] transition-colors duration-150 hover:text-brand"
+            className={`block w-full text-left ${scale.titleText} font-semibold text-zinc-900 line-clamp-2 transition-colors duration-150 hover:text-brand`}
           >
             {product.name}
           </button>
-          <p className="mt-1 text-[11px] leading-snug text-zinc-500 truncate">
+          <p className={`${scale.metaText} leading-snug text-zinc-500 truncate`}>
             {hasSold ? `Terjual ${product.sold_count}` : outOfStock ? 'Sedang habis' : `Stok ${totalStock}`}
             {hasVariants ? ` · ${product.variant_group_name || 'Varian'}` : ''}
           </p>
         </div>
 
-        {/* Harga penuh 1 baris (tidak pernah terpotong) + tombol 36px dengan area sentuh 44px */}
+        {/* Harga penuh 1 baris (tidak pernah terpotong) + tombol dengan area sentuh nyaman */}
         <div className="space-y-1.5 pt-0.5">
           <div>
             {hasVariants && (
-              <span className="block text-[11px] font-medium leading-tight text-zinc-500">
+              <span className={`block ${scale.startFromText} font-medium leading-tight text-zinc-500`}>
                 Mulai dari
               </span>
             )}
-            <div className="text-[15px] sm:text-[16px] font-bold leading-tight tracking-tight text-zinc-900 tabular-nums whitespace-nowrap">
+            <div
+              className={`${scale.priceText} font-bold leading-tight tracking-tight text-zinc-900 tabular-nums whitespace-nowrap`}
+            >
               {formatRupiah(minPrice)}
             </div>
           </div>
 
-          <div className="flex items-center justify-between gap-2">
-            <span className="min-w-0 text-[11px] sm:text-[12px] text-zinc-500 truncate">
+          <div className="flex items-center justify-between gap-1.5">
+            <span className={`min-w-0 ${scale.unitText} text-zinc-500 truncate`}>
               per {product.unit}
             </span>
 
@@ -215,7 +257,7 @@ const ProductCardInner: React.FC<ProductCardProps> = ({
                 disabled={outOfStock}
                 onClick={() => onSelect(product)}
                 aria-label={`Pilih varian ${product.name}`}
-                className="btn-brand relative after:absolute after:-inset-1 inline-flex h-9 shrink-0 items-center justify-center rounded-full px-3.5 text-[12px] font-bold hover:brightness-105 active:scale-95 disabled:cursor-not-allowed disabled:opacity-35 disabled:shadow-none"
+                className={`btn-brand relative after:absolute after:-inset-1 inline-flex ${scale.selectBtn} shrink-0 items-center justify-center rounded-full font-bold hover:brightness-105 active:scale-95 disabled:cursor-not-allowed disabled:opacity-35 disabled:shadow-none`}
               >
                 <span>{cartQuantity > 0 ? `${cartQuantity} · Pilih` : 'Pilih'}</span>
               </button>
@@ -225,13 +267,13 @@ const ProductCardInner: React.FC<ProductCardProps> = ({
                   type="button"
                   aria-label={`Kurangi ${product.name}`}
                   onClick={() => onChangeQty(product.id, cartQuantity - 1)}
-                  className="relative after:absolute after:-inset-1.5 flex h-8 w-8 items-center justify-center rounded-full text-brand-deep transition-colors duration-150 hover:bg-white active:scale-95"
+                  className={`relative after:absolute after:-inset-1.5 flex ${scale.qtyBtn} items-center justify-center rounded-full text-brand-deep transition-colors duration-150 hover:bg-white active:scale-95`}
                 >
                   <Minus className="h-3.5 w-3.5" strokeWidth={2.5} />
                 </button>
                 <span
                   key={cartQuantity}
-                  className="min-w-[1.25rem] animate-bump text-center text-[13px] font-bold text-brand-deep tabular-nums"
+                  className={`${scale.qtyText} animate-bump text-center font-bold text-brand-deep tabular-nums`}
                 >
                   {cartQuantity}
                 </span>
@@ -240,7 +282,7 @@ const ProductCardInner: React.FC<ProductCardProps> = ({
                   aria-label={`Tambah ${product.name}`}
                   disabled={cartQuantity >= totalStock}
                   onClick={() => onChangeQty(product.id, cartQuantity + 1)}
-                  className="relative after:absolute after:-inset-1.5 flex h-8 w-8 items-center justify-center rounded-full text-brand-deep transition-colors duration-150 hover:bg-white active:scale-95 disabled:opacity-35"
+                  className={`relative after:absolute after:-inset-1.5 flex ${scale.qtyBtn} items-center justify-center rounded-full text-brand-deep transition-colors duration-150 hover:bg-white active:scale-95 disabled:opacity-35`}
                 >
                   <Plus className="h-3.5 w-3.5" strokeWidth={2.5} />
                 </button>
@@ -252,9 +294,9 @@ const ProductCardInner: React.FC<ProductCardProps> = ({
                 disabled={outOfStock}
                 onClick={handleAdd}
                 aria-label={outOfStock ? `${product.name} stok habis` : `Tambah ${product.name} ke keranjang`}
-                className="btn-brand relative after:absolute after:-inset-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-full hover:brightness-105 active:scale-90 disabled:cursor-not-allowed disabled:opacity-35 disabled:shadow-none"
+                className={`btn-brand relative after:absolute after:-inset-1 flex ${scale.addBtn} shrink-0 items-center justify-center rounded-full hover:brightness-105 active:scale-90 disabled:cursor-not-allowed disabled:opacity-35 disabled:shadow-none`}
               >
-                <Plus className="h-4 w-4" strokeWidth={2.6} />
+                <Plus className={scale.addIcon} strokeWidth={2.6} />
               </button>
             )}
           </div>

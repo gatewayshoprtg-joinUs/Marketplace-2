@@ -21,6 +21,11 @@ import {
   resolveCategoryVenueSlug,
   resolveProductVenueSlug,
 } from '../lib/venues';
+import {
+  getProductGridContainerClass,
+  normalizeDesktopGridColumns,
+  normalizeMobileGridColumns,
+} from '../lib/gridLayout';
 
 interface CategoriesPageProps {
   storeConfig: PublicStoreConfig;
@@ -389,7 +394,12 @@ export const CategoriesPage: React.FC<CategoriesPageProps> = ({
           </div>
         ) : (
           <>
-            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
+            <div
+              className={getProductGridContainerClass(
+                storeConfig.product_grid_columns_mobile,
+                storeConfig.product_grid_columns_desktop
+              )}
+            >
               {visibleProducts.map((p) => (
                 <ProductCard
                   key={p.id}
@@ -399,6 +409,12 @@ export const CategoriesPage: React.FC<CategoriesPageProps> = ({
                     Boolean(selectedCategory) &&
                     categoryTopProductMap[p.category_id || ''] === p.id
                   }
+                  gridColumnsMobile={normalizeMobileGridColumns(
+                    storeConfig.product_grid_columns_mobile
+                  )}
+                  gridColumnsDesktop={normalizeDesktopGridColumns(
+                    storeConfig.product_grid_columns_desktop
+                  )}
                   cartQuantity={cartQuantities[p.id] || 0}
                   primaryColor={accent}
                   onSelect={onSelectProduct}

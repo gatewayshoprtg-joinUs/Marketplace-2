@@ -12,6 +12,7 @@ import {
   Settings,
   ShieldCheck,
   ShoppingBag,
+  Users,
   X,
 } from 'lucide-react';
 import {
@@ -37,6 +38,7 @@ import {
   syncAndNotifyAdminOrders,
   syncAndNotifyUnreadChats,
 } from '../lib/externalNotifications';
+import { useLiveStorePresence } from '../lib/livePresence';
 import { DEFAULT_VENUES } from '../lib/venues';
 import { getProductTotalStock } from '../lib/variants';
 import { ORDER_STATUS_META } from '../lib/format';
@@ -150,6 +152,10 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
   const [chatPopupOpen, setChatPopupOpen] = useState(false);
   const [chatPopupMode, setChatPopupMode] = useState<'thread' | 'inbox'>('thread');
   const [activeChatThreadId, setActiveChatThreadId] = useState<string | null>(null);
+
+  const livePresence = useLiveStorePresence({
+    enabled: profile?.role === 'admin',
+  });
 
   const storeNameRef = useRef(settings.store_name);
   storeNameRef.current = settings.store_name;
@@ -834,6 +840,41 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
+              onClick={() => setTab('overview')}
+              title={
+                livePresence.activeBuyers > 0
+                  ? `${livePresence.activeBuyers} pengguna aktif sedang membuka toko bersamaan`
+                  : 'Belum ada pembeli aktif di etalase saat ini'
+              }
+              aria-label={`Live pembeli aktif di toko: ${livePresence.activeBuyers}`}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs font-semibold transition-colors min-h-[40px] ${
+                livePresence.activeBuyers > 0
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-900 hover:bg-emerald-100/80'
+                  : 'border-zinc-200 bg-stone-50 text-zinc-700 hover:bg-stone-100'
+              }`}
+            >
+              <span className="relative flex h-2 w-2 shrink-0" aria-hidden="true">
+                {livePresence.activeBuyers > 0 && (
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+                )}
+                <span
+                  className={`relative inline-flex h-2 w-2 rounded-full ${
+                    livePresence.activeBuyers > 0
+                      ? 'bg-emerald-500'
+                      : livePresence.connected
+                      ? 'bg-zinc-400'
+                      : 'bg-amber-400'
+                  }`}
+                />
+              </span>
+              <Users className="w-3.5 h-3.5 shrink-0 hidden sm:inline" />
+              <span className="font-bold tabular-nums">{livePresence.activeBuyers}</span>
+              <span className="hidden md:inline">pembeli aktif</span>
+              <span className="md:hidden">aktif</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => void loadAdminData(true)}
               disabled={loading}
               aria-busy={loading}
@@ -922,6 +963,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                   orders={orders}
                   products={products}
                   accentColor={accentColor}
+                  livePresence={livePresence}
                   onNavigateTab={(next) => setTab(next)}
                   onQuickUpdateOrderStatus={(id, status) =>
                     handleUpdateOrderStatus(id, status)

@@ -9,6 +9,7 @@ import {
   ShoppingBag,
   TrendingUp,
   Truck,
+  Users,
 } from 'lucide-react';
 import {
   AdminDashboardSummary,
@@ -18,12 +19,14 @@ import {
 } from '../../types/marketplace';
 import { ORDER_STATUS_META, formatRupiah, formatTanggalID } from '../../lib/format';
 import { getProductTotalStock, hasProductVariants } from '../../lib/variants';
+import { LivePresenceState, PRESENCE_ROUTE_LABELS } from '../../lib/livePresence';
 
 interface AdminOverviewViewProps {
   summary: AdminDashboardSummary | null;
   orders: Order[];
   products: Product[];
   accentColor: string;
+  livePresence?: LivePresenceState;
   onNavigateTab: (tab: 'orders' | 'products' | 'categories' | 'settings') => void;
   onQuickUpdateOrderStatus: (orderId: string, status: OrderStatus) => Promise<void>;
   onQuickRestock: (product: Product, addQty: number) => Promise<void>;
@@ -44,6 +47,7 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
   orders,
   products,
   accentColor,
+  livePresence,
   onNavigateTab,
   onQuickUpdateOrderStatus,
   onQuickRestock,
@@ -176,8 +180,85 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
     }
   };
 
+  const activeBuyersCount = livePresence?.activeBuyers ?? 0;
+  const activeRouteEntries = Object.entries(livePresence?.pageCounts || {})
+    .filter(([, count]) => count > 0)
+    .sort((a, b) => b[1] - a[1]);
+
   return (
     <div className="space-y-6">
+      {/* Live Indikator Pengunjung & Pembeli Aktif Real-Time */}
+      <section
+        aria-label="Indikator pembeli aktif di toko"
+        className="rounded-xl bg-white border border-zinc-200 p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4"
+      >
+        <div className="flex items-start sm:items-center gap-3.5">
+          <div
+            className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border ${
+              activeBuyersCount > 0
+                ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                : 'border-zinc-200 bg-stone-50 text-zinc-600'
+            }`}
+          >
+            <Users className="w-5 h-5" />
+          </div>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
+                <span className="relative flex h-2 w-2" aria-hidden="true">
+                  {livePresence?.connected && (
+                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+                  )}
+                  <span
+                    className={`relative inline-flex h-2 w-2 rounded-full ${
+                      livePresence?.connected ? 'bg-emerald-500' : 'bg-amber-400'
+                    }`}
+                  />
+                </span>
+                <span>
+                  {livePresence?.connected ? 'Live Real-time' : 'Menghubungkan...'}
+                </span>
+              </span>
+              <span className="text-xs font-semibold text-zinc-500">
+                Pembeli Aktif di Toko
+              </span>
+            </div>
+            <div className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+              <span className="font-display text-2xl sm:text-3xl font-bold text-zinc-900 tabular-nums tracking-tight">
+                {activeBuyersCount}
+              </span>
+              <span className="text-sm font-medium text-zinc-700">
+                {activeBuyersCount === 0
+                  ? 'pengguna aktif · belum ada pembeli membuka etalase saat ini'
+                  : activeBuyersCount === 1
+                  ? 'pengguna aktif sedang membuka toko sekarang'
+                  : 'pengguna aktif sedang membuka toko bersamaan'}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5 md:justify-end">
+          {activeRouteEntries.length > 0 ? (
+            activeRouteEntries.map(([routeKey, count]) => (
+              <span
+                key={routeKey}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-stone-50 px-2.5 py-1.5 text-xs font-medium text-zinc-700"
+              >
+                <span>{PRESENCE_ROUTE_LABELS[routeKey] || routeKey}</span>
+                <span className="rounded bg-white px-1.5 py-0.5 text-[11px] font-bold text-zinc-900 tabular-nums border border-zinc-200/80">
+                  {count}
+                </span>
+              </span>
+            ))
+          ) : (
+            <span className="text-xs text-zinc-500">
+              Menghitung sesi pembeli yang sedang terhubung secara otomatis
+            </span>
+          )}
+        </div>
+      </section>
+
       {/* Baris 1: Strip 4 KPI Utama */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
         <div className="rounded-xl bg-white border border-zinc-200 p-4 flex flex-col justify-between gap-2.5 sm:gap-3">

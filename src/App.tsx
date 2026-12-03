@@ -40,6 +40,7 @@ import {
   syncAndNotifyUnreadChats,
   updateAppNotificationBadge,
 } from './lib/externalNotifications';
+import { useReportBuyerPresence } from './lib/livePresence';
 import { DetectedGpsLocation } from './lib/indonesiaRegions';
 import { LoginPage } from './pages/LoginPage';
 import { HomePage } from './pages/HomePage';
@@ -68,6 +69,8 @@ const initialStoreConfig: PublicStoreConfig = {
   operating_days: ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'],
   operating_open_time: '07:00',
   operating_close_time: '20:00',
+  product_grid_columns_mobile: 2,
+  product_grid_columns_desktop: 4,
 };
 
 const POST_LOGIN_ROUTE_KEY = 'pasar_lokal_post_login_route_v1';
@@ -185,6 +188,13 @@ export default function App() {
   const [buyerChatMode, setBuyerChatMode] = useState<'inbox' | 'thread'>('inbox');
   const [buyerChatThreadId, setBuyerChatThreadId] = useState<string | null>(null);
   const [accountTabMode, setAccountTabMode] = useState<'overview' | 'settings'>('overview');
+
+  const isDedicatedAdminRoute = route === 'admin' && profile?.role === 'admin';
+  useReportBuyerPresence({
+    enabled: authChecked && !isDedicatedAdminRoute && route !== 'login',
+    route,
+    userId: profile?.id,
+  });
 
   useEffect(() => {
     if (splashDismissed || splashMinDone) return;
@@ -1064,6 +1074,8 @@ export default function App() {
               operating_days: storeConfig.operating_days,
               operating_open_time: storeConfig.operating_open_time,
               operating_close_time: storeConfig.operating_close_time,
+              product_grid_columns_mobile: storeConfig.product_grid_columns_mobile,
+              product_grid_columns_desktop: storeConfig.product_grid_columns_desktop,
             }}
             onDataUpdated={loadCatalogAndConfig}
             onPreviewStorefront={() => handleNavigate('home')}

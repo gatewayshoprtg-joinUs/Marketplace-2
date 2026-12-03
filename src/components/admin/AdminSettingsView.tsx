@@ -4,20 +4,30 @@ import {
   Check,
   CheckCircle2,
   Clock,
+  LayoutGrid,
   Loader2,
   LocateFixed,
   MapPin,
   MessageCircle,
+  Monitor,
   Palette,
+  Smartphone,
   Truck,
   Upload,
 } from 'lucide-react';
-import { StoreSettingsAdmin } from '../../types/marketplace';
+import { Product, StoreSettingsAdmin } from '../../types/marketplace';
 import { IS_DEMO_MODE } from '../../config/storeConfig';
 import { getDemoAdminEmail, setDemoAdminEmail } from '../../lib/apiClient';
 import { MapPinPicker } from '../MapPinPicker';
 import { StoreLogo } from '../StoreLogo';
+import { ProductCard } from '../ProductCard';
 import { NotificationPermissionControl } from '../NotificationPermissionControl';
+import {
+  DESKTOP_GRID_PRESETS,
+  MOBILE_GRID_PRESETS,
+  normalizeDesktopGridColumns,
+  normalizeMobileGridColumns,
+} from '../../lib/gridLayout';
 import {
   ResolvedIndonesiaAddress,
   describeGeolocationError,
@@ -95,6 +105,14 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
   const [localSuccess, setLocalSuccess] = useState<string | null>(null);
   const [adminEmailInput, setAdminEmailInput] = useState(() =>
     IS_DEMO_MODE ? getDemoAdminEmail() : ''
+  );
+  const [gridPreviewDevice, setGridPreviewDevice] = useState<'mobile' | 'desktop'>('mobile');
+
+  const mobileGridCols = normalizeMobileGridColumns(
+    settings.product_grid_columns_mobile
+  );
+  const desktopGridCols = normalizeDesktopGridColumns(
+    settings.product_grid_columns_desktop
   );
 
   const activeAccent = normalizeHexColor(settings.primary_color, DEFAULT_PRIMARY_HEX);
@@ -521,6 +539,298 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
                 </p>
               </div>
             )}
+          </div>
+        </div>
+      </section>
+
+      {/* Bagian 1B: Tata Letak Grid Produk & Skala Huruf Etalase */}
+      <section className="rounded-xl bg-white border border-slate-200 p-4 sm:p-6 space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3.5">
+          <div className="flex items-center gap-2.5">
+            <LayoutGrid className="w-4 h-4 text-slate-700" />
+            <div>
+              <h2 className="font-display text-base font-bold text-slate-900">
+                Pengaturan Grid Produk &amp; Ukuran Huruf
+              </h2>
+              <p className="text-xs text-slate-500">
+                Ukuran judul, harga, dan label kartu otomatis menyesuaikan jumlah kolom grid etalase pembeli.
+              </p>
+            </div>
+          </div>
+          <span className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-700 tabular-nums">
+            HP {mobileGridCols} Kolom · Desktop {desktopGridCols} Kolom
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          {/* Pilihan Kolom Mobile & Desktop */}
+          <div className="lg:col-span-6 space-y-5">
+            <div className="space-y-2.5">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
+                <Smartphone className="w-3.5 h-3.5 text-slate-600" />
+                <span>Tampilan Ponsel (360px – 767px)</span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                {MOBILE_GRID_PRESETS.map((preset) => {
+                  const selected = mobileGridCols === preset.cols;
+                  return (
+                    <button
+                      key={preset.cols}
+                      type="button"
+                      onClick={() => {
+                        setGridPreviewDevice('mobile');
+                        updateField('product_grid_columns_mobile', preset.cols);
+                      }}
+                      aria-pressed={selected}
+                      style={
+                        selected
+                          ? {
+                              borderColor: activeAccent,
+                              backgroundColor: `${activeAccent}10`,
+                            }
+                          : undefined
+                      }
+                      className={`flex flex-col items-start gap-1.5 rounded-xl border p-3 text-left transition-all ${
+                        selected
+                          ? 'ring-1 ring-black/5 shadow-xs'
+                          : 'border-slate-200 bg-white hover:bg-slate-50'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between w-full gap-2">
+                        <span className="text-xs font-bold text-slate-900">
+                          {preset.label}
+                        </span>
+                        <div className="flex items-center gap-0.5 shrink-0" aria-hidden="true">
+                          {Array.from({ length: preset.cols }).map((_, idx) => (
+                            <span
+                              key={idx}
+                              style={selected ? { backgroundColor: activeAccent } : undefined}
+                              className={`h-3 w-1.5 rounded-[2px] ${
+                                selected ? '' : 'bg-slate-300'
+                              }`}
+                            />
+                          ))}
+                        </div>
+                      </div>
+                      <span
+                        className="text-[11px] font-semibold tabular-nums"
+                        style={{ color: selected ? activeAccent : '#475569' }}
+                      >
+                        {preset.fontLabel}
+                      </span>
+                      <span className="text-[11px] text-slate-500 leading-snug">
+                        {preset.desc}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-2.5">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
+                <Monitor className="w-3.5 h-3.5 text-slate-600" />
+                <span>Tampilan Tablet &amp; Desktop (≥ 768px)</span>
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                {DESKTOP_GRID_PRESETS.map((preset) => {
+                  const selected = desktopGridCols === preset.cols;
+                  return (
+                    <button
+                      key={preset.cols}
+                      type="button"
+                      onClick={() => {
+                        setGridPreviewDevice('desktop');
+                        updateField('product_grid_columns_desktop', preset.cols);
+                      }}
+                      aria-pressed={selected}
+                      style={
+                        selected
+                          ? {
+                              borderColor: activeAccent,
+                              backgroundColor: `${activeAccent}10`,
+                            }
+                          : undefined
+                      }
+                      className={`flex flex-col items-start gap-1 rounded-xl border p-3 text-left transition-all ${
+                        selected
+                          ? 'ring-1 ring-black/5 shadow-xs'
+                          : 'border-slate-200 bg-white hover:bg-slate-50'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between w-full gap-2">
+                        <span className="text-xs font-bold text-slate-900">
+                          {preset.label}
+                        </span>
+                        <div className="flex items-center gap-0.5 shrink-0" aria-hidden="true">
+                          {Array.from({ length: preset.cols }).map((_, idx) => (
+                            <span
+                              key={idx}
+                              style={selected ? { backgroundColor: activeAccent } : undefined}
+                              className={`h-3 w-1.5 rounded-[2px] ${
+                                selected ? '' : 'bg-slate-300'
+                              }`}
+                            />
+                          ))}
+                        </div>
+                      </div>
+                      <span
+                        className="text-[11px] font-semibold tabular-nums"
+                        style={{ color: selected ? activeAccent : '#475569' }}
+                      >
+                        {preset.fontLabel}
+                      </span>
+                      <span className="text-[11px] text-slate-500 leading-snug">
+                        {preset.desc}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          {/* Pratinjau Langsung Kartu & Ukuran Huruf */}
+          <div className="lg:col-span-6 rounded-xl bg-slate-50 border border-slate-200/90 p-3.5 sm:p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-xs font-bold text-slate-900">
+                  Pratinjau Kartu &amp; Huruf Etalase
+                </p>
+                <p className="text-[11px] text-slate-500">
+                  Simulasi proporsi huruf sesuai jumlah kolom terpilih.
+                </p>
+              </div>
+              <div className="inline-flex items-center rounded-lg bg-slate-200/80 p-0.5 text-[11px] font-semibold">
+                <button
+                  type="button"
+                  onClick={() => setGridPreviewDevice('mobile')}
+                  className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 transition-colors ${
+                    gridPreviewDevice === 'mobile'
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <Smartphone className="w-3 h-3" />
+                  <span>HP ({mobileGridCols} kol)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setGridPreviewDevice('desktop')}
+                  className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 transition-colors ${
+                    gridPreviewDevice === 'desktop'
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <Monitor className="w-3 h-3" />
+                  <span>Desktop ({desktopGridCols} kol)</span>
+                </button>
+              </div>
+            </div>
+
+            {(() => {
+              const previewProducts: Product[] = [
+                {
+                  id: 'preview-1',
+                  category_id: 'cat-1',
+                  category_name: 'Bahan Pokok',
+                  name: 'Beras Pandan Wangi Lokal Pulen',
+                  slug: 'preview-beras',
+                  description: '',
+                  price_idr: 74500,
+                  stock: 20,
+                  unit: '5 kg',
+                  image_url: '',
+                  is_featured: true,
+                  is_active: true,
+                  avg_rating: 4.9,
+                  review_count: 18,
+                  sold_count: 42,
+                  created_at: '',
+                  updated_at: '',
+                },
+                {
+                  id: 'preview-2',
+                  category_id: 'cat-2',
+                  category_name: 'Sayur Segar',
+                  name: 'Paket Sayur Lodeh Segar Harian',
+                  slug: 'preview-sayur',
+                  description: '',
+                  price_idr: 14000,
+                  stock: 4,
+                  unit: 'paket',
+                  image_url: '',
+                  is_featured: false,
+                  is_active: true,
+                  variants: [
+                    { id: 'pv-1', name: 'Porsi Kecil', price_idr: 14000, stock: 4, is_active: true },
+                    { id: 'pv-2', name: 'Porsi Keluarga', price_idr: 25000, stock: 6, is_active: true },
+                  ],
+                  variant_group_name: 'Ukuran',
+                  avg_rating: 4.8,
+                  review_count: 9,
+                  sold_count: 25,
+                  created_at: '',
+                  updated_at: '',
+                },
+                {
+                  id: 'preview-3',
+                  category_id: 'cat-3',
+                  category_name: 'Bumbu Dapur',
+                  name: 'Cabai Merah Keriting Petik Pagi',
+                  slug: 'preview-cabai',
+                  description: '',
+                  price_idr: 22500,
+                  stock: 15,
+                  unit: '500 gr',
+                  image_url: '',
+                  is_featured: false,
+                  is_active: true,
+                  sold_count: 19,
+                  created_at: '',
+                  updated_at: '',
+                },
+              ];
+
+              const colsCount =
+                gridPreviewDevice === 'mobile' ? mobileGridCols : Math.min(3, desktopGridCols);
+              const gridColsClass =
+                colsCount === 1
+                  ? 'grid-cols-1 gap-3 max-w-[280px] mx-auto'
+                  : colsCount === 2
+                  ? 'grid-cols-2 gap-2.5'
+                  : 'grid-cols-3 gap-2';
+              const shownItems =
+                colsCount === 1 ? previewProducts.slice(0, 1) : previewProducts.slice(0, colsCount);
+
+              return (
+                <div className="space-y-2">
+                  <div className={`grid ${gridColsClass}`}>
+                    {shownItems.map((sampleProd, idx) => (
+                      <ProductCard
+                        key={sampleProd.id}
+                        product={sampleProd}
+                        iconName={idx === 0 ? 'wheat' : idx === 1 ? 'leaf' : 'flame'}
+                        cartQuantity={idx === 0 ? 1 : 0}
+                        primaryColor={activeAccent}
+                        gridColumnsMobile={mobileGridCols}
+                        gridColumnsDesktop={desktopGridCols}
+                        forcePreviewViewport={gridPreviewDevice}
+                        onSelect={() => {}}
+                        onAdd={() => {}}
+                        onChangeQty={() => {}}
+                      />
+                    ))}
+                  </div>
+                  {gridPreviewDevice === 'desktop' && desktopGridCols > 3 && (
+                    <p className="text-[11px] text-slate-500 text-center">
+                      Menampilkan 3 sampel dari {desktopGridCols} kolom dengan skala huruf {desktopGridCols} kolom desktop.
+                    </p>
+                  )}
+                </div>
+              );
+            })()}
           </div>
         </div>
       </section>

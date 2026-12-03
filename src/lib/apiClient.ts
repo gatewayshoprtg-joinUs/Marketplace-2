@@ -46,6 +46,10 @@ import {
   notifyBuyerOrderCreated,
 } from './externalNotifications';
 import { compressDataUrlIfOversized } from './imageCompression';
+import {
+  normalizeDesktopGridColumns,
+  normalizeMobileGridColumns,
+} from './gridLayout';
 
 export class ApiError extends Error {
   status: number;
@@ -87,7 +91,13 @@ function normalizeStoredHex(raw?: string, fallback = '#0F4C46'): string {
 function readStoredBrandOverride(): Partial<
   Pick<
     StoreSettingsAdmin,
-    'store_name' | 'logo_text' | 'logo_url' | 'primary_color' | 'whatsapp_number'
+    | 'store_name'
+    | 'logo_text'
+    | 'logo_url'
+    | 'primary_color'
+    | 'whatsapp_number'
+    | 'product_grid_columns_mobile'
+    | 'product_grid_columns_desktop'
   >
 > {
   try {
@@ -119,6 +129,12 @@ function saveStoredBrandOverride(settings: StoreSettingsAdmin): void {
         logo_url: settings.logo_url || '',
         primary_color: settings.primary_color,
         whatsapp_number: settings.whatsapp_number || '',
+        product_grid_columns_mobile: normalizeMobileGridColumns(
+          settings.product_grid_columns_mobile
+        ),
+        product_grid_columns_desktop: normalizeDesktopGridColumns(
+          settings.product_grid_columns_desktop
+        ),
       })
     );
     window.localStorage.setItem(
@@ -699,6 +715,12 @@ export const apiClient = {
         operating_days: demo.store.operating_days ?? DEMO_STORE_SETTINGS.operating_days,
         operating_open_time: demo.store.operating_open_time ?? DEMO_STORE_SETTINGS.operating_open_time,
         operating_close_time: demo.store.operating_close_time ?? DEMO_STORE_SETTINGS.operating_close_time,
+        product_grid_columns_mobile: normalizeMobileGridColumns(
+          demo.store.product_grid_columns_mobile
+        ),
+        product_grid_columns_desktop: normalizeDesktopGridColumns(
+          demo.store.product_grid_columns_desktop
+        ),
       };
     }
     const cfg = await request<PublicStoreConfig>('/api/store/config');
@@ -718,6 +740,12 @@ export const apiClient = {
       operating_days: cfg.operating_days ?? DEMO_STORE_SETTINGS.operating_days,
       operating_open_time: cfg.operating_open_time ?? DEMO_STORE_SETTINGS.operating_open_time,
       operating_close_time: cfg.operating_close_time ?? DEMO_STORE_SETTINGS.operating_close_time,
+      product_grid_columns_mobile: normalizeMobileGridColumns(
+        cfg.product_grid_columns_mobile ?? brandOverride.product_grid_columns_mobile
+      ),
+      product_grid_columns_desktop: normalizeDesktopGridColumns(
+        cfg.product_grid_columns_desktop ?? brandOverride.product_grid_columns_desktop
+      ),
     };
   },
 
@@ -2060,6 +2088,12 @@ export const apiClient = {
       whatsapp_number: (settings.whatsapp_number || '').replace(/\s+/g, ' ').trim(),
       store_address: (settings.store_address || '').trim(),
       regency_name: (settings.regency_name || '').trim(),
+      product_grid_columns_mobile: normalizeMobileGridColumns(
+        settings.product_grid_columns_mobile
+      ),
+      product_grid_columns_desktop: normalizeDesktopGridColumns(
+        settings.product_grid_columns_desktop
+      ),
     };
     if (IS_DEMO_MODE) {
       demo.store = {

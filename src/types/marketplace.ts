@@ -31,6 +31,8 @@ export interface PublicStoreConfig {
   operating_days?: string[];
   operating_open_time?: string;
   operating_close_time?: string;
+  product_grid_columns_mobile?: 1 | 2 | 3;
+  product_grid_columns_desktop?: 2 | 3 | 4 | 5;
 }
 
 export interface StoreSettingsAdmin {
@@ -51,6 +53,8 @@ export interface StoreSettingsAdmin {
   operating_days?: string[];
   operating_open_time?: string;
   operating_close_time?: string;
+  product_grid_columns_mobile?: 1 | 2 | 3;
+  product_grid_columns_desktop?: 2 | 3 | 4 | 5;
   updated_at?: string;
 }
 

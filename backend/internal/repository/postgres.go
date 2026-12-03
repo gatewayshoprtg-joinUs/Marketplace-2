@@ -91,13 +91,17 @@ func (s *PostgresStore) GetStoreSettings(ctx context.Context) (models.StoreSetti
 		       COALESCE(operating_days, '["Senin","Selasa","Rabu","Kamis","Jumat","Sabtu","Minggu"]'::jsonb),
 		       COALESCE(NULLIF(operating_open_time, ''), '07:00'),
 		       COALESCE(NULLIF(operating_close_time, ''), '20:00'),
+		       COALESCE(product_grid_columns_mobile, 2),
+		       COALESCE(product_grid_columns_desktop, 4),
 		       updated_at
 		FROM store_settings WHERE id = 1
 	`).Scan(
 		&st.StoreName, &st.LogoText, &st.LogoURL, &st.PrimaryColor, &st.WhatsAppNumber,
 		&st.StoreAddress, &st.RegencyName, &st.Latitude, &st.Longitude, &st.ServiceRadiusKm,
 		&st.BaseShippingFeeIDR, &st.PerKmFeeIDR, &st.RoundUpKm, &st.ProvisionalShippingIDR,
-		&opDaysRaw, &st.OperatingOpenTime, &st.OperatingCloseTime, &st.UpdatedAt,
+		&opDaysRaw, &st.OperatingOpenTime, &st.OperatingCloseTime,
+		&st.ProductGridColumnsMobile, &st.ProductGridColumnsDesktop,
+		&st.UpdatedAt,
 	)
 	if err != nil {
 		return st, err
@@ -107,6 +111,12 @@ func (s *PostgresStore) GetStoreSettings(ctx context.Context) (models.StoreSetti
 	}
 	if len(st.OperatingDays) == 0 {
 		st.OperatingDays = append([]string(nil), models.DefaultOperatingDays...)
+	}
+	if st.ProductGridColumnsMobile < 1 || st.ProductGridColumnsMobile > 3 {
+		st.ProductGridColumnsMobile = 2
+	}
+	if st.ProductGridColumnsDesktop < 2 || st.ProductGridColumnsDesktop > 5 {
+		st.ProductGridColumnsDesktop = 4
 	}
 	return st, nil
 }
@@ -125,6 +135,14 @@ func (s *PostgresStore) UpdateStoreSettings(ctx context.Context, st models.Store
 	if !models.ValidateOperatingTime(closeTime) {
 		closeTime = "20:00"
 	}
+	mobileCols := st.ProductGridColumnsMobile
+	if mobileCols < 1 || mobileCols > 3 {
+		mobileCols = 2
+	}
+	desktopCols := st.ProductGridColumnsDesktop
+	if desktopCols < 2 || desktopCols > 5 {
+		desktopCols = 4
+	}
 
 	var opDaysRaw []byte
 	err := s.pool.QueryRow(ctx, `
@@ -133,20 +151,24 @@ func (s *PostgresStore) UpdateStoreSettings(ctx context.Context, st models.Store
 			store_address = $6, regency_name = $7, latitude = $8, longitude = $9,
 			service_radius_km = $10, base_shipping_fee_idr = $11, per_km_fee_idr = $12,
 			round_up_km = $13, provisional_shipping_fee_idr = $14,
-			operating_days = $15, operating_open_time = $16, operating_close_time = $17
+			operating_days = $15, operating_open_time = $16, operating_close_time = $17,
+			product_grid_columns_mobile = $18, product_grid_columns_desktop = $19
 		WHERE id = 1
 		RETURNING store_name, logo_text, COALESCE(logo_url, ''), primary_color, whatsapp_number, store_address, regency_name,
 		          latitude, longitude, service_radius_km, base_shipping_fee_idr, per_km_fee_idr,
-		          round_up_km, provisional_shipping_fee_idr, operating_days, operating_open_time, operating_close_time, updated_at
+		          round_up_km, provisional_shipping_fee_idr, operating_days, operating_open_time, operating_close_time,
+		          product_grid_columns_mobile, product_grid_columns_desktop, updated_at
 	`,
 		st.StoreName, st.LogoText, strings.TrimSpace(st.LogoURL), st.PrimaryColor, st.WhatsAppNumber, st.StoreAddress, st.RegencyName,
 		st.Latitude, st.Longitude, st.ServiceRadiusKm, st.BaseShippingFeeIDR, st.PerKmFeeIDR,
-		st.RoundUpKm, st.ProvisionalShippingIDR, opDaysJSON, openTime, closeTime,
+		st.RoundUpKm, st.ProvisionalShippingIDR, opDaysJSON, openTime, closeTime, mobileCols, desktopCols,
 	).Scan(
 		&st.StoreName, &st.LogoText, &st.LogoURL, &st.PrimaryColor, &st.WhatsAppNumber, &st.StoreAddress,
 		&st.RegencyName, &st.Latitude, &st.Longitude, &st.ServiceRadiusKm,
 		&st.BaseShippingFeeIDR, &st.PerKmFeeIDR, &st.RoundUpKm, &st.ProvisionalShippingIDR,
-		&opDaysRaw, &st.OperatingOpenTime, &st.OperatingCloseTime, &st.UpdatedAt,
+		&opDaysRaw, &st.OperatingOpenTime, &st.OperatingCloseTime,
+		&st.ProductGridColumnsMobile, &st.ProductGridColumnsDesktop,
+		&st.UpdatedAt,
 	)
 	if err == nil && len(opDaysRaw) > 0 {
 		_ = json.Unmarshal(opDaysRaw, &st.OperatingDays)

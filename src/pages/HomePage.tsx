@@ -37,6 +37,11 @@ import {
   getCategoryTopProductMap,
 } from '../lib/featuredRanking';
 import {
+  getProductGridContainerClass,
+  normalizeDesktopGridColumns,
+  normalizeMobileGridColumns,
+} from '../lib/gridLayout';
+import {
   VenueIcon,
   getVenueTheme,
   resolveCategoryVenueSlug,
@@ -853,7 +858,12 @@ export const HomePage: React.FC<HomePageProps> = ({
           )}
 
           {loading ? (
-            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
+            <div
+              className={getProductGridContainerClass(
+                storeConfig.product_grid_columns_mobile,
+                storeConfig.product_grid_columns_desktop
+              )}
+            >
               {[1, 2, 3, 4].map((n) => (
                 <div
                   key={n}
@@ -898,7 +908,12 @@ export const HomePage: React.FC<HomePageProps> = ({
             </div>
           ) : (
             <>
-              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
+              <div
+                className={getProductGridContainerClass(
+                  storeConfig.product_grid_columns_mobile,
+                  storeConfig.product_grid_columns_desktop
+                )}
+              >
                 {visibleCatalogProducts.map((p) => (
                   <ProductCard
                     key={p.id}
@@ -909,6 +924,12 @@ export const HomePage: React.FC<HomePageProps> = ({
                       Boolean(selectedCategory && activeCategoryObj) &&
                       categoryTopProductMap[p.category_id || ''] === p.id
                     }
+                    gridColumnsMobile={normalizeMobileGridColumns(
+                      storeConfig.product_grid_columns_mobile
+                    )}
+                    gridColumnsDesktop={normalizeDesktopGridColumns(
+                      storeConfig.product_grid_columns_desktop
+                    )}
                     cartQuantity={cartQuantities[p.id] || 0}
                     primaryColor={accent}
                     onSelect={onSelectProduct}

@@ -136,33 +136,37 @@ type StoreSettings struct {
 	PerKmFeeIDR            int64     `json:"per_km_fee_idr"`
 	RoundUpKm              bool      `json:"round_up_km"`
 	ProvisionalShippingIDR int64     `json:"provisional_shipping_fee_idr"`
-	OperatingDays          []string  `json:"operating_days,omitempty"`
-	OperatingOpenTime      string    `json:"operating_open_time,omitempty"`
-	OperatingCloseTime     string    `json:"operating_close_time,omitempty"`
-	UpdatedAt              time.Time `json:"updated_at"`
+	OperatingDays             []string  `json:"operating_days,omitempty"`
+	OperatingOpenTime         string    `json:"operating_open_time,omitempty"`
+	OperatingCloseTime        string    `json:"operating_close_time,omitempty"`
+	ProductGridColumnsMobile  int       `json:"product_grid_columns_mobile,omitempty"`
+	ProductGridColumnsDesktop int       `json:"product_grid_columns_desktop,omitempty"`
+	UpdatedAt                 time.Time `json:"updated_at"`
 }
 
 // PublicStoreConfig aman dikirim ke pengunjung tanpa membocorkan konfigurasi internal sensitif.
 type PublicStoreConfig struct {
-	StoreName              string   `json:"store_name"`
-	LogoText               string   `json:"logo_text"`
-	LogoURL                string   `json:"logo_url,omitempty"`
-	PrimaryColor           string   `json:"primary_color"`
-	WhatsAppNumber         string   `json:"whatsapp_number"`
-	StoreAddress           string   `json:"store_address"`
-	RegencyName            string   `json:"regency_name"`
-	StoreCoordinatesSet    bool     `json:"store_coordinates_set"`
-	Latitude               *float64 `json:"latitude,omitempty"`
-	Longitude              *float64 `json:"longitude,omitempty"`
-	ServiceRadiusKm        float64  `json:"service_radius_km"`
-	BaseShippingFeeIDR     int64    `json:"base_shipping_fee_idr"`
-	PerKmFeeIDR            int64    `json:"per_km_fee_idr"`
-	RoundUpKm              bool     `json:"round_up_km"`
-	ProvisionalShippingIDR int64    `json:"provisional_shipping_fee_idr"`
-	RoutingConfigured      bool     `json:"routing_configured"`
-	OperatingDays          []string `json:"operating_days,omitempty"`
-	OperatingOpenTime      string   `json:"operating_open_time,omitempty"`
-	OperatingCloseTime     string   `json:"operating_close_time,omitempty"`
+	StoreName                 string   `json:"store_name"`
+	LogoText                  string   `json:"logo_text"`
+	LogoURL                   string   `json:"logo_url,omitempty"`
+	PrimaryColor              string   `json:"primary_color"`
+	WhatsAppNumber            string   `json:"whatsapp_number"`
+	StoreAddress              string   `json:"store_address"`
+	RegencyName               string   `json:"regency_name"`
+	StoreCoordinatesSet       bool     `json:"store_coordinates_set"`
+	Latitude                  *float64 `json:"latitude,omitempty"`
+	Longitude                 *float64 `json:"longitude,omitempty"`
+	ServiceRadiusKm           float64  `json:"service_radius_km"`
+	BaseShippingFeeIDR        int64    `json:"base_shipping_fee_idr"`
+	PerKmFeeIDR               int64    `json:"per_km_fee_idr"`
+	RoundUpKm                 bool     `json:"round_up_km"`
+	ProvisionalShippingIDR    int64    `json:"provisional_shipping_fee_idr"`
+	RoutingConfigured         bool     `json:"routing_configured"`
+	OperatingDays             []string `json:"operating_days,omitempty"`
+	OperatingOpenTime         string   `json:"operating_open_time,omitempty"`
+	OperatingCloseTime        string   `json:"operating_close_time,omitempty"`
+	ProductGridColumnsMobile  int      `json:"product_grid_columns_mobile,omitempty"`
+	ProductGridColumnsDesktop int      `json:"product_grid_columns_desktop,omitempty"`
 }
 
 type CheckoutItemInput struct {

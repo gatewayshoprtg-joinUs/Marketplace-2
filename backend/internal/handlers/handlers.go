@@ -159,9 +159,11 @@ func (a *API) GetPublicStoreConfig(w http.ResponseWriter, r *http.Request) {
 		RoundUpKm:              st.RoundUpKm,
 		ProvisionalShippingIDR: st.ProvisionalShippingIDR,
 		RoutingConfigured:      a.routeProvider.IsConfigured(),
-		OperatingDays:          st.OperatingDays,
-		OperatingOpenTime:      st.OperatingOpenTime,
-		OperatingCloseTime:     st.OperatingCloseTime,
+		OperatingDays:             st.OperatingDays,
+		OperatingOpenTime:         st.OperatingOpenTime,
+		OperatingCloseTime:        st.OperatingCloseTime,
+		ProductGridColumnsMobile:  st.ProductGridColumnsMobile,
+		ProductGridColumnsDesktop: st.ProductGridColumnsDesktop,
 	})
 }
 
@@ -956,6 +958,12 @@ func (a *API) AdminUpdateStoreSettings(w http.ResponseWriter, r *http.Request) {
 	if strings.TrimSpace(st.OperatingCloseTime) != "" && !models.ValidateOperatingTime(st.OperatingCloseTime) {
 		writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Format jam tutup harus HH:MM (contoh 20:00).")
 		return
+	}
+	if st.ProductGridColumnsMobile < 1 || st.ProductGridColumnsMobile > 3 {
+		st.ProductGridColumnsMobile = 2
+	}
+	if st.ProductGridColumnsDesktop < 2 || st.ProductGridColumnsDesktop > 5 {
+		st.ProductGridColumnsDesktop = 4
 	}
 	updated, err := a.store.UpdateStoreSettings(r.Context(), st)
 	if err != nil {
