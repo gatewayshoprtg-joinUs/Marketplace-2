@@ -837,7 +837,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={() => setTab('overview')}
@@ -847,7 +847,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                   : 'Belum ada pembeli aktif di etalase saat ini'
               }
               aria-label={`Live pembeli aktif di toko: ${livePresence.activeBuyers}`}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs font-semibold transition-colors min-h-[40px] ${
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs font-semibold transition-colors min-h-[40px] whitespace-nowrap ${
                 livePresence.activeBuyers > 0
                   ? 'border-emerald-200/80 bg-emerald-50/70 text-emerald-800 hover:bg-emerald-50'
                   : 'border-zinc-200/80 bg-stone-50/80 text-zinc-700 hover:bg-stone-100'
@@ -870,7 +870,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
               <Users className="w-3.5 h-3.5 shrink-0 hidden sm:inline" />
               <span className="font-bold tabular-nums">{livePresence.activeBuyers}</span>
               <span className="hidden md:inline">pembeli aktif</span>
-              <span className="md:hidden">aktif</span>
+              <span className="hidden min-[390px]:inline md:hidden">aktif</span>
             </button>
 
             <button

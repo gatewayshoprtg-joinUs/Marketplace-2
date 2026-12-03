@@ -10,6 +10,7 @@ import {
   TrendingUp,
   Truck,
   Users,
+  Wallet,
 } from 'lucide-react';
 import {
   AdminDashboardSummary,
@@ -42,6 +43,15 @@ const PIPELINE_STAGES: { status: OrderStatus; label: string; barColor: string }[
   { status: 'dibatalkan', label: 'Dibatalkan', barColor: '#A64D5E' },
 ];
 
+const SHORT_DAY_ID = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+
+function toLocalDateKey(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
 export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
   summary,
   orders,
@@ -53,9 +63,10 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
   onQuickRestock,
   onOpenNewProduct,
 }) => {
-  const [chartMode, setChartMode] = useState<'pipeline' | 'revenue'>('pipeline');
+  const brand = accentColor || '#356B65';
   const [busyOrderId, setBusyOrderId] = useState<string | null>(null);
   const [busyProductId, setBusyProductId] = useState<string | null>(null);
+  const [selectedDayKey, setSelectedDayKey] = useState<string | null>(null);
 
   const metrics = useMemo(() => {
     const productCostMap: Record<string, number> = {};
@@ -96,6 +107,63 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
       completedOrders.length > 0
         ? Math.round(totalSales / completedOrders.length)
         : 0;
+
+    // Bangun seri 7 hari terakhir untuk diagram tren Omset vs Profit
+    const dailyBuckets: {
+      key: string;
+      shortLabel: string;
+      fullLabel: string;
+      revenue: number;
+      profit: number;
+      cost: number;
+      ordersCount: number;
+    }[] = [];
+    const bucketMap: Record<string, (typeof dailyBuckets)[number]> = {};
+    const now = new Date();
+    for (let offset = 6; offset >= 0; offset -= 1) {
+      const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - offset);
+      const key = toLocalDateKey(d);
+      const shortLabel = offset === 0 ? 'Hari ini' : SHORT_DAY_ID[d.getDay()];
+      const fullLabel = d.toLocaleDateString('id-ID', {
+        weekday: 'short',
+        day: 'numeric',
+        month: 'short',
+      });
+      const entry = {
+        key,
+        shortLabel,
+        fullLabel,
+        revenue: 0,
+        profit: 0,
+        cost: 0,
+        ordersCount: 0,
+      };
+      dailyBuckets.push(entry);
+      bucketMap[key] = entry;
+    }
+
+    completedOrders.forEach((ord) => {
+      const created = new Date(ord.created_at);
+      if (Number.isNaN(created.getTime())) return;
+      const key = toLocalDateKey(created);
+      const bucket = bucketMap[key];
+      if (!bucket) return;
+      const ordCost = (ord.items || []).reduce((itemAcc, it) => {
+        const unitCost =
+          it.cost_price_idr_snapshot ?? productCostMap[it.product_id] ?? 0;
+        return itemAcc + unitCost * it.quantity;
+      }, 0);
+      const ordProfit = ord.subtotal_idr - ordCost;
+      bucket.revenue += ord.total_cod_idr;
+      bucket.cost += ordCost;
+      bucket.profit += ordProfit;
+      bucket.ordersCount += 1;
+    });
+
+    const maxDailyBar = Math.max(
+      1,
+      ...dailyBuckets.map((b) => Math.max(b.revenue, Math.max(0, b.profit)))
+    );
 
     const pendingOrders = orders.filter(
       (o) =>
@@ -148,6 +216,8 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
       profitMarginPct,
       completedShippingRev,
       avgTicket,
+      dailyBuckets,
+      maxDailyBar,
       pendingOrders,
       pendingValue,
       activeDeliveries,
@@ -161,6 +231,73 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
       recentOrders,
     };
   }, [orders, products, summary]);
+
+  // Data cincin (Donut Chart) Komposisi Arus COD Selesai
+  const donutSegments = useMemo(() => {
+    const positiveProfit = Math.max(0, metrics.completedProfit);
+    const costSeg = Math.max(0, metrics.completedProductCost);
+    const shipSeg = Math.max(0, metrics.completedShippingRev);
+    const total = positiveProfit + costSeg + shipSeg;
+
+    const r = 54;
+    const circumference = 2 * Math.PI * r;
+
+    const items = [
+      {
+        id: 'profit',
+        label: 'Profit Bersih',
+        amount: metrics.completedProfit,
+        positiveAmount: positiveProfit,
+        color: brand,
+      },
+      {
+        id: 'cost',
+        label: 'Modal (HPP)',
+        amount: metrics.completedProductCost,
+        positiveAmount: costSeg,
+        color: '#CBD5E1',
+      },
+      {
+        id: 'shipping',
+        label: 'Ongkir Kurir',
+        amount: metrics.completedShippingRev,
+        positiveAmount: shipSeg,
+        color: '#5B7B99',
+      },
+    ];
+
+    let offset = 0;
+    const arcs = items.map((item) => {
+      const ratio = total > 0 ? item.positiveAmount / total : 0;
+      const length = ratio * circumference;
+      const arc = {
+        ...item,
+        pct: total > 0 ? Math.round(ratio * 100) : 0,
+        dashArray: `${length} ${Math.max(0, circumference - length)}`,
+        dashOffset: -offset,
+      };
+      offset += length;
+      return arc;
+    });
+
+    return { r, circumference, total, arcs };
+  }, [
+    metrics.completedProfit,
+    metrics.completedProductCost,
+    metrics.completedShippingRev,
+    brand,
+  ]);
+
+  const inspectedDay = useMemo(() => {
+    if (selectedDayKey) {
+      const found = metrics.dailyBuckets.find((b) => b.key === selectedDayKey);
+      if (found) return found;
+    }
+    const latestWithData = [...metrics.dailyBuckets]
+      .reverse()
+      .find((b) => b.ordersCount > 0);
+    return latestWithData || metrics.dailyBuckets[metrics.dailyBuckets.length - 1];
+  }, [metrics.dailyBuckets, selectedDayKey]);
 
   const handleConfirmPending = async (orderId: string) => {
     setBusyOrderId(orderId);
@@ -186,118 +323,143 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
     .sort((a, b) => b[1] - a[1]);
 
   return (
-    <div className="space-y-6">
-      {/* Live Indikator Pengunjung & Pembeli Aktif Real-Time */}
+    <div className="space-y-4 sm:space-y-5">
+      {/* 1. Indikator Pembeli Aktif Real-Time */}
       <section
         aria-label="Indikator pembeli aktif di toko"
-        className="rounded-xl bg-white border border-zinc-200/80 p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4"
+        className="rounded-xl bg-white border border-zinc-200/90 p-4 sm:p-5"
       >
-        <div className="flex items-start sm:items-center gap-3.5">
-          <div
-            className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border ${
-              activeBuyersCount > 0
-                ? 'border-emerald-200/80 bg-emerald-50/70 text-emerald-700'
-                : 'border-zinc-200/80 bg-stone-50 text-zinc-600'
-            }`}
-          >
-            <Users className="w-5 h-5" />
-          </div>
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <span
-                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
-                  livePresence?.connected
-                    ? 'bg-emerald-50/80 border-emerald-200/80 text-emerald-800'
-                    : 'bg-amber-50/80 border-amber-200/80 text-amber-800'
-                }`}
-              >
-                <span className="relative flex h-2 w-2" aria-hidden="true">
-                  {livePresence?.connected && (
-                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60" />
-                  )}
-                  <span
-                    className={`relative inline-flex h-2 w-2 rounded-full ${
-                      livePresence?.connected ? 'bg-emerald-500' : 'bg-amber-400'
-                    }`}
-                  />
-                </span>
-                <span>
-                  {livePresence?.connected ? 'Live Real-time' : 'Menghubungkan...'}
-                </span>
-              </span>
-              <span className="text-xs font-semibold text-zinc-500">
-                Pembeli Aktif di Toko
-              </span>
+        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3.5">
+          <div className="flex items-start sm:items-center gap-3.5 min-w-0">
+            <div
+              className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border ${
+                activeBuyersCount > 0
+                  ? 'border-emerald-200/80 bg-emerald-50/70 text-emerald-700'
+                  : 'border-zinc-200/80 bg-stone-50 text-zinc-600'
+              }`}
+            >
+              <Users className="w-5 h-5" />
             </div>
-            <div className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-              <span className="font-display text-2xl sm:text-3xl font-bold text-zinc-900 tabular-nums tracking-tight">
-                {activeBuyersCount}
-              </span>
-              <span className="text-sm font-medium text-zinc-700">
-                {activeBuyersCount === 0
-                  ? 'pengguna aktif · belum ada pembeli membuka etalase saat ini'
-                  : activeBuyersCount === 1
-                  ? 'pengguna aktif sedang membuka toko sekarang'
-                  : 'pengguna aktif sedang membuka toko bersamaan'}
-              </span>
-            </div>
-          </div>
-        </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 md:justify-end">
-          {activeRouteEntries.length > 0 ? (
-            activeRouteEntries.map(([routeKey, count]) => (
-              <span
-                key={routeKey}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200/80 bg-stone-50/80 px-2.5 py-1.5 text-xs font-medium text-zinc-700"
-              >
-                <span>{PRESENCE_ROUTE_LABELS[routeKey] || routeKey}</span>
-                <span className="rounded bg-white px-1.5 py-0.5 text-[11px] font-bold text-zinc-900 tabular-nums border border-zinc-200/70">
-                  {count}
+            <div className="min-w-0 space-y-1">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="inline-flex items-center gap-1.5 font-semibold text-zinc-700">
+                  <span className="relative flex h-2 w-2" aria-hidden="true">
+                    {livePresence?.connected && (
+                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60" />
+                    )}
+                    <span
+                      className={`relative inline-flex h-2 w-2 rounded-full ${
+                        livePresence?.connected ? 'bg-emerald-500' : 'bg-amber-400'
+                      }`}
+                    />
+                  </span>
+                  <span>
+                    {livePresence?.connected ? 'Live Real-time' : 'Menghubungkan...'}
+                  </span>
                 </span>
-              </span>
-            ))
-          ) : (
-            <span className="text-xs text-zinc-500">
-              Menghitung sesi pembeli yang sedang terhubung secara otomatis
-            </span>
-          )}
+                <span className="text-zinc-300" aria-hidden="true">·</span>
+                <span className="font-medium text-zinc-500">
+                  Pembeli Aktif di Etalase
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                <span className="font-display text-2xl sm:text-3xl font-bold text-zinc-900 tabular-nums tracking-tight">
+                  {activeBuyersCount}
+                </span>
+                <span className="text-xs sm:text-sm text-zinc-600">
+                  {activeBuyersCount === 0
+                    ? 'pengguna aktif · menunggu pembeli membuka etalase'
+                    : activeBuyersCount === 1
+                    ? 'pengguna aktif sedang membuka toko sekarang'
+                    : 'pengguna aktif sedang membuka toko bersamaan'}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div className="pt-3 border-t border-zinc-100 md:pt-0 md:border-t-0 md:border-l md:pl-5 md:max-w-md">
+            {activeRouteEntries.length > 0 ? (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-zinc-600">
+                {activeRouteEntries.map(([routeKey, count], idx) => (
+                  <span
+                    key={routeKey}
+                    className="inline-flex items-center gap-1.5 whitespace-nowrap"
+                  >
+                    {idx > 0 && (
+                      <span className="text-zinc-300 mr-1.5 hidden sm:inline" aria-hidden="true">
+                        ·
+                      </span>
+                    )}
+                    <span>{PRESENCE_ROUTE_LABELS[routeKey] || routeKey}</span>
+                    <strong className="font-mono font-bold text-zinc-900 tabular-nums">
+                      {count}
+                    </strong>
+                  </span>
+                ))}
+              </div>
+            ) : (
+              <p className="text-xs text-zinc-500">
+                Rincian halaman aktif muncul otomatis saat pembeli menelusuri toko
+              </p>
+            )}
+          </div>
         </div>
       </section>
 
-      {/* Baris 1: Strip 4 KPI Utama */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
-        <div className="rounded-xl bg-white border border-zinc-200 p-4 flex flex-col justify-between gap-2.5 sm:gap-3">
+      {/* 2. Ringkasan 4 Metrik Utama (Rapi 1 -> 2 -> 4 kolom) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5 sm:gap-4">
+        <div className="rounded-xl bg-white border border-zinc-200/90 p-4 flex flex-col justify-between gap-2.5">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-zinc-500">
-              Omset &amp; Profit COD Selesai
+              Total Omset COD
             </span>
-            <TrendingUp className="w-4 h-4 text-teal-800 shrink-0" />
+            <TrendingUp className="w-4 h-4 shrink-0" style={{ color: brand }} />
           </div>
           <div>
-            <p className="font-display text-xl sm:text-2xl font-bold text-zinc-900 tabular-nums tracking-tight break-words">
+            <p className="font-display text-xl sm:text-2xl font-bold text-zinc-900 tabular-nums tracking-tight">
               {formatRupiah(metrics.totalSales)}
             </p>
-            <p className="text-xs font-semibold text-teal-800 mt-1 font-mono tabular-nums">
-              Profit: {metrics.completedProfit >= 0 ? '+' : ''}
-              {formatRupiah(metrics.completedProfit)} ({metrics.profitMarginPct}%)
-            </p>
-            <p className="text-[11px] text-zinc-500 mt-0.5 tabular-nums">
-              {metrics.completedCount} transaksi · Rata-rata{' '}
+            <p className="text-xs text-zinc-500 mt-1 tabular-nums">
+              {metrics.completedCount} selesai · Rata-rata{' '}
               {formatRupiah(metrics.avgTicket)}
             </p>
           </div>
         </div>
 
-        <div className="rounded-xl bg-white border border-zinc-200 p-4 flex flex-col justify-between gap-3">
+        <div className="rounded-xl bg-white border border-zinc-200/90 p-4 flex flex-col justify-between gap-2.5">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-zinc-500">
-              Perlu Konfirmasi Toko
+              Profit Bersih Produk
+            </span>
+            <Wallet className="w-4 h-4 shrink-0" style={{ color: brand }} />
+          </div>
+          <div>
+            <p
+              className={`font-display text-xl sm:text-2xl font-bold tabular-nums tracking-tight ${
+                metrics.completedProfit >= 0 ? 'text-zinc-900' : 'text-rose-700'
+              }`}
+            >
+              {metrics.completedProfit >= 0 ? '+' : ''}
+              {formatRupiah(metrics.completedProfit)}
+            </p>
+            <p className="text-xs text-zinc-500 mt-1 tabular-nums">
+              Margin <strong className="text-zinc-800">{metrics.profitMarginPct}%</strong>{' '}
+              · HPP {formatRupiah(metrics.completedProductCost)}
+            </p>
+          </div>
+        </div>
+
+        <div className="rounded-xl bg-white border border-zinc-200/90 p-4 flex flex-col justify-between gap-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-zinc-500">
+              Perlu Konfirmasi
             </span>
             <Clock className="w-4 h-4 text-amber-600 shrink-0" />
           </div>
           <div>
-            <p className="font-display text-2xl font-bold text-zinc-900 tabular-nums tracking-tight">
+            <p className="font-display text-xl sm:text-2xl font-bold text-zinc-900 tabular-nums tracking-tight">
               {summary?.pending_orders_count ?? metrics.pendingOrders.length}{' '}
               <span className="text-sm font-medium text-zinc-500">pesanan</span>
             </p>
@@ -307,100 +469,322 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
           </div>
         </div>
 
-        <div className="rounded-xl bg-white border border-zinc-200 p-4 flex flex-col justify-between gap-3">
+        <div className="rounded-xl bg-white border border-zinc-200/90 p-4 flex flex-col justify-between gap-2.5">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-zinc-500">
-              Pengantaran Aktif
+              Kurir &amp; Katalog Stok
             </span>
-            <Truck className="w-4 h-4 text-sky-700 shrink-0" />
-          </div>
-          <div>
-            <p className="font-display text-2xl font-bold text-zinc-900 tabular-nums tracking-tight">
-              {summary?.active_orders_count ?? metrics.activeDeliveries.length}{' '}
-              <span className="text-sm font-medium text-zinc-500">berjalan</span>
-            </p>
-            <p className="text-xs text-zinc-500 mt-1">
-              Dikonfirmasi, disiapkan &amp; kurir
-            </p>
-          </div>
-        </div>
-
-        <div className="rounded-xl bg-white border border-zinc-200 p-4 flex flex-col justify-between gap-3">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-zinc-500">
-              Katalog &amp; Stok Menipis
-            </span>
-            <Package
+            <Truck
               className={`w-4 h-4 shrink-0 ${
                 metrics.lowStockProducts.length > 0
                   ? 'text-rose-700'
-                  : 'text-zinc-500'
+                  : 'text-sky-700'
               }`}
             />
           </div>
           <div>
-            <p className="font-display text-2xl font-bold text-zinc-900 tabular-nums tracking-tight">
-              {metrics.activeProductsCount}{' '}
-              <span className="text-sm font-medium text-zinc-500">
-                / {metrics.totalProductsCount} produk aktif
-              </span>
+            <p className="font-display text-xl sm:text-2xl font-bold text-zinc-900 tabular-nums tracking-tight">
+              {summary?.active_orders_count ?? metrics.activeDeliveries.length}{' '}
+              <span className="text-sm font-medium text-zinc-500">diantar</span>
             </p>
-            <p
-              className={`text-xs mt-1 font-medium tabular-nums ${
-                metrics.lowStockProducts.length > 0
-                  ? 'text-rose-700'
-                  : 'text-teal-800'
-              }`}
-            >
-              {metrics.lowStockProducts.length > 0
-                ? `${metrics.lowStockProducts.length} produk stok ≤ 5`
-                : 'Semua stok aman (> 5)'}
+            <p className="text-xs text-zinc-500 mt-1 tabular-nums">
+              {metrics.activeProductsCount}/{metrics.totalProductsCount} aktif ·{' '}
+              <span
+                className={
+                  metrics.lowStockProducts.length > 0
+                    ? 'font-semibold text-rose-700'
+                    : 'text-zinc-600'
+                }
+              >
+                {metrics.lowStockProducts.length > 0
+                  ? `${metrics.lowStockProducts.length} stok tipis`
+                  : 'Stok aman'}
+              </span>
             </p>
           </div>
         </div>
       </div>
 
-      {/* Baris 2: Grafik Analitik + Antrean Tindakan Prioritas */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-        {/* Kiri (7 kol): Grafik Distribusi Pesanan & Komposisi Pendapatan */}
-        <section className="lg:col-span-7 rounded-xl bg-white border border-zinc-200 p-4 sm:p-5 flex flex-col justify-between gap-5">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-zinc-100 pb-4">
+      {/* 3. Diagram Profit & Arus Pendapatan (7 kol) + Alur Status Pesanan (5 kol) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-stretch">
+        {/* Kiri (7 kol): Widget Diagram Profit & Tren Laba */}
+        <section
+          aria-label="Diagram profit dan pendapatan"
+          className="lg:col-span-7 rounded-xl bg-white border border-zinc-200/90 p-4 sm:p-5 flex flex-col justify-between gap-4"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
               <h2 className="font-display text-base font-bold text-zinc-900">
-                Analitik Alur Pesanan &amp; Pendapatan COD
+                Diagram Profit &amp; Komposisi COD
               </h2>
               <p className="text-xs text-zinc-500 mt-0.5">
-                Ringkasan volume transaksi dan nilai barang vs ongkir rute
+                Perbandingan laba bersih, modal barang (HPP), ongkir &amp; tren 7 hari
               </p>
             </div>
-            <div className="grid grid-cols-2 sm:inline-flex items-center gap-1 rounded-lg bg-stone-200/70 p-1 w-full sm:w-auto">
-              <button
-                type="button"
-                onClick={() => setChartMode('pipeline')}
-                className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 min-h-[38px] sm:min-h-0 ${
-                  chartMode === 'pipeline'
-                    ? 'bg-white text-zinc-900 shadow-xs'
-                    : 'text-zinc-600 hover:text-zinc-900'
+            <button
+              type="button"
+              onClick={() => onNavigateTab('orders')}
+              className="inline-flex items-center gap-1 text-xs font-semibold hover:underline self-start sm:self-auto whitespace-nowrap"
+              style={{ color: brand }}
+            >
+              <span>Rincian Pesanan</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          {/* Strip 3 Angka Kunci dengan Pembatas Hairline */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-zinc-200/80 border-y border-zinc-200/80 py-3 gap-y-2.5 sm:gap-y-0">
+            <div className="sm:pr-4">
+              <p className="text-[11px] font-medium text-zinc-500">Laba Bersih</p>
+              <p
+                className={`font-mono text-base sm:text-lg font-bold tabular-nums mt-0.5 ${
+                  metrics.completedProfit >= 0 ? 'text-zinc-900' : 'text-rose-700'
                 }`}
               >
-                Status Pesanan
-              </button>
-              <button
-                type="button"
-                onClick={() => setChartMode('revenue')}
-                className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 min-h-[38px] sm:min-h-0 ${
-                  chartMode === 'revenue'
-                    ? 'bg-white text-zinc-900 shadow-xs'
-                    : 'text-zinc-600 hover:text-zinc-900'
-                }`}
-              >
-                Produk vs Ongkir
-              </button>
+                {metrics.completedProfit >= 0 ? '+' : ''}
+                {formatRupiah(metrics.completedProfit)}
+              </p>
+            </div>
+            <div className="pt-2.5 sm:pt-0 sm:px-4">
+              <p className="text-[11px] font-medium text-zinc-500">
+                Penjualan Barang
+              </p>
+              <p className="font-mono text-base sm:text-lg font-bold text-zinc-900 tabular-nums mt-0.5">
+                {formatRupiah(metrics.completedProductRev)}
+              </p>
+            </div>
+            <div className="pt-2.5 sm:pt-0 sm:pl-4">
+              <p className="text-[11px] font-medium text-zinc-500">
+                Modal HPP · Ongkir
+              </p>
+              <p className="font-mono text-xs sm:text-[13px] font-semibold text-zinc-700 tabular-nums mt-1">
+                {formatRupiah(metrics.completedProductCost)} ·{' '}
+                {formatRupiah(metrics.completedShippingRev)}
+              </p>
             </div>
           </div>
 
-          {chartMode === 'pipeline' ? (
-            <div className="space-y-3.5 flex-1 flex flex-col justify-center">
+          {/* Dua Diagram Berdampingan di Desktop, Bertumpuk Rapi di Ponsel */}
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-center pt-1">
+            {/* Diagram 1: Donut Komposisi Profit */}
+            <div className="md:col-span-5 flex flex-col items-center gap-3.5">
+              <div className="relative flex items-center justify-center w-[144px] h-[144px]">
+                <svg
+                  viewBox="0 0 140 140"
+                  className="w-full h-full -rotate-90"
+                  role="img"
+                  aria-label="Diagram komposisi profit, modal barang, dan ongkir"
+                >
+                  <circle
+                    cx="70"
+                    cy="70"
+                    r={donutSegments.r}
+                    fill="none"
+                    stroke="#F1F5F9"
+                    strokeWidth="16"
+                  />
+                  {donutSegments.total > 0 &&
+                    donutSegments.arcs.map((arc) =>
+                      arc.positiveAmount > 0 ? (
+                        <circle
+                          key={arc.id}
+                          cx="70"
+                          cy="70"
+                          r={donutSegments.r}
+                          fill="none"
+                          stroke={arc.color}
+                          strokeWidth="16"
+                          strokeDasharray={arc.dashArray}
+                          strokeDashoffset={arc.dashOffset}
+                        />
+                      ) : null
+                    )}
+                </svg>
+                <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-3">
+                  <span className="text-[10px] font-semibold text-zinc-500 uppercase tracking-wider">
+                    Margin
+                  </span>
+                  <span className="font-display text-lg font-bold text-zinc-900 tabular-nums leading-tight">
+                    {metrics.profitMarginPct}%
+                  </span>
+                </div>
+              </div>
+
+              <div className="w-full space-y-1.5 text-xs">
+                {donutSegments.arcs.map((arc) => (
+                  <div
+                    key={arc.id}
+                    className="flex items-center justify-between gap-2"
+                  >
+                    <span className="inline-flex items-center gap-2 text-zinc-600 min-w-0">
+                      <span
+                        className="w-2.5 h-2.5 rounded-xs shrink-0"
+                        style={{ backgroundColor: arc.color }}
+                      />
+                      <span className="truncate">{arc.label}</span>
+                    </span>
+                    <span className="font-mono font-semibold text-zinc-900 tabular-nums shrink-0">
+                      {arc.pct}%
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Diagram 2: Grafik Batang Tren Profit 7 Hari */}
+            <div className="md:col-span-7 md:border-l md:border-zinc-100 md:pl-5 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-zinc-700">
+                  Tren 7 Hari Terakhir
+                </span>
+                <div className="flex items-center gap-3 text-[11px] text-zinc-500">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-xs bg-zinc-200 inline-block" />
+                    Omset
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span
+                      className="w-2.5 h-2.5 rounded-xs inline-block"
+                      style={{ backgroundColor: brand }}
+                    />
+                    Profit
+                  </span>
+                </div>
+              </div>
+
+              {inspectedDay && (
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg bg-stone-50/90 px-3 py-2 text-xs">
+                  <span className="font-semibold text-zinc-800">
+                    {inspectedDay.fullLabel}
+                  </span>
+                  <span className="font-mono tabular-nums text-zinc-600">
+                    Omset <strong className="text-zinc-900">{formatRupiah(inspectedDay.revenue)}</strong>
+                    {' · '}
+                    Profit{' '}
+                    <strong
+                      className={
+                        inspectedDay.profit >= 0 ? 'text-teal-800' : 'text-rose-700'
+                      }
+                    >
+                      {inspectedDay.profit >= 0 ? '+' : ''}
+                      {formatRupiah(inspectedDay.profit)}
+                    </strong>
+                  </span>
+                </div>
+              )}
+
+              <div className="w-full pt-1">
+                <svg
+                  viewBox="0 0 350 142"
+                  className="w-full h-[142px] overflow-visible"
+                  role="img"
+                  aria-label="Grafik batang omset dan profit 7 hari terakhir"
+                >
+                  {[24, 62, 100].map((yPos) => (
+                    <line
+                      key={yPos}
+                      x1="0"
+                      y1={yPos}
+                      x2="350"
+                      y2={yPos}
+                      stroke="#E4E4E7"
+                      strokeDasharray="3 3"
+                      strokeWidth="1"
+                    />
+                  ))}
+
+                  {metrics.dailyBuckets.map((day, idx) => {
+                    const slotW = 50;
+                    const xCenter = idx * slotW + slotW / 2;
+                    const chartBottom = 114;
+                    const maxBarH = 92;
+                    const revH =
+                      day.revenue > 0
+                        ? Math.max(6, Math.round((day.revenue / metrics.maxDailyBar) * maxBarH))
+                        : 3;
+                    const profVal = Math.max(0, day.profit);
+                    const profH =
+                      profVal > 0
+                        ? Math.max(6, Math.round((profVal / metrics.maxDailyBar) * maxBarH))
+                        : day.ordersCount > 0
+                        ? 3
+                        : 0;
+                    const isSelected = inspectedDay?.key === day.key;
+
+                    return (
+                      <g
+                        key={day.key}
+                        className="cursor-pointer"
+                        onClick={() => setSelectedDayKey(day.key)}
+                        onMouseEnter={() => setSelectedDayKey(day.key)}
+                      >
+                        <rect
+                          x={idx * slotW + 2}
+                          y={8}
+                          width={slotW - 4}
+                          height={128}
+                          rx="6"
+                          fill={isSelected ? '#F4F4F5' : 'transparent'}
+                        />
+                        {/* Batang Omset */}
+                        <rect
+                          x={xCenter - 13}
+                          y={chartBottom - revH}
+                          width="11"
+                          height={revH}
+                          rx="3"
+                          fill={day.revenue > 0 ? '#D4D4D8' : '#F4F4F5'}
+                        />
+                        {/* Batang Profit */}
+                        <rect
+                          x={xCenter + 2}
+                          y={chartBottom - (profH || 3)}
+                          width="11"
+                          height={profH || 3}
+                          rx="3"
+                          fill={
+                            day.profit < 0
+                              ? '#BE123C'
+                              : profH > 0
+                              ? brand
+                              : '#E4E4E7'
+                          }
+                        />
+                        <text
+                          x={xCenter}
+                          y="132"
+                          textAnchor="middle"
+                          fontSize="10"
+                          fontWeight={isSelected ? '700' : '500'}
+                          fill={isSelected ? '#18181B' : '#71717A'}
+                        >
+                          {day.shortLabel}
+                        </text>
+                      </g>
+                    );
+                  })}
+                </svg>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Kanan (5 kol): Status Pesanan (Pipeline COD) */}
+        <section
+          aria-label="Alur status pesanan"
+          className="lg:col-span-5 rounded-xl bg-white border border-zinc-200/90 p-4 sm:p-5 flex flex-col justify-between gap-4"
+        >
+          <div className="space-y-4">
+            <div className="border-b border-zinc-100 pb-3">
+              <h2 className="font-display text-base font-bold text-zinc-900">
+                Alur Status Pesanan
+              </h2>
+              <p className="text-xs text-zinc-500 mt-0.5">
+                Distribusi transaksi aktif hingga selesai COD
+              </p>
+            </div>
+
+            <div className="space-y-3">
               {metrics.stageStats.map((st) => {
                 const widthPct =
                   st.count === 0
@@ -409,17 +793,17 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
                 return (
                   <div key={st.status} className="space-y-1">
                     <div className="flex items-center justify-between text-xs gap-2">
-                      <span className="font-medium text-zinc-700">
+                      <span className="font-medium text-zinc-700 truncate">
                         {st.label}
                       </span>
-                      <span className="font-mono tabular-nums text-zinc-600">
-                        <strong className="text-zinc-900">{st.count}</strong>{' '}
-                        pesanan · {formatRupiah(st.totalIdr)}
+                      <span className="font-mono tabular-nums text-zinc-600 shrink-0">
+                        <strong className="text-zinc-900">{st.count}</strong> ·{' '}
+                        {formatRupiah(st.totalIdr)}
                       </span>
                     </div>
-                    <div className="h-2.5 w-full rounded-md bg-stone-100 overflow-hidden">
+                    <div className="h-2 w-full rounded-full bg-stone-100 overflow-hidden">
                       <div
-                        className="h-full rounded-md transition-all duration-300"
+                        className="h-full rounded-full transition-all duration-300"
                         style={{
                           width: `${widthPct}%`,
                           backgroundColor: st.barColor,
@@ -430,144 +814,39 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
                 );
               })}
             </div>
-          ) : (
-            <div className="space-y-5 flex-1 flex flex-col justify-center">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <div className="rounded-lg bg-stone-50 border border-zinc-200/80 p-3.5 space-y-1">
-                  <p className="text-xs font-medium text-zinc-500">
-                    Nilai Barang Terjual (Selesai)
-                  </p>
-                  <p className="font-display text-lg font-bold text-zinc-900 font-mono tabular-nums">
-                    {formatRupiah(metrics.completedProductRev)}
-                  </p>
-                  <p className="text-xs text-zinc-500 tabular-nums">
-                    Modal (HPP): {formatRupiah(metrics.completedProductCost)}
-                  </p>
-                </div>
-                <div className="rounded-lg bg-teal-50/70 border border-teal-200/80 p-3.5 space-y-1">
-                  <p className="text-xs font-medium text-teal-900">
-                    Profit Bersih Produk (Laba)
-                  </p>
-                  <p
-                    className={`font-display text-lg font-bold font-mono tabular-nums ${
-                      metrics.completedProfit >= 0
-                        ? 'text-teal-800'
-                        : 'text-rose-700'
-                    }`}
-                  >
-                    {metrics.completedProfit >= 0 ? '+' : ''}
-                    {formatRupiah(metrics.completedProfit)}
-                  </p>
-                  <p className="text-xs text-teal-800 tabular-nums">
-                    Margin laba {metrics.profitMarginPct}% dari penjualan produk
-                  </p>
-                </div>
-              </div>
+          </div>
 
-              <div className="rounded-lg bg-stone-50 border border-zinc-200/80 p-3.5 flex items-center justify-between gap-3">
-                <div>
-                  <p className="text-xs font-medium text-zinc-500">
-                    Pendapatan Ongkir Kurir (Selesai)
-                  </p>
-                  <p className="text-[11px] text-zinc-500 tabular-nums">
-                    {metrics.totalSales > 0
-                      ? `${Math.round(
-                          (metrics.completedShippingRev / metrics.totalSales) * 100
-                        )}% dari total COD`
-                      : 'Belum ada transaksi selesai'}
-                  </p>
-                </div>
-                <p className="font-display text-lg font-bold text-zinc-900 font-mono tabular-nums">
-                  {formatRupiah(metrics.completedShippingRev)}
-                </p>
-              </div>
-
-              {/* SVG Komposisi Horizontal */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between text-xs text-zinc-600">
-                  <span>Proporsi Pendapatan COD Selesai</span>
-                  <span className="font-mono font-semibold text-zinc-900 tabular-nums">
-                    {formatRupiah(metrics.totalSales)}
-                  </span>
-                </div>
-                <svg
-                  viewBox="0 0 400 20"
-                  className="w-full h-5 rounded-md overflow-hidden bg-stone-100"
-                  role="img"
-                  aria-label="Komposisi pendapatan barang dan ongkir"
-                >
-                  {metrics.totalSales > 0 && (
-                    <>
-                      <rect
-                        x="0"
-                        y="0"
-                        width={
-                          (metrics.completedProductRev / metrics.totalSales) * 400
-                        }
-                        height="20"
-                        fill={accentColor || '#356B65'}
-                      />
-                      <rect
-                        x={
-                          (metrics.completedProductRev / metrics.totalSales) * 400
-                        }
-                        y="0"
-                        width={
-                          (metrics.completedShippingRev / metrics.totalSales) * 400
-                        }
-                        height="20"
-                        fill="#3F4752"
-                      />
-                    </>
-                  )}
-                </svg>
-                <div className="flex items-center gap-5 text-xs text-zinc-600 pt-1">
-                  <span className="inline-flex items-center gap-1.5">
-                    <span
-                      className="w-2.5 h-2.5 rounded-xs inline-block"
-                      style={{ backgroundColor: accentColor || '#356B65' }}
-                    />
-                    Penjualan Produk
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-xs inline-block bg-slate-600" />
-                    Ongkir Pengantaran
-                  </span>
-                </div>
-              </div>
-            </div>
-          )}
-
-          <div className="pt-3 border-t border-zinc-100 flex items-center justify-between text-xs">
-            <span className="text-zinc-500">
-              Total pesanan tercatat: <strong className="text-zinc-800 tabular-nums">{orders.length}</strong>
+          <div className="pt-3 border-t border-zinc-100 flex items-center justify-between text-xs gap-2">
+            <span className="text-zinc-500 tabular-nums">
+              Total tercatat: <strong className="text-zinc-800">{orders.length}</strong> pesanan
             </span>
             <button
               type="button"
               onClick={() => onNavigateTab('orders')}
-              className="inline-flex items-center gap-1 font-semibold text-teal-800 hover:underline whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1 font-semibold hover:underline whitespace-nowrap shrink-0"
+              style={{ color: brand }}
             >
-              <span>Kelola Semua Pesanan</span>
+              <span>Kelola Pesanan</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>
         </section>
+      </div>
 
-        {/* Kanan (5 kol): Antrean Tindakan Cepat (Pesanan Menunggu & Restok Stok Menipis) */}
-        <section className="lg:col-span-5 rounded-xl bg-white border border-zinc-200 p-4 sm:p-5 flex flex-col justify-between gap-4">
+      {/* 4. Tindakan Prioritas Penjual (6 kol) + Produk Terlaris (6 kol) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-stretch">
+        <section className="lg:col-span-6 rounded-xl bg-white border border-zinc-200/90 p-4 sm:p-5 flex flex-col justify-between gap-4">
           <div className="space-y-4">
-            <div className="flex items-center justify-between gap-2 border-b border-zinc-100 pb-3">
-              <div>
-                <h2 className="font-display text-base font-bold text-zinc-900">
-                  Tindakan Prioritas Penjual
-                </h2>
-                <p className="text-xs text-zinc-500 mt-0.5">
-                  Konfirmasi pesanan masuk &amp; isi ulang stok kritis
-                </p>
-              </div>
+            <div className="border-b border-zinc-100 pb-3">
+              <h2 className="font-display text-base font-bold text-zinc-900">
+                Tindakan Prioritas Penjual
+              </h2>
+              <p className="text-xs text-zinc-500 mt-0.5">
+                Konfirmasi pesanan masuk &amp; isi ulang stok kritis
+              </p>
             </div>
 
-            {/* Bagian 1: Pesanan Perlu Konfirmasi */}
+            {/* Antrean Pesanan Menunggu */}
             <div className="space-y-2">
               <div className="flex items-center justify-between text-xs">
                 <span className="font-semibold text-zinc-700">
@@ -577,8 +856,8 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
                   <button
                     type="button"
                     onClick={() => onNavigateTab('orders')}
-                    className="text-xs font-semibold hover:underline"
-                    style={{ color: accentColor || '#356B65' }}
+                    className="text-xs font-semibold hover:underline whitespace-nowrap"
+                    style={{ color: brand }}
                   >
                     Lihat semua
                   </button>
@@ -586,18 +865,18 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
               </div>
 
               {metrics.pendingOrders.length === 0 ? (
-                <div className="rounded-lg bg-stone-50 border border-zinc-200/70 px-3.5 py-3 flex items-center gap-2.5 text-xs text-zinc-600">
+                <div className="flex items-center gap-2 py-2.5 text-xs text-zinc-600 border-y border-zinc-100">
                   <CheckCircle2 className="w-4 h-4 text-teal-800 shrink-0" />
                   <span>Semua pesanan masuk sudah dikonfirmasi.</span>
                 </div>
               ) : (
-                <div className="divide-y divide-zinc-100 rounded-lg border border-zinc-200">
+                <div className="divide-y divide-zinc-100 border-y border-zinc-100">
                   {metrics.pendingOrders.slice(0, 3).map((ord) => (
                     <div
                       key={ord.id}
-                      className="p-3 flex items-center justify-between gap-3"
+                      className="py-2.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5"
                     >
-                      <div className="min-w-0">
+                      <div className="min-w-0 flex-1">
                         <p className="font-mono text-xs font-bold text-zinc-900 truncate">
                           {ord.order_number}
                         </p>
@@ -612,8 +891,8 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
                         type="button"
                         disabled={busyOrderId === ord.id}
                         onClick={() => handleConfirmPending(ord.id)}
-                        style={{ backgroundColor: accentColor || '#356B65' }}
-                        className="rounded-lg px-3 py-1.5 text-xs font-semibold text-white hover:opacity-95 disabled:opacity-50 whitespace-nowrap shrink-0 min-h-[34px]"
+                        style={{ backgroundColor: brand }}
+                        className="rounded-lg px-3 py-1.5 text-xs font-semibold text-white hover:opacity-95 disabled:opacity-50 whitespace-nowrap shrink-0 min-h-[36px]"
                       >
                         {busyOrderId === ord.id ? 'Memproses...' : 'Konfirmasi'}
                       </button>
@@ -623,17 +902,18 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
               )}
             </div>
 
-            {/* Bagian 2: Stok Menipis & Restok Kilat */}
+            {/* Antrean Stok Menipis */}
             <div className="space-y-2 pt-1">
-              <div className="flex items-center justify-between text-xs">
+              <div className="flex items-center justify-between text-xs gap-2">
                 <span className="font-semibold text-zinc-700 inline-flex items-center gap-1.5">
-                  <AlertTriangle className="w-3.5 h-3.5 text-rose-700" />
+                  <AlertTriangle className="w-3.5 h-3.5 text-rose-700 shrink-0" />
                   <span>Stok Menipis ≤ 5 ({metrics.lowStockProducts.length})</span>
                 </span>
                 <button
                   type="button"
                   onClick={onOpenNewProduct}
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-teal-800 hover:underline"
+                  className="inline-flex items-center gap-1 text-xs font-semibold hover:underline whitespace-nowrap shrink-0"
+                  style={{ color: brand }}
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>Produk Baru</span>
@@ -641,267 +921,271 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
               </div>
 
               {metrics.lowStockProducts.length === 0 ? (
-                <div className="rounded-lg bg-stone-50 border border-zinc-200/70 px-3.5 py-3 text-xs text-zinc-600">
+                <div className="py-2.5 text-xs text-zinc-600 border-y border-zinc-100">
                   Tidak ada produk dengan stok kritis saat ini.
                 </div>
               ) : (
-                <div className="divide-y divide-zinc-100 rounded-lg border border-zinc-200">
+                <div className="divide-y divide-zinc-100 border-y border-zinc-100">
                   {metrics.lowStockProducts.slice(0, 3).map((prod) => {
                     const isVarProd = hasProductVariants(prod);
                     const totalStock = getProductTotalStock(prod);
                     return (
-                    <div
-                      key={prod.id}
-                      className="p-3 flex items-center justify-between gap-2"
-                    >
-                      <div className="min-w-0">
-                        <p className="text-xs font-semibold text-zinc-900 truncate">
-                          {prod.name}
-                        </p>
-                        <p className="text-xs text-rose-700 font-mono tabular-nums">
-                          Sisa {totalStock} {prod.unit}
-                          {isVarProd ? ' · Multi varian' : ''}
-                        </p>
+                      <div
+                        key={prod.id}
+                        className="py-2.5 flex items-center justify-between gap-2.5"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-semibold text-zinc-900 truncate">
+                            {prod.name}
+                          </p>
+                          <p className="text-xs text-rose-700 font-mono tabular-nums">
+                            Sisa {totalStock} {prod.unit}
+                            {isVarProd ? ' · Multi varian' : ''}
+                          </p>
+                        </div>
+                        {isVarProd ? (
+                          <button
+                            type="button"
+                            onClick={() => onNavigateTab('products')}
+                            className="rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1.5 text-xs font-semibold text-teal-900 hover:bg-teal-100 whitespace-nowrap shrink-0 min-h-[36px]"
+                          >
+                            Atur Varian
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={busyProductId === prod.id}
+                            onClick={() => handleRestock(prod, 10)}
+                            className="rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-zinc-800 hover:bg-stone-50 disabled:opacity-50 whitespace-nowrap shrink-0 min-h-[36px] font-mono tabular-nums"
+                          >
+                            {busyProductId === prod.id ? '...' : '+10 Stok'}
+                          </button>
+                        )}
                       </div>
-                      {isVarProd ? (
-                        <button
-                          type="button"
-                          onClick={() => onNavigateTab('products')}
-                          className="rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1.5 text-xs font-semibold text-teal-900 hover:bg-teal-100 whitespace-nowrap shrink-0 min-h-[34px]"
-                        >
-                          Atur Varian
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={busyProductId === prod.id}
-                          onClick={() => handleRestock(prod, 10)}
-                          className="rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-zinc-800 hover:bg-stone-50 disabled:opacity-50 whitespace-nowrap shrink-0 min-h-[34px] font-mono tabular-nums"
-                        >
-                          {busyProductId === prod.id ? '...' : '+10 Stok'}
-                        </button>
-                      )}
-                    </div>
-                  );
+                    );
                   })}
                 </div>
               )}
             </div>
           </div>
 
-          <div className="pt-3 border-t border-zinc-100 flex items-center justify-between text-xs">
-            <span className="text-zinc-500">Perlu ubah harga atau foto produk?</span>
+          <div className="pt-3 border-t border-zinc-100 flex items-center justify-between text-xs gap-2">
+            <span className="text-zinc-500 truncate">
+              Kelola harga, foto, atau varian produk
+            </span>
             <button
               type="button"
               onClick={() => onNavigateTab('products')}
-              className="inline-flex items-center gap-1 font-semibold text-teal-800 hover:underline whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1 font-semibold hover:underline whitespace-nowrap shrink-0"
+              style={{ color: brand }}
             >
               <span>Buka Inventaris</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>
         </section>
-      </div>
 
-      {/* Baris 3: Tabel Pesanan Terbaru + Produk Terlaris */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <section className="lg:col-span-7 rounded-xl bg-white border border-zinc-200 overflow-hidden">
-          <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3.5 sm:py-4 border-b border-zinc-200">
-            <div className="min-w-0">
-              <h2 className="font-display text-base font-bold text-zinc-900">
-                Transaksi COD Terbaru
-              </h2>
-              <p className="text-xs text-zinc-500">
-                5 pesanan terakhir dari pembeli kabupaten
-              </p>
+        <section className="lg:col-span-6 rounded-xl bg-white border border-zinc-200/90 overflow-hidden flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3.5 sm:py-4 border-b border-zinc-100">
+              <div className="min-w-0">
+                <h2 className="font-display text-base font-bold text-zinc-900">
+                  Produk Terlaris
+                </h2>
+                <p className="text-xs text-zinc-500">
+                  5 produk dengan penjualan tertinggi
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigateTab('products')}
+                className="text-xs font-semibold hover:underline whitespace-nowrap shrink-0"
+                style={{ color: brand }}
+              >
+                Kelola Stok
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => onNavigateTab('orders')}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs font-semibold text-zinc-700 hover:bg-stone-50 whitespace-nowrap shrink-0 min-h-[38px]"
-            >
-              <ShoppingBag className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Semua Pesanan</span>
-              <span className="sm:hidden">Semua</span>
-            </button>
-          </div>
 
-          {metrics.recentOrders.length === 0 ? (
-            <div className="p-8 text-center text-xs text-zinc-500">
-              Belum ada pesanan masuk. Pesanan baru akan langsung tampil di tabel ini.
-            </div>
-          ) : (
-            <>
-              {/* Daftar Kartu Mobile */}
-              <div className="md:hidden divide-y divide-zinc-100">
-                {metrics.recentOrders.map((ord) => {
-                  const meta = ORDER_STATUS_META[ord.status] || {
-                    label: ord.status,
-                    colorClass: 'text-zinc-700 bg-stone-100 border-zinc-200',
-                  };
+            {metrics.topProducts.length === 0 ? (
+              <div className="p-8 text-center text-xs text-zinc-500">
+                Belum ada produk di katalog toko.
+              </div>
+            ) : (
+              <div className="divide-y divide-zinc-100">
+                {metrics.topProducts.map((p) => {
+                  const sold = p.sold_count || 0;
+                  const barPct = Math.max(6, Math.round((sold / metrics.maxSold) * 100));
                   return (
-                    <button
-                      key={ord.id}
-                      type="button"
-                      onClick={() => onNavigateTab('orders')}
-                      className="w-full text-left px-4 py-3.5 hover:bg-stone-50 transition-colors space-y-1.5"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono text-xs font-bold text-zinc-900 truncate">
-                          {ord.order_number}
-                        </span>
-                        <span
-                          className={`inline-block rounded-md border px-2 py-0.5 text-[10px] font-semibold shrink-0 ${meta.colorClass}`}
-                        >
-                          {meta.label}
-                        </span>
+                    <div key={p.id} className="px-4 sm:px-5 py-3 flex items-center gap-3">
+                      <div className="h-10 w-10 rounded-lg border border-zinc-200 bg-stone-50 overflow-hidden shrink-0 flex items-center justify-center">
+                        {p.image_url ? (
+                          <img
+                            src={p.image_url}
+                            alt={p.name}
+                            referrerPolicy="no-referrer"
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          <Package className="w-4 h-4 text-zinc-400" />
+                        )}
                       </div>
-                      <div className="flex items-center justify-between gap-2 text-xs">
-                        <span className="font-semibold text-zinc-800 truncate">
-                          {ord.recipient_name} · Kec. {ord.district}
-                        </span>
-                        <span className="font-mono font-bold text-zinc-900 tabular-nums shrink-0">
-                          {formatRupiah(ord.total_cod_idr)}
-                        </span>
+                      <div className="flex-1 min-w-0 space-y-1">
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <span className="font-semibold text-zinc-900 truncate">
+                            {p.name}
+                          </span>
+                          <span className="font-mono font-semibold text-zinc-700 tabular-nums shrink-0">
+                            {sold} terjual
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <div className="flex-1 h-1.5 rounded-full bg-stone-100 overflow-hidden">
+                            <div
+                              className="h-full rounded-full"
+                              style={{
+                                width: `${barPct}%`,
+                                backgroundColor: brand,
+                              }}
+                            />
+                          </div>
+                          <span className="text-[11px] font-mono text-zinc-500 tabular-nums shrink-0">
+                            Stok {getProductTotalStock(p)}
+                          </span>
+                        </div>
                       </div>
-                      <p className="text-[11px] text-zinc-400">
-                        {formatTanggalID(ord.created_at)}
-                      </p>
-                    </button>
+                    </div>
                   );
                 })}
               </div>
-
-              {/* Tabel Desktop */}
-              <div className="hidden md:block overflow-x-auto">
-                <table className="w-full text-left border-collapse">
-                  <thead>
-                    <tr className="border-b border-zinc-200 bg-stone-50 text-[11px] font-semibold text-zinc-500">
-                      <th className="py-2.5 px-4">No. Pesanan</th>
-                      <th className="py-2.5 px-4">Pembeli &amp; Wilayah</th>
-                      <th className="py-2.5 px-4">Status</th>
-                      <th className="py-2.5 px-4 text-right">Total COD</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-zinc-100 text-xs">
-                    {metrics.recentOrders.map((ord) => {
-                      const meta = ORDER_STATUS_META[ord.status] || {
-                        label: ord.status,
-                        colorClass: 'text-zinc-700 bg-stone-100 border-zinc-200',
-                      };
-                      return (
-                        <tr
-                          key={ord.id}
-                          onClick={() => onNavigateTab('orders')}
-                          className="hover:bg-stone-50 cursor-pointer transition-colors"
-                        >
-                          <td className="py-3 px-4 font-mono font-semibold text-zinc-900 whitespace-nowrap">
-                            <div>{ord.order_number}</div>
-                            <div className="text-[11px] font-sans font-normal text-zinc-400">
-                              {formatTanggalID(ord.created_at)}
-                            </div>
-                          </td>
-                          <td className="py-3 px-4">
-                            <div className="font-semibold text-zinc-900 truncate max-w-[180px]">
-                              {ord.recipient_name}
-                            </div>
-                            <div className="text-[11px] text-zinc-500 truncate max-w-[180px]">
-                              Kec. {ord.district}
-                            </div>
-                          </td>
-                          <td className="py-3 px-4 whitespace-nowrap">
-                            <span
-                              className={`inline-block rounded-md border px-2 py-0.5 text-[11px] font-semibold ${meta.colorClass}`}
-                            >
-                              {meta.label}
-                            </span>
-                          </td>
-                          <td className="py-3 px-4 text-right font-mono font-bold text-zinc-900 tabular-nums whitespace-nowrap">
-                            {formatRupiah(ord.total_cod_idr)}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </>
-          )}
-        </section>
-
-        <section className="lg:col-span-5 rounded-xl bg-white border border-zinc-200 overflow-hidden">
-          <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3.5 sm:py-4 border-b border-zinc-200">
-            <div>
-              <h2 className="font-display text-base font-bold text-zinc-900">
-                Produk Terlaris
-              </h2>
-              <p className="text-xs text-zinc-500">
-                Berdasarkan jumlah unit terjual
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => onNavigateTab('products')}
-              className="text-xs font-semibold text-teal-800 hover:underline whitespace-nowrap shrink-0"
-            >
-              Kelola Stok
-            </button>
+            )}
           </div>
+        </section>
+      </div>
 
-          {metrics.topProducts.length === 0 ? (
-            <div className="p-8 text-center text-xs text-zinc-500">
-              Belum ada produk di katalog toko.
-            </div>
-          ) : (
-            <div className="divide-y divide-zinc-100">
-              {metrics.topProducts.map((p) => {
-                const sold = p.sold_count || 0;
-                const barPct = Math.max(6, Math.round((sold / metrics.maxSold) * 100));
+      {/* 5. Transaksi COD Terbaru (Lebar Penuh agar Tabel Desktop & Kartu Mobile Lega) */}
+      <section className="rounded-xl bg-white border border-zinc-200/90 overflow-hidden">
+        <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3.5 sm:py-4 border-b border-zinc-200/80">
+          <div className="min-w-0">
+            <h2 className="font-display text-base font-bold text-zinc-900">
+              Transaksi COD Terbaru
+            </h2>
+            <p className="text-xs text-zinc-500">
+              5 pesanan terakhir yang masuk ke toko
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigateTab('orders')}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs font-semibold text-zinc-700 hover:bg-stone-50 whitespace-nowrap shrink-0 min-h-[38px]"
+          >
+            <ShoppingBag className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Semua Pesanan</span>
+            <span className="sm:hidden">Semua</span>
+          </button>
+        </div>
+
+        {metrics.recentOrders.length === 0 ? (
+          <div className="p-8 text-center text-xs text-zinc-500">
+            Belum ada pesanan masuk. Pesanan baru akan langsung tampil di sini.
+          </div>
+        ) : (
+          <>
+            {/* Daftar Kartu Mobile */}
+            <div className="md:hidden divide-y divide-zinc-100">
+              {metrics.recentOrders.map((ord) => {
+                const meta = ORDER_STATUS_META[ord.status] || {
+                  label: ord.status,
+                  colorClass: 'text-zinc-700 bg-stone-100 border-zinc-200',
+                };
                 return (
-                  <div key={p.id} className="px-4 sm:px-5 py-3 flex items-center gap-3">
-                    <div className="h-10 w-10 rounded-lg border border-zinc-200 bg-stone-50 overflow-hidden shrink-0 flex items-center justify-center">
-                      {p.image_url ? (
-                        <img
-                          src={p.image_url}
-                          alt={p.name}
-                          referrerPolicy="no-referrer"
-                          className="h-full w-full object-cover"
-                        />
-                      ) : (
-                        <Package className="w-4 h-4 text-zinc-400" />
-                      )}
+                  <button
+                    key={ord.id}
+                    type="button"
+                    onClick={() => onNavigateTab('orders')}
+                    className="w-full text-left px-4 py-3.5 hover:bg-stone-50 transition-colors space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-xs font-bold text-zinc-900 truncate">
+                        {ord.order_number}
+                      </span>
+                      <span
+                        className={`inline-block rounded-md border px-2 py-0.5 text-[10px] font-semibold shrink-0 ${meta.colorClass}`}
+                      >
+                        {meta.label}
+                      </span>
                     </div>
-                    <div className="flex-1 min-w-0 space-y-1">
-                      <div className="flex items-center justify-between gap-2 text-xs">
-                        <span className="font-semibold text-zinc-900 truncate">
-                          {p.name}
-                        </span>
-                        <span className="font-mono font-semibold text-zinc-700 tabular-nums shrink-0">
-                          {sold} terjual
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <div className="flex-1 h-1.5 rounded-full bg-stone-100 overflow-hidden">
-                          <div
-                            className="h-full rounded-full"
-                            style={{
-                              width: `${barPct}%`,
-                              backgroundColor: accentColor || '#356B65',
-                            }}
-                          />
-                        </div>
-                        <span className="text-[11px] font-mono text-zinc-500 tabular-nums shrink-0">
-                          Stok {p.stock}
-                        </span>
-                      </div>
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-semibold text-zinc-800 truncate">
+                        {ord.recipient_name} · Kec. {ord.district}
+                      </span>
+                      <span className="font-mono font-bold text-zinc-900 tabular-nums shrink-0">
+                        {formatRupiah(ord.total_cod_idr)}
+                      </span>
                     </div>
-                  </div>
+                    <p className="text-[11px] text-zinc-400">
+                      {formatTanggalID(ord.created_at)}
+                    </p>
+                  </button>
                 );
               })}
             </div>
-          )}
-        </section>
-      </div>
+
+            {/* Tabel Desktop */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-zinc-200 bg-stone-50/80 text-[11px] font-semibold text-zinc-500">
+                    <th className="py-2.5 px-5">No. Pesanan</th>
+                    <th className="py-2.5 px-5">Pembeli &amp; Wilayah</th>
+                    <th className="py-2.5 px-5">Status</th>
+                    <th className="py-2.5 px-5 text-right">Total COD</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-zinc-100 text-xs">
+                  {metrics.recentOrders.map((ord) => {
+                    const meta = ORDER_STATUS_META[ord.status] || {
+                      label: ord.status,
+                      colorClass: 'text-zinc-700 bg-stone-100 border-zinc-200',
+                    };
+                    return (
+                      <tr
+                        key={ord.id}
+                        onClick={() => onNavigateTab('orders')}
+                        className="hover:bg-stone-50 cursor-pointer transition-colors"
+                      >
+                        <td className="py-3 px-5 font-mono font-semibold text-zinc-900 whitespace-nowrap">
+                          <div>{ord.order_number}</div>
+                          <div className="text-[11px] font-sans font-normal text-zinc-400">
+                            {formatTanggalID(ord.created_at)}
+                          </div>
+                        </td>
+                        <td className="py-3 px-5">
+                          <div className="font-semibold text-zinc-900 truncate max-w-[260px]">
+                            {ord.recipient_name}
+                          </div>
+                          <div className="text-[11px] text-zinc-500 truncate max-w-[260px]">
+                            Kec. {ord.district}
+                          </div>
+                        </td>
+                        <td className="py-3 px-5 whitespace-nowrap">
+                          <span
+                            className={`inline-block rounded-md border px-2 py-0.5 text-[11px] font-semibold ${meta.colorClass}`}
+                          >
+                            {meta.label}
+                          </span>
+                        </td>
+                        <td className="py-3 px-5 text-right font-mono font-bold text-zinc-900 tabular-nums whitespace-nowrap">
+                          {formatRupiah(ord.total_cod_idr)}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+      </section>
     </div>
   );
 };
