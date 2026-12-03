@@ -10,21 +10,17 @@ const __dirname = path.dirname(__filename);
 
 type PresenceRole = 'buyer' | 'admin';
 
-interface WsClientRecord {
-  ws: WebSocket;
+interface SessionEntry {
   clientId: string;
   role: PresenceRole;
   route: string;
-  visible: boolean;
+  sockets: Set<WebSocket>;
   lastSeen: number;
 }
 
-interface HttpClientRecord {
+interface WsMeta {
   clientId: string;
-  role: PresenceRole;
-  route: string;
-  visible: boolean;
-  lastSeen: number;
+  registered: boolean;
 }
 
 export interface PresenceSnapshot {
@@ -37,14 +33,22 @@ export interface PresenceSnapshot {
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = '0.0.0.0';
-const STALE_CLIENT_MS = 45_000;
-const HEARTBEAT_INTERVAL_MS = 15_000;
+const STALE_CLIENT_MS = 95_000;
+const SOFT_PING_AFTER_MS = 65_000;
+const BROADCAST_INTERVAL_MS = 1_000;
+const SWEEP_INTERVAL_MS = 2_000;
+const SWEEP_CHUNK_SIZE = 5_000;
 
-const wsClients = new Map<WebSocket, WsClientRecord>();
-const httpFallbackClients = new Map<string, HttpClientRecord>();
+// O(1) incremental state — never scans all buyers on heartbeat or broadcast
+const sessions = new Map<string, SessionEntry>();
+const wsMeta = new Map<WebSocket, WsMeta>();
+const adminSockets = new Set<WebSocket>();
+const pageCounts: Record<string, number> = {};
+let buyerCount = 0;
+let adminCount = 0;
+let dirty = false;
 let fallbackSeq = 0;
-let broadcastTimer: ReturnType<typeof setTimeout> | null = null;
-let lastBroadcastSignature = '';
+let sweepIter: IterableIterator<[string, SessionEntry]> | null = null;
 
 function sanitizeRoute(raw: unknown): string {
   if (typeof raw !== 'string') return 'home';
@@ -64,97 +68,189 @@ function sanitizeRoute(raw: unknown): string {
   return 'home';
 }
 
-function pruneStaleClients(): void {
+function addCounters(role: PresenceRole, route: string): void {
+  if (role === 'buyer') {
+    buyerCount += 1;
+    pageCounts[route] = (pageCounts[route] || 0) + 1;
+  } else {
+    adminCount += 1;
+  }
+  dirty = true;
+}
+
+function removeCounters(role: PresenceRole, route: string): void {
+  if (role === 'buyer') {
+    buyerCount = Math.max(0, buyerCount - 1);
+    const next = (pageCounts[route] || 0) - 1;
+    if (next <= 0) {
+      delete pageCounts[route];
+    } else {
+      pageCounts[route] = next;
+    }
+  } else {
+    adminCount = Math.max(0, adminCount - 1);
+  }
+  dirty = true;
+}
+
+function upsertSessionActivity(
+  clientId: string,
+  role: PresenceRole,
+  route: string,
+  ws?: WebSocket
+): void {
   const now = Date.now();
-  for (const [ws, rec] of wsClients.entries()) {
-    if (ws.readyState !== WebSocket.OPEN || now - rec.lastSeen > STALE_CLIENT_MS) {
-      wsClients.delete(ws);
-      try {
-        ws.terminate();
-      } catch {
-        // Ignore already-closed sockets
-      }
+  let entry = sessions.get(clientId);
+
+  if (!entry) {
+    entry = {
+      clientId,
+      role,
+      route,
+      sockets: new Set<WebSocket>(),
+      lastSeen: now,
+    };
+    if (ws) entry.sockets.add(ws);
+    sessions.set(clientId, entry);
+    addCounters(role, route);
+  } else {
+    entry.lastSeen = now;
+    if (ws) entry.sockets.add(ws);
+    if (entry.role !== role || entry.route !== route) {
+      removeCounters(entry.role, entry.route);
+      entry.role = role;
+      entry.route = route;
+      addCounters(role, route);
     }
   }
-  for (const [id, rec] of httpFallbackClients.entries()) {
-    if (now - rec.lastSeen > STALE_CLIENT_MS) {
-      httpFallbackClients.delete(id);
+
+  if (ws) {
+    if (role === 'admin') {
+      adminSockets.add(ws);
+    } else {
+      adminSockets.delete(ws);
     }
   }
 }
 
+function detachSocket(ws: WebSocket): void {
+  adminSockets.delete(ws);
+  const meta = wsMeta.get(ws);
+  wsMeta.delete(ws);
+  if (!meta) return;
+
+  const entry = sessions.get(meta.clientId);
+  if (!entry) return;
+
+  entry.sockets.delete(ws);
+  if (entry.sockets.size === 0) {
+    sessions.delete(meta.clientId);
+    removeCounters(entry.role, entry.route);
+  }
+}
+
+function removeSessionById(clientId: string): void {
+  const entry = sessions.get(clientId);
+  if (!entry) return;
+  for (const sock of entry.sockets) {
+    adminSockets.delete(sock);
+    wsMeta.delete(sock);
+  }
+  sessions.delete(clientId);
+  removeCounters(entry.role, entry.route);
+}
+
 function buildPresenceSnapshot(): PresenceSnapshot {
-  pruneStaleClients();
-
-  const buyersById = new Map<string, string>();
-  const adminsById = new Set<string>();
-
-  for (const rec of wsClients.values()) {
-    if (rec.role === 'buyer') {
-      buyersById.set(rec.clientId, rec.route);
-    } else {
-      adminsById.add(rec.clientId);
-    }
-  }
-
-  for (const rec of httpFallbackClients.values()) {
-    if (rec.role === 'buyer') {
-      if (!buyersById.has(rec.clientId)) {
-        buyersById.set(rec.clientId, rec.route);
-      }
-    } else {
-      adminsById.add(rec.clientId);
-    }
-  }
-
-  const pageCounts: Record<string, number> = {};
-  for (const route of buyersById.values()) {
-    pageCounts[route] = (pageCounts[route] || 0) + 1;
-  }
-
   return {
     type: 'presence_update',
-    active_buyers: buyersById.size,
-    active_admins: adminsById.size,
-    page_counts: pageCounts,
+    active_buyers: buyerCount,
+    active_admins: adminCount,
+    page_counts: { ...pageCounts },
     updated_at: new Date().toISOString(),
   };
 }
 
-function broadcastPresence(force = false): void {
-  if (broadcastTimer) {
-    clearTimeout(broadcastTimer);
-  }
-  broadcastTimer = setTimeout(() => {
-    broadcastTimer = null;
-    const snapshot = buildPresenceSnapshot();
-    const signature = JSON.stringify({
-      b: snapshot.active_buyers,
-      a: snapshot.active_admins,
-      p: snapshot.page_counts,
-    });
-    if (!force && signature === lastBroadcastSignature) {
-      return;
+function flushBroadcastIfDirty(): void {
+  if (!dirty) return;
+  dirty = false;
+  if (adminSockets.size === 0) return;
+
+  const payload = JSON.stringify(buildPresenceSnapshot());
+  for (const ws of adminSockets) {
+    if (ws.readyState === WebSocket.OPEN) {
+      try {
+        ws.send(payload);
+      } catch {
+        // Closed socket will be cleaned up on close/sweep
+      }
     }
-    lastBroadcastSignature = signature;
-    const payload = JSON.stringify(snapshot);
-    for (const [ws, rec] of wsClients.entries()) {
-      if (ws.readyState === WebSocket.OPEN && rec.role === 'admin') {
-        try {
-          ws.send(payload);
-        } catch {
-          // Socket cleanup happens on next prune/close
+  }
+}
+
+function sweepStaleChunk(): void {
+  if (sessions.size === 0) {
+    sweepIter = null;
+    return;
+  }
+  if (!sweepIter) {
+    sweepIter = sessions.entries();
+  }
+
+  const now = Date.now();
+  let processed = 0;
+
+  while (processed < SWEEP_CHUNK_SIZE) {
+    const next = sweepIter.next();
+    if (next.done) {
+      sweepIter = null;
+      break;
+    }
+    processed += 1;
+    const [clientId, entry] = next.value;
+
+    // Clean any closed sockets attached to this session
+    if (entry.sockets.size > 0) {
+      for (const sock of entry.sockets) {
+        if (sock.readyState !== WebSocket.OPEN) {
+          entry.sockets.delete(sock);
+          adminSockets.delete(sock);
+          wsMeta.delete(sock);
         }
       }
     }
-  }, 40);
+
+    const idleMs = now - entry.lastSeen;
+    if (idleMs > STALE_CLIENT_MS) {
+      for (const sock of entry.sockets) {
+        adminSockets.delete(sock);
+        wsMeta.delete(sock);
+        try {
+          sock.terminate();
+        } catch {
+          // Ignore already-closed sockets
+        }
+      }
+      sessions.delete(clientId);
+      removeCounters(entry.role, entry.route);
+    } else if (idleMs > SOFT_PING_AFTER_MS && entry.sockets.size > 0) {
+      for (const sock of entry.sockets) {
+        if (sock.readyState === WebSocket.OPEN) {
+          try {
+            sock.ping();
+          } catch {
+            // Ignore failed ping
+          }
+        }
+      }
+    }
+  }
 }
 
 async function startServer(): Promise<void> {
   const app = express();
-  app.use(express.json({ limit: '64kb' }));
+  app.use(express.json({ limit: '32kb' }));
 
-  // Endpoint snapshot presence real-time (untuk admin & health check)
+  // Endpoint snapshot presence real-time O(1)
   app.get('/api/presence', (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.json(buildPresenceSnapshot());
@@ -166,7 +262,6 @@ async function startServer(): Promise<void> {
       clientId?: unknown;
       role?: unknown;
       route?: unknown;
-      visible?: unknown;
     };
     const clientId =
       typeof body.clientId === 'string' && body.clientId.trim()
@@ -177,14 +272,7 @@ async function startServer(): Promise<void> {
       return;
     }
     const role: PresenceRole = body.role === 'admin' ? 'admin' : 'buyer';
-    httpFallbackClients.set(clientId, {
-      clientId,
-      role,
-      route: sanitizeRoute(body.route),
-      visible: body.visible !== false,
-      lastSeen: Date.now(),
-    });
-    broadcastPresence();
+    upsertSessionActivity(clientId, role, sanitizeRoute(body.route));
     res.json(buildPresenceSnapshot());
   });
 
@@ -193,32 +281,26 @@ async function startServer(): Promise<void> {
     const clientId =
       typeof body.clientId === 'string' ? body.clientId.trim().slice(0, 80) : '';
     if (clientId) {
-      httpFallbackClients.delete(clientId);
-      broadcastPresence();
+      removeSessionById(clientId);
     }
     res.status(204).end();
   });
 
   const server = http.createServer(app);
-  const wss = new WebSocketServer({ noServer: true });
+  // perMessageDeflate: false avoids ~250KB zlib context allocation per concurrent socket
+  const wss = new WebSocketServer({ noServer: true, perMessageDeflate: false });
 
   wss.on('connection', (ws) => {
     fallbackSeq += 1;
     const defaultId = `ws-client-${fallbackSeq}`;
-    const record: WsClientRecord = {
-      ws,
-      clientId: defaultId,
-      role: 'buyer',
-      route: 'home',
-      visible: true,
-      lastSeen: Date.now(),
-    };
-    wsClients.set(ws, record);
+    wsMeta.set(ws, { clientId: defaultId, registered: false });
 
     ws.on('pong', () => {
-      const current = wsClients.get(ws);
-      if (current) {
-        current.lastSeen = Date.now();
+      const meta = wsMeta.get(ws);
+      if (!meta || !meta.registered) return;
+      const entry = sessions.get(meta.clientId);
+      if (entry) {
+        entry.lastSeen = Date.now();
       }
     });
 
@@ -228,7 +310,6 @@ async function startServer(): Promise<void> {
         clientId?: unknown;
         role?: unknown;
         route?: unknown;
-        visible?: unknown;
       } | null = null;
       try {
         msg = JSON.parse(raw.toString());
@@ -237,60 +318,64 @@ async function startServer(): Promise<void> {
       }
       if (!msg || typeof msg !== 'object') return;
 
-      const current = wsClients.get(ws);
-      if (!current) return;
-      current.lastSeen = Date.now();
+      const meta = wsMeta.get(ws);
+      if (!meta) return;
 
       if (msg.type === 'bye') {
-        wsClients.delete(ws);
-        httpFallbackClients.delete(current.clientId);
+        detachSocket(ws);
         try {
           ws.close(1000, 'bye');
         } catch {
           // Ignore
         }
-        broadcastPresence();
         return;
       }
 
-      if (typeof msg.clientId === 'string' && msg.clientId.trim()) {
-        current.clientId = msg.clientId.trim().slice(0, 80);
-        // Deduplicate HTTP fallback if WS connected
-        httpFallbackClients.delete(current.clientId);
-      }
-      if (msg.role === 'admin' || msg.role === 'buyer') {
-        current.role = msg.role;
-      }
-      if (typeof msg.route === 'string') {
-        current.route = sanitizeRoute(msg.route);
-      }
-      if (typeof msg.visible === 'boolean') {
-        current.visible = msg.visible;
+      const incomingId =
+        typeof msg.clientId === 'string' && msg.clientId.trim()
+          ? msg.clientId.trim().slice(0, 80)
+          : meta.clientId;
+
+      if (incomingId !== meta.clientId) {
+        const oldEntry = sessions.get(meta.clientId);
+        if (oldEntry) {
+          oldEntry.sockets.delete(ws);
+          if (oldEntry.sockets.size === 0) {
+            sessions.delete(meta.clientId);
+            removeCounters(oldEntry.role, oldEntry.route);
+          }
+        }
+        meta.clientId = incomingId;
       }
 
-      if (current.role === 'admin' && msg.type === 'hello') {
+      const prevEntry = meta.registered ? sessions.get(meta.clientId) : undefined;
+      const role: PresenceRole =
+        msg.role === 'admin' || msg.role === 'buyer'
+          ? msg.role
+          : prevEntry?.role || 'buyer';
+      const route =
+        typeof msg.route === 'string'
+          ? sanitizeRoute(msg.route)
+          : prevEntry?.route || 'home';
+
+      meta.registered = true;
+      upsertSessionActivity(meta.clientId, role, route, ws);
+
+      if (role === 'admin' && msg.type === 'hello' && ws.readyState === WebSocket.OPEN) {
         try {
           ws.send(JSON.stringify(buildPresenceSnapshot()));
         } catch {
           // Ignore
         }
       }
-
-      broadcastPresence();
     });
 
     ws.on('close', () => {
-      const current = wsClients.get(ws);
-      wsClients.delete(ws);
-      if (current) {
-        httpFallbackClients.delete(current.clientId);
-      }
-      broadcastPresence();
+      detachSocket(ws);
     });
 
     ws.on('error', () => {
-      wsClients.delete(ws);
-      broadcastPresence();
+      detachSocket(ws);
     });
   });
 
@@ -307,30 +392,13 @@ async function startServer(): Promise<void> {
     }
   });
 
-  const heartbeatTimer = setInterval(() => {
-    const beforeBuyers = buildPresenceSnapshot().active_buyers;
-    for (const [ws, rec] of wsClients.entries()) {
-      if (ws.readyState === WebSocket.OPEN) {
-        try {
-          ws.ping();
-        } catch {
-          wsClients.delete(ws);
-        }
-      } else {
-        wsClients.delete(ws);
-      }
-      if (Date.now() - rec.lastSeen > STALE_CLIENT_MS) {
-        wsClients.delete(ws);
-      }
-    }
-    const afterBuyers = buildPresenceSnapshot().active_buyers;
-    if (beforeBuyers !== afterBuyers) {
-      broadcastPresence(true);
-    }
-  }, HEARTBEAT_INTERVAL_MS);
+  // Fixed-interval O(1) broadcast (no clearTimeout starvation) & chunked expiry sweep
+  const broadcastTimer = setInterval(flushBroadcastIfDirty, BROADCAST_INTERVAL_MS);
+  const sweepTimer = setInterval(sweepStaleChunk, SWEEP_INTERVAL_MS);
 
   server.on('close', () => {
-    clearInterval(heartbeatTimer);
+    clearInterval(broadcastTimer);
+    clearInterval(sweepTimer);
   });
 
   const isProd = process.env.NODE_ENV === 'production';
