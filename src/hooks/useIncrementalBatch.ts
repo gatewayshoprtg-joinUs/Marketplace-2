@@ -8,9 +8,16 @@ interface UseIncrementalBatchOptions {
   autoLoadOnScroll?: boolean;
 }
 
+const MIN_DOWNWARD_SCROLL_PX = 80;
+const USER_GESTURE_WINDOW_MS = 2500;
+const BATCH_STEP_COOLDOWN_MS = 280;
+
 /**
  * Mengelola pemuatan produk secara bertahap ("dicicil") agar DOM,
  * memori RAM, dan dekode gambar di ponsel tetap ringan.
+ *
+ * Setiap guliran ke bawah hanya memuat maksimal 1 batch kecil (8 produk),
+ * tidak berantai langsung memuat seluruh katalog sekaligus.
  */
 export function useIncrementalBatch({
   totalItems,
@@ -23,29 +30,25 @@ export function useIncrementalBatch({
   const [isStepping, setIsStepping] = useState(false);
   const sentinelRef = useRef<HTMLDivElement>(null);
   const cooldownRef = useRef<number | null>(null);
-  const userScrolledRef = useRef(false);
+
+  // Pelacakan niat gulir nyata pengguna (mengabaikan programmatic scrollIntoView)
+  const lastGestureAtRef = useRef(0);
+  const lastBatchScrollYRef = useRef(0);
+  const readyForAutoBatchRef = useRef(false);
+  const sentinelIntersectingRef = useRef(false);
 
   // Reset kembali ke batch awal saat filter/pencarian/tujuan berubah
   useEffect(() => {
     setVisibleCount(initialCount);
     setIsStepping(false);
-    userScrolledRef.current = false;
+    readyForAutoBatchRef.current = false;
+    lastBatchScrollYRef.current =
+      typeof window !== 'undefined' ? window.scrollY : 0;
     if (cooldownRef.current !== null) {
       window.clearTimeout(cooldownRef.current);
       cooldownRef.current = null;
     }
   }, [resetKey, initialCount]);
-
-  // Tandai bahwa pengguna memang menggulir layar agar sentinel tidak langsung
-  // memicu batch kedua pada layar tinggi sebelum user berinteraksi
-  useEffect(() => {
-    if (!autoLoadOnScroll) return;
-    const markScrolled = () => {
-      userScrolledRef.current = true;
-    };
-    window.addEventListener('scroll', markScrolled, { passive: true, once: true });
-    return () => window.removeEventListener('scroll', markScrolled);
-  }, [autoLoadOnScroll, resetKey]);
 
   const effectiveVisibleCount = Math.min(visibleCount, totalItems);
   const hasMore = effectiveVisibleCount < totalItems;
@@ -54,16 +57,21 @@ export function useIncrementalBatch({
 
   const loadMore = useCallback(() => {
     if (isStepping || visibleCount >= totalItems) return;
+    readyForAutoBatchRef.current = false;
+    lastBatchScrollYRef.current =
+      typeof window !== 'undefined' ? window.scrollY : 0;
     setIsStepping(true);
     if (cooldownRef.current !== null) {
       window.clearTimeout(cooldownRef.current);
     }
-    // Jeda mikro 140ms memberi kesempatan browser memproses layout/paint tiap cicilan
+    // Jeda ringan agar browser sempat layout/paint & mencegah pemuatan berantai sekaligus
     cooldownRef.current = window.setTimeout(() => {
       setVisibleCount((prev) => Math.min(totalItems, prev + stepCount));
+      lastBatchScrollYRef.current =
+        typeof window !== 'undefined' ? window.scrollY : 0;
       setIsStepping(false);
       cooldownRef.current = null;
-    }, 140);
+    }, BATCH_STEP_COOLDOWN_MS);
   }, [isStepping, visibleCount, totalItems, stepCount]);
 
   useEffect(() => {
@@ -74,22 +82,70 @@ export function useIncrementalBatch({
     };
   }, []);
 
-  // Muat 1 batch berikutnya otomatis ketika pengguna menggulir ke sentinel bawah
+  // Buka kunci 1 batch berikutnya hanya setelah pengguna benar-benar menggulir turun
   useEffect(() => {
-    if (!autoLoadOnScroll || !hasMore || isStepping) return;
+    if (!autoLoadOnScroll || typeof window === 'undefined') return;
+
+    const recordGesture = () => {
+      lastGestureAtRef.current = Date.now();
+    };
+
+    const handleScroll = () => {
+      if (isStepping || !hasMore) return;
+      const isHumanGesture =
+        Date.now() - lastGestureAtRef.current <= USER_GESTURE_WINDOW_MS;
+      if (!isHumanGesture) {
+        lastBatchScrollYRef.current = window.scrollY;
+        return;
+      }
+
+      const deltaDown = window.scrollY - lastBatchScrollYRef.current;
+      if (deltaDown >= MIN_DOWNWARD_SCROLL_PX) {
+        readyForAutoBatchRef.current = true;
+        if (sentinelIntersectingRef.current) {
+          loadMore();
+        }
+      }
+    };
+
+    window.addEventListener('wheel', recordGesture, { passive: true });
+    window.addEventListener('touchmove', recordGesture, { passive: true });
+    window.addEventListener('pointerdown', recordGesture, { passive: true });
+    window.addEventListener('keydown', recordGesture, { passive: true });
+    window.addEventListener('scroll', handleScroll, { passive: true });
+
+    return () => {
+      window.removeEventListener('wheel', recordGesture);
+      window.removeEventListener('touchmove', recordGesture);
+      window.removeEventListener('pointerdown', recordGesture);
+      window.removeEventListener('keydown', recordGesture);
+      window.removeEventListener('scroll', handleScroll);
+    };
+  }, [autoLoadOnScroll, hasMore, isStepping, loadMore]);
+
+  // Muat tepat 1 batch saat pengguna benar-benar mencapai bagian bawah daftar produk
+  useEffect(() => {
+    if (!autoLoadOnScroll || !hasMore || isStepping) {
+      sentinelIntersectingRef.current = false;
+      return;
+    }
     const el = sentinelRef.current;
     if (!el || typeof IntersectionObserver === 'undefined') return;
 
     const observer = new IntersectionObserver(
       ([entry]) => {
-        if (entry.isIntersecting && userScrolledRef.current) {
+        sentinelIntersectingRef.current = entry.isIntersecting;
+        if (entry.isIntersecting && readyForAutoBatchRef.current) {
           loadMore();
         }
       },
-      { rootMargin: '80px 0px', threshold: 0.05 }
+      { rootMargin: '0px', threshold: 0.1 }
     );
     observer.observe(el);
-    return () => observer.disconnect();
+    return () => {
+      sentinelIntersectingRef.current = false;
+      observer.disconnect();
+    };
   }, [autoLoadOnScroll, hasMore, isStepping, loadMore]);
 
   return {

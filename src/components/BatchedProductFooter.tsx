@@ -31,6 +31,7 @@ export const BatchedProductFooter: React.FC<BatchedProductFooterProps> = ({
   return (
     <div
       ref={sentinelRef}
+      style={{ overflowAnchor: 'none' }}
       className="mt-5 flex flex-col items-center justify-center gap-3 rounded-[15px] border border-zinc-200/80 bg-white px-4 py-4 text-center shadow-card"
     >
       <div className="w-full max-w-xs space-y-1.5">
