@@ -43,6 +43,7 @@ import { DEFAULT_VENUES } from '../lib/venues';
 import { getProductTotalStock } from '../lib/variants';
 import { ORDER_STATUS_META } from '../lib/format';
 import { isSupabaseConfigured, supabase, translateSupabaseError } from '../lib/supabase';
+import { mockSignOut } from '../lib/mockStore';
 import { StoreLogo } from '../components/StoreLogo';
 import { NotificationPermissionControl } from '../components/NotificationPermissionControl';
 import { ChatInboxPanel } from '../components/ChatInboxPanel';
@@ -631,6 +632,8 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
   const handleLogout = async () => {
     if (isSupabaseConfigured) {
       await supabase.auth.signOut();
+    } else {
+      mockSignOut();
     }
     onLoggedOut();
   };

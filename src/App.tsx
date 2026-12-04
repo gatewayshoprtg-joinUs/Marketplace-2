@@ -18,6 +18,7 @@ import {
 } from './lib/variants';
 import { DEFAULT_VENUES, resolveProductVenueSlug } from './lib/venues';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
+import { MOCK_AUTH_CHANGE_EVENT } from './lib/mockStore';
 import { CheckCircle2 } from 'lucide-react';
 import { AppRoute, Navbar } from './components/Navbar';
 import { getOrderNotificationSignature } from './components/BuyerOrderNotifications';
@@ -273,21 +274,15 @@ export default function App() {
   }, [storeConfig.primary_color, storeConfig.store_name]);
 
   const loadAuthAndProfile = useCallback(async (): Promise<Profile | null> => {
-    if (!isSupabaseConfigured) {
-      setProfile(null);
-      setAddresses([]);
-      setBuyerOrders([]);
-      setAuthChecked(true);
-      return null;
-    }
-
     try {
-      const { data } = await supabase.auth.getSession();
-      if (!data.session?.user) {
-        setProfile(null);
-        setAddresses([]);
-        setBuyerOrders([]);
-        return null;
+      if (isSupabaseConfigured) {
+        const { data } = await supabase.auth.getSession();
+        if (!data.session?.user) {
+          setProfile(null);
+          setAddresses([]);
+          setBuyerOrders([]);
+          return null;
+        }
       }
 
       const me = await apiClient.getMe();
@@ -543,6 +538,31 @@ export default function App() {
         data.subscription.unsubscribe();
       };
     }
+
+    const handleMockAuthChange = (e: Event) => {
+      const detail = (e as CustomEvent<{ event?: 'SIGNED_IN' | 'SIGNED_OUT' }>).detail;
+      if (detail?.event === 'SIGNED_OUT') {
+        setProfile(null);
+        setAddresses([]);
+        setBuyerOrders([]);
+        setSelectedVenue('');
+        setSelectedCategory('');
+        setSearchQuery('');
+        setSelectedProduct(null);
+        setSelectedOrderId(null);
+        setDetectedLocation(null);
+        postLoginRouteRef.current = null;
+        setPostLoginRoute(null);
+        setRoute('home');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+      void loadAuthAndProfile();
+    };
+    window.addEventListener(MOCK_AUTH_CHANGE_EVENT, handleMockAuthChange);
+    return () => {
+      window.removeEventListener(MOCK_AUTH_CHANGE_EVENT, handleMockAuthChange);
+    };
   }, [loadAuthAndProfile]);
 
   const cartQuantities = useMemo(() => {

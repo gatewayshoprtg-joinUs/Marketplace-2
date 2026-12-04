@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { PublicStoreConfig } from '../types/marketplace';
 import { isSupabaseConfigured, supabase, translateSupabaseError } from '../lib/supabase';
+import { mockSignIn } from '../lib/mockStore';
 import { StoreLogo } from '../components/StoreLogo';
 
 interface LoginPageProps {
@@ -84,9 +85,13 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     setInfoMsg(null);
 
     if (!isSupabaseConfigured) {
-      setErrorMsg(
-        'Konfigurasi Supabase (VITE_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY) belum lengkap.'
-      );
+      setGoogleLoading(true);
+      try {
+        mockSignIn('pembeli@pasarlokal.id', 'Pembeli Lokal');
+        await onLoginSuccess();
+      } finally {
+        setGoogleLoading(false);
+      }
       return;
     }
 
@@ -127,9 +132,12 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     }
 
     if (!isSupabaseConfigured) {
-      setErrorMsg(
-        'Konfigurasi Supabase (VITE_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY) belum lengkap.'
+      setOtpCode('');
+      setResendCooldown(RESEND_COOLDOWN_SECONDS);
+      setInfoMsg(
+        `Mode pratinjau lokal: masukkan kode 6 digit apa saja (misal 123456) untuk masuk sebagai ${cleanEmail}.`
       );
+      setStep('otp');
       return;
     }
 
@@ -175,7 +183,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       return;
     }
     if (!isSupabaseConfigured) {
-      setErrorMsg('Konfigurasi autentikasi Supabase belum tersedia.');
+      setResendCooldown(RESEND_COOLDOWN_SECONDS);
+      setInfoMsg(
+        `Mode pratinjau lokal: masukkan kode 6 digit apa saja (misal 123456) untuk ${cleanEmail}.`
+      );
       return;
     }
 
@@ -224,7 +235,13 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       return;
     }
     if (!isSupabaseConfigured) {
-      setErrorMsg('Konfigurasi autentikasi Supabase belum tersedia.');
+      setLoading(true);
+      try {
+        mockSignIn(cleanEmail);
+        await onLoginSuccess();
+      } finally {
+        setLoading(false);
+      }
       return;
     }
 

@@ -24,6 +24,7 @@ import {
   supabase,
   translateSupabaseError,
 } from '../lib/supabase';
+import { mockSignIn, mockSignOut } from '../lib/mockStore';
 import {
   DetectedGpsLocation,
   GeolocationErrorInfo,
@@ -116,9 +117,8 @@ export const AccountPage: React.FC<AccountPageProps> = ({
   const handleGoogleLogin = async () => {
     setErrMsg(null);
     if (!isSupabaseConfigured) {
-      setErrMsg(
-        'Konfigurasi Supabase belum tersedia. Periksa VITE_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY.'
-      );
+      mockSignIn('pembeli@pasarlokal.id', 'Pembeli Lokal');
+      await onRefreshAuthAndData();
       return;
     }
     const { error } = await supabase.auth.signInWithOAuth({
@@ -141,6 +141,8 @@ export const AccountPage: React.FC<AccountPageProps> = ({
           setErrMsg(translateSupabaseError(error));
           return;
         }
+      } else {
+        mockSignOut();
       }
       await onRefreshAuthAndData();
       onLoggedOut();

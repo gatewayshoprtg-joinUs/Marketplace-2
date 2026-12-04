@@ -19,7 +19,8 @@ import {
   resolveImageUrl,
   toRelativeImagePath,
 } from '../config/storeConfig';
-import { getSupabaseClient, translateSupabaseError } from './supabase';
+import { getSupabaseClient, isSupabaseConfigured, translateSupabaseError } from './supabase';
+import { mockStore } from './mockStore';
 import { emitTransactionSyncEvent } from './externalNotifications';
 import { DEFAULT_CLOSE_TIME, DEFAULT_OPEN_TIME, DEFAULT_OPERATING_DAYS } from './format';
 import { DEFAULT_VENUES } from './venues';
@@ -426,6 +427,9 @@ export const apiClient = {
 
   // === KATEGORI ===
   async listCategories(): Promise<Category[]> {
+    if (!isSupabaseConfigured) {
+      return mockStore.listCategories();
+    }
     const sb = getSupabaseClient();
     const { data, error } = await sb
       .from('categories')
@@ -444,6 +448,9 @@ export const apiClient = {
 
   // === PRODUK PUBLIK (is_active = true) ===
   async listProducts(categorySlug = '', search = ''): Promise<Product[]> {
+    if (!isSupabaseConfigured) {
+      return mockStore.listProducts(categorySlug, search);
+    }
     const sb = getSupabaseClient();
     const categories = await this.listCategories().catch(() => [] as Category[]);
     const categoryMap = new Map(categories.map((c) => [c.id, c]));
@@ -491,6 +498,9 @@ export const apiClient = {
 
   // === PROFIL PENGGUNA (profiles: id, full_name, phone, role; retry max 3x @ 500ms) ===
   async getMe(): Promise<Profile | null> {
+    if (!isSupabaseConfigured) {
+      return mockStore.getMe();
+    }
     const sb = getSupabaseClient();
     const { data: sessionData, error: sessionErr } = await sb.auth.getSession();
     if (sessionErr) {
@@ -556,6 +566,13 @@ export const apiClient = {
 
   // Hanya mengizinkan perubahan full_name & phone (JANGAN pernah menyentuh role)
   async updateMe(body: { full_name: string; phone: string }): Promise<Profile> {
+    if (!isSupabaseConfigured) {
+      try {
+        return mockStore.updateMe(body);
+      } catch (err) {
+        throw new ApiError(401, err instanceof Error ? err.message : 'Gagal memperbarui profil.');
+      }
+    }
     const { sb, user } = await getActiveUser();
     const { data, error } = await sb
       .from('profiles')
@@ -587,6 +604,9 @@ export const apiClient = {
 
   // === ALAMAT PENGANTARAN (CRUD tabel addresses milik sendiri) ===
   async listAddresses(): Promise<Address[]> {
+    if (!isSupabaseConfigured) {
+      return mockStore.listAddresses();
+    }
     const { sb, user } = await getActiveUser();
     const { data, error } = await sb
       .from('addresses')
@@ -619,6 +639,13 @@ export const apiClient = {
   },
 
   async createAddress(body: Omit<Address, 'id'>): Promise<Address> {
+    if (!isSupabaseConfigured) {
+      try {
+        return mockStore.createAddress(body);
+      } catch (err) {
+        throw new ApiError(400, err instanceof Error ? err.message : 'Gagal menyimpan alamat baru.');
+      }
+    }
     const { sb, user } = await getActiveUser();
     const payload = {
       user_id: user.id,
@@ -647,6 +674,13 @@ export const apiClient = {
   },
 
   async updateAddress(id: string, body: Omit<Address, 'id'>): Promise<Address> {
+    if (!isSupabaseConfigured) {
+      try {
+        return mockStore.updateAddress(id, body);
+      } catch (err) {
+        throw new ApiError(400, err instanceof Error ? err.message : 'Gagal memperbarui alamat.');
+      }
+    }
     const { sb, user } = await getActiveUser();
     const payload = {
       recipient_name: body.recipient_name.trim(),
@@ -676,6 +710,10 @@ export const apiClient = {
   },
 
   async deleteAddress(id: string): Promise<void> {
+    if (!isSupabaseConfigured) {
+      mockStore.deleteAddress(id);
+      return;
+    }
     const { sb, user } = await getActiveUser();
     const { error } = await sb
       .from('addresses')
@@ -693,6 +731,13 @@ export const apiClient = {
 
   // === PESANAN COD PEMBELI (wajib via RPC create_order & cancel_order) ===
   async createOrder(payload: CreateOrderPayload): Promise<Order> {
+    if (!isSupabaseConfigured) {
+      try {
+        return mockStore.createOrder(payload);
+      } catch (err) {
+        throw new ApiError(400, err instanceof Error ? err.message : 'Gagal membuat pesanan COD.');
+      }
+    }
     const { sb } = await getActiveUser();
 
     if (!payload.seller_id) {
@@ -764,6 +809,9 @@ export const apiClient = {
   },
 
   async listMyOrders(): Promise<Order[]> {
+    if (!isSupabaseConfigured) {
+      return mockStore.listMyOrders();
+    }
     const { sb, user } = await getActiveUser();
     const { data, error } = await sb
       .from('orders')
@@ -782,6 +830,13 @@ export const apiClient = {
   },
 
   async getMyOrder(id: string): Promise<Order> {
+    if (!isSupabaseConfigured) {
+      try {
+        return mockStore.getMyOrder(id);
+      } catch (err) {
+        throw new ApiError(404, err instanceof Error ? err.message : 'Pesanan tidak ditemukan.');
+      }
+    }
     const { sb, user } = await getActiveUser();
     const { data, error } = await sb
       .from('orders')
@@ -800,6 +855,13 @@ export const apiClient = {
   },
 
   async cancelMyOrder(id: string): Promise<Order> {
+    if (!isSupabaseConfigured) {
+      try {
+        return mockStore.cancelMyOrder(id);
+      } catch (err) {
+        throw new ApiError(400, err instanceof Error ? err.message : 'Gagal membatalkan pesanan.');
+      }
+    }
     const { sb } = await getActiveUser();
     const { error } = await sb.rpc('cancel_order', { p_order_id: id });
 
@@ -833,6 +895,9 @@ export const apiClient = {
 
   // === ULASAN PRODUK (hanya pesanan status 'selesai', maks 3 path foto relatif) ===
   async listProductReviews(productId: string): Promise<ProductReviewListResponse> {
+    if (!isSupabaseConfigured) {
+      return mockStore.listProductReviews(productId);
+    }
     const sb = getSupabaseClient();
     const { data, error } = await sb
       .from('reviews')
@@ -870,6 +935,9 @@ export const apiClient = {
     productId: string,
     specificOrderId?: string
   ): Promise<ReviewEligibilityResponse> {
+    if (!isSupabaseConfigured) {
+      return mockStore.getProductReviewEligibility(productId, specificOrderId);
+    }
     const sb = getSupabaseClient();
     const { data: sessionData } = await sb.auth.getSession();
     const user = sessionData.session?.user;
@@ -931,6 +999,9 @@ export const apiClient = {
   },
 
   async getOrderReviewedProductIds(orderId: string): Promise<string[]> {
+    if (!isSupabaseConfigured) {
+      return mockStore.getOrderReviewedProductIds(orderId);
+    }
     const sb = getSupabaseClient();
     const { data: sessionData } = await sb.auth.getSession();
     if (!sessionData.session?.user) return [];
@@ -956,6 +1027,13 @@ export const apiClient = {
       photos?: string[];
     }
   ): Promise<ProductReview> {
+    if (!isSupabaseConfigured) {
+      try {
+        return mockStore.submitProductReview(productId, body);
+      } catch (err) {
+        throw new ApiError(400, err instanceof Error ? err.message : 'Gagal mengirim ulasan produk.');
+      }
+    }
     const { sb, user } = await getActiveUser();
 
     let targetOrderId = body.order_id;
@@ -1037,6 +1115,9 @@ export const apiClient = {
   },
 
   async adminListOrders(): Promise<Order[]> {
+    if (!isSupabaseConfigured) {
+      return mockStore.adminListOrders();
+    }
     const { sb } = await getActiveUser();
     const { data, error } = await sb
       .from('orders')
@@ -1061,6 +1142,13 @@ export const apiClient = {
     status: OrderStatus,
     trackingNumber?: string | null
   ): Promise<Order> {
+    if (!isSupabaseConfigured) {
+      try {
+        return mockStore.adminUpdateOrderStatus(id, status, trackingNumber);
+      } catch (err) {
+        throw new ApiError(400, err instanceof Error ? err.message : 'Gagal memperbarui status pesanan.');
+      }
+    }
     const { sb } = await getActiveUser();
     const updatePatch: { status: OrderStatus; tracking_number?: string | null } = {
       status,
@@ -1097,6 +1185,9 @@ export const apiClient = {
   },
 
   async adminListProducts(): Promise<Product[]> {
+    if (!isSupabaseConfigured) {
+      return mockStore.adminListProducts();
+    }
     const { sb, user } = await getActiveUser();
     const categories = await this.adminListCategories().catch(() => [] as Category[]);
     const categoryMap = new Map(categories.map((c) => [c.id, c]));
@@ -1120,6 +1211,9 @@ export const apiClient = {
   },
 
   async adminCreateProduct(p: ProductPayload): Promise<Product> {
+    if (!isSupabaseConfigured) {
+      return mockStore.adminCreateProduct(p);
+    }
     const { sb, user } = await getActiveUser();
     const rawPaths =
       p.image_paths && p.image_paths.length > 0
@@ -1157,6 +1251,13 @@ export const apiClient = {
   },
 
   async adminUpdateProduct(id: string, p: ProductPayload): Promise<Product> {
+    if (!isSupabaseConfigured) {
+      try {
+        return mockStore.adminUpdateProduct(id, p);
+      } catch (err) {
+        throw new ApiError(400, err instanceof Error ? err.message : 'Gagal memperbarui data produk.');
+      }
+    }
     const { sb, user } = await getActiveUser();
     const rawPaths =
       p.image_paths && p.image_paths.length > 0
@@ -1195,6 +1296,10 @@ export const apiClient = {
   },
 
   async adminDeleteProduct(id: string): Promise<void> {
+    if (!isSupabaseConfigured) {
+      mockStore.adminDeleteProduct(id);
+      return;
+    }
     const { sb, user } = await getActiveUser();
     const { error } = await sb
       .from('products')
@@ -1211,6 +1316,9 @@ export const apiClient = {
   },
 
   async adminListCategories(): Promise<Category[]> {
+    if (!isSupabaseConfigured) {
+      return mockStore.adminListCategories();
+    }
     const sb = getSupabaseClient();
     const { data, error } = await sb
       .from('categories')
@@ -1229,6 +1337,9 @@ export const apiClient = {
   },
 
   async adminCreateCategory(payload: Omit<Category, 'id'>): Promise<Category> {
+    if (!isSupabaseConfigured) {
+      return mockStore.adminCreateCategory(payload);
+    }
     const { sb } = await getActiveUser();
     const fullPayload = {
       name: payload.name.trim(),
@@ -1260,6 +1371,13 @@ export const apiClient = {
     id: string,
     payload: Omit<Category, 'id'>
   ): Promise<Category> {
+    if (!isSupabaseConfigured) {
+      try {
+        return mockStore.adminUpdateCategory(id, payload);
+      } catch (err) {
+        throw new ApiError(400, err instanceof Error ? err.message : 'Gagal memperbarui kategori.');
+      }
+    }
     const { sb } = await getActiveUser();
     const fullPayload = {
       name: payload.name.trim(),
@@ -1294,6 +1412,10 @@ export const apiClient = {
   },
 
   async adminDeleteCategory(id: string): Promise<void> {
+    if (!isSupabaseConfigured) {
+      mockStore.adminDeleteCategory(id);
+      return;
+    }
     const { sb } = await getActiveUser();
     const { error } = await sb.from('categories').delete().eq('id', id);
 
