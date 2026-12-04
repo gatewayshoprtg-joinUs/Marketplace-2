@@ -1,8 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  IS_DEMO_MODE,
-  defaultStoreConfig,
-} from './config/storeConfig';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { defaultStoreConfig } from './config/storeConfig';
 import {
   Address,
   CartItem,
@@ -20,7 +17,7 @@ import {
   getDefaultVariant,
 } from './lib/variants';
 import { DEFAULT_VENUES, resolveProductVenueSlug } from './lib/venues';
-import { supabase } from './lib/supabase';
+import { isSupabaseConfigured, supabase } from './lib/supabase';
 import { CheckCircle2 } from 'lucide-react';
 import { AppRoute, Navbar } from './components/Navbar';
 import { getOrderNotificationSignature } from './components/BuyerOrderNotifications';
@@ -75,63 +72,6 @@ const initialStoreConfig: PublicStoreConfig = {
   product_grid_columns_desktop: 4,
 };
 
-const POST_LOGIN_ROUTE_KEY = 'pasar_lokal_post_login_route_v1';
-const CART_STORAGE_KEY = 'pasar_lokal_cart_v1';
-
-function readStoredCart(): CartItem[] {
-  if (typeof window === 'undefined') return [];
-  try {
-    const raw = window.localStorage.getItem(CART_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
-      (item): item is CartItem =>
-        Boolean(item) &&
-        typeof item === 'object' &&
-        Boolean(item.product?.id) &&
-        typeof item.quantity === 'number' &&
-        item.quantity > 0
-    );
-  } catch {
-    return [];
-  }
-}
-
-function readStoredPostLoginRoute(): AppRoute | null {
-  if (typeof window === 'undefined') return null;
-  try {
-    const val = window.sessionStorage.getItem(POST_LOGIN_ROUTE_KEY);
-    if (
-      val === 'home' ||
-      val === 'categories' ||
-      val === 'product' ||
-      val === 'cart' ||
-      val === 'checkout' ||
-      val === 'orders' ||
-      val === 'account'
-    ) {
-      return val;
-    }
-  } catch {
-    // Abaikan
-  }
-  return null;
-}
-
-function writeStoredPostLoginRoute(next: AppRoute | null): void {
-  if (typeof window === 'undefined') return;
-  try {
-    if (next) {
-      window.sessionStorage.setItem(POST_LOGIN_ROUTE_KEY, next);
-    } else {
-      window.sessionStorage.removeItem(POST_LOGIN_ROUTE_KEY);
-    }
-  } catch {
-    // Abaikan
-  }
-}
-
 function isReturningFromOAuthCallback(): boolean {
   if (typeof window === 'undefined') return false;
   const search = window.location.search || '';
@@ -145,9 +85,8 @@ function isReturningFromOAuthCallback(): boolean {
 
 export default function App() {
   const [route, setRoute] = useState<AppRoute>('home');
-  const [postLoginRoute, setPostLoginRoute] = useState<AppRoute | null>(() =>
-    readStoredPostLoginRoute()
-  );
+  const [postLoginRoute, setPostLoginRoute] = useState<AppRoute | null>(null);
+  const postLoginRouteRef = useRef<AppRoute | null>(null);
   const [splashMinDone, setSplashMinDone] = useState(() =>
     isReturningFromOAuthCallback()
   );
@@ -169,19 +108,11 @@ export default function App() {
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
 
-  const [cart, setCart] = useState<CartItem[]>(() => readStoredCart());
-  const [accessToken, setAccessToken] = useState<string | null>(null);
+  const [cart, setCart] = useState<CartItem[]>([]);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [addresses, setAddresses] = useState<Address[]>([]);
   const [buyerOrders, setBuyerOrders] = useState<Order[]>([]);
-  const [seenOrderSignatures, setSeenOrderSignatures] = useState<Record<string, string>>(() => {
-    try {
-      const raw = window.localStorage.getItem('pasar_lokal_seen_order_notifs_v1');
-      return raw ? (JSON.parse(raw) as Record<string, string>) : {};
-    } catch {
-      return {};
-    }
-  });
+  const [seenOrderSignatures, setSeenOrderSignatures] = useState<Record<string, string>>({});
   const [authChecked, setAuthChecked] = useState(false);
   const [detectedLocation, setDetectedLocation] =
     useState<DetectedGpsLocation | null>(null);
@@ -238,13 +169,8 @@ export default function App() {
   }, [profile?.id, profile?.role, storeConfig.store_name]);
 
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    try {
-      window.localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(cart));
-    } catch {
-      // Abaikan bila penyimpanan penuh
-    }
-  }, [cart]);
+    postLoginRouteRef.current = postLoginRoute;
+  }, [postLoginRoute]);
 
   const loadCatalogAndConfig = useCallback(async () => {
     setLoadingCatalog(true);
@@ -321,7 +247,7 @@ export default function App() {
       }
     } catch {
       setCatalogError(
-        'Gagal memuat katalog produk dari backend. Pastikan server API Go aktif.'
+        'Gagal memuat katalog produk dari server. Silakan muat ulang halaman.'
       );
     } finally {
       setLoadingCatalog(false);
@@ -347,19 +273,29 @@ export default function App() {
   }, [storeConfig.primary_color, storeConfig.store_name]);
 
   const loadAuthAndProfile = useCallback(async (): Promise<Profile | null> => {
-    let token: string | null = null;
-    if (!IS_DEMO_MODE && supabase) {
-      const { data } = await supabase.auth.getSession();
-      token = data.session?.access_token || null;
+    if (!isSupabaseConfigured) {
+      setProfile(null);
+      setAddresses([]);
+      setBuyerOrders([]);
+      setAuthChecked(true);
+      return null;
     }
-    setAccessToken(token);
+
     try {
-      const me = await apiClient.getMe(token);
+      const { data } = await supabase.auth.getSession();
+      if (!data.session?.user) {
+        setProfile(null);
+        setAddresses([]);
+        setBuyerOrders([]);
+        return null;
+      }
+
+      const me = await apiClient.getMe();
       setProfile(me);
       if (me) {
         const [addrs, ords] = await Promise.all([
-          apiClient.listAddresses(token),
-          apiClient.listMyOrders(token).catch(() => []),
+          apiClient.listAddresses().catch(() => []),
+          apiClient.listMyOrders().catch(() => []),
         ]);
         setAddresses(addrs);
         setBuyerOrders(ords);
@@ -384,23 +320,15 @@ export default function App() {
       return;
     }
     try {
-      const ords = await apiClient.listMyOrders(accessToken);
+      const ords = await apiClient.listMyOrders();
       setBuyerOrders(ords);
     } catch {
       // Abaikan gangguan sementara
     }
-  }, [profile, accessToken]);
+  }, [profile]);
 
   const persistSeenOrderSignatures = (next: Record<string, string>) => {
     setSeenOrderSignatures(next);
-    try {
-      window.localStorage.setItem(
-        'pasar_lokal_seen_order_notifs_v1',
-        JSON.stringify(next)
-      );
-    } catch {
-      // Abaikan
-    }
   };
 
   const handleMarkOrderNotifRead = (ord: Order) => {
@@ -419,26 +347,8 @@ export default function App() {
   };
 
   useEffect(() => {
-    loadCatalogAndConfig();
-    if (typeof window !== 'undefined') {
-      const handleStorage = (e: StorageEvent) => {
-        if (
-          e.key === 'pasar_lokal_products_v1' ||
-          e.key === 'pasar_lokal_categories_v1' ||
-          e.key === 'pasar_lokal_venues_v1' ||
-          e.key === 'pasar_lokal_store_settings_v1' ||
-          e.key === 'pasar_lokal_store_brand_v1'
-        ) {
-          loadCatalogAndConfig();
-        }
-        if (e.key === 'pasar_lokal_orders_v1') {
-          refreshBuyerOrders();
-        }
-      };
-      window.addEventListener('storage', handleStorage);
-      return () => window.removeEventListener('storage', handleStorage);
-    }
-  }, [loadCatalogAndConfig, refreshBuyerOrders]);
+    void loadCatalogAndConfig();
+  }, [loadCatalogAndConfig]);
 
   useEffect(() => {
     refreshBuyerOrders();
@@ -582,48 +492,52 @@ export default function App() {
   }, [profile]);
 
   useEffect(() => {
-    loadAuthAndProfile().then((me) => {
+    void loadAuthAndProfile().then((me) => {
       if (me?.role === 'admin') {
         setRoute('admin');
       } else if (me) {
-        const pendingTarget = readStoredPostLoginRoute();
+        const pendingTarget = postLoginRouteRef.current;
         if (pendingTarget && pendingTarget !== 'login') {
-          writeStoredPostLoginRoute(null);
+          postLoginRouteRef.current = null;
           setPostLoginRoute(null);
           setRoute(pendingTarget);
         }
       }
     });
-    if (!IS_DEMO_MODE && supabase) {
+    if (isSupabaseConfigured) {
       const { data } = supabase.auth.onAuthStateChange((event) => {
-        loadAuthAndProfile().then((me) => {
-          if (event === 'SIGNED_IN') {
-            if (me?.role === 'admin') {
-              writeStoredPostLoginRoute(null);
-              setPostLoginRoute(null);
-              setRoute('admin');
-            } else if (me) {
-              const pendingTarget = readStoredPostLoginRoute();
-              if (pendingTarget && pendingTarget !== 'login') {
-                writeStoredPostLoginRoute(null);
-                setPostLoginRoute(null);
-                setRoute(pendingTarget);
-              }
-            }
-          }
-        });
         if (event === 'SIGNED_OUT') {
+          setProfile(null);
+          setAddresses([]);
+          setBuyerOrders([]);
           setSelectedVenue('');
           setSelectedCategory('');
           setSearchQuery('');
           setSelectedProduct(null);
           setSelectedOrderId(null);
           setDetectedLocation(null);
-          writeStoredPostLoginRoute(null);
+          postLoginRouteRef.current = null;
           setPostLoginRoute(null);
           setRoute('home');
           window.scrollTo({ top: 0, behavior: 'smooth' });
+          return;
         }
+        void loadAuthAndProfile().then((me) => {
+          if (event === 'SIGNED_IN') {
+            if (me?.role === 'admin') {
+              postLoginRouteRef.current = null;
+              setPostLoginRoute(null);
+              setRoute('admin');
+            } else if (me) {
+              const pendingTarget = postLoginRouteRef.current;
+              if (pendingTarget && pendingTarget !== 'login') {
+                postLoginRouteRef.current = null;
+                setPostLoginRoute(null);
+                setRoute(pendingTarget);
+              }
+            }
+          }
+        });
       });
       return () => {
         data.subscription.unsubscribe();
@@ -726,15 +640,15 @@ export default function App() {
 
   const openLoginPage = useCallback((returnTo: AppRoute = 'home') => {
     const cleanReturn = returnTo === 'login' ? 'home' : returnTo;
+    postLoginRouteRef.current = cleanReturn;
     setPostLoginRoute(cleanReturn);
-    writeStoredPostLoginRoute(cleanReturn);
     setRoute('login');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
   const clearPostLoginRoute = useCallback(() => {
+    postLoginRouteRef.current = null;
     setPostLoginRoute(null);
-    writeStoredPostLoginRoute(null);
   }, []);
 
   const handleNavigate = useCallback(
@@ -857,7 +771,6 @@ export default function App() {
         <LoginPage
           storeConfig={storeConfig}
           redirectedFromCheckout={isCheckoutRedirect}
-          detectedLocation={detectedLocation}
           backLabel={isCheckoutRedirect ? 'Kembali ke Keranjang' : 'Kembali ke Toko'}
           onBack={() => {
             const backTarget = isCheckoutRedirect ? 'cart' : 'home';
@@ -1003,7 +916,6 @@ export default function App() {
             cart={cart}
             currentCartQty={cartQuantities[selectedProduct.id] || 0}
             profile={profile}
-            accessToken={accessToken}
             onBack={() => handleNavigate('home')}
             onAddQty={(p, q, v) => handleAddToCart(p, q, v)}
             onBuyNowDirect={(p, q, v) => handleBuyNowFromStorefront(p, q, v)}
@@ -1021,7 +933,6 @@ export default function App() {
             mode={route}
             cart={cart}
             profile={profile}
-            accessToken={accessToken}
             storeConfig={storeConfig}
             addresses={addresses}
             detectedLocation={detectedLocation}
@@ -1054,7 +965,6 @@ export default function App() {
         {route === 'orders' && (
           <OrdersPage
             profile={profile}
-            accessToken={accessToken}
             storeConfig={storeConfig}
             initialSelectedOrderId={selectedOrderId}
             unreadChatCount={unreadBuyerChats}
@@ -1070,7 +980,6 @@ export default function App() {
         {route === 'account' && (
           <AccountPage
             profile={profile}
-            accessToken={accessToken}
             storeConfig={storeConfig}
             addresses={addresses}
             detectedLocation={detectedLocation}
@@ -1097,7 +1006,6 @@ export default function App() {
         {route === 'admin' && (
           <AdminDashboardPage
             profile={profile}
-            accessToken={accessToken}
             venues={venues}
             categories={categories}
             storeSettings={{

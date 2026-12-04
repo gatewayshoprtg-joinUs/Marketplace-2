@@ -29,7 +29,7 @@ interface NotificationPermissionControlProps {
   variant?: 'banner' | 'card' | 'popover-strip';
 }
 
-const BANNER_DISMISSED_KEY_PREFIX = 'pasar_lokal_notif_banner_dismissed_v1_';
+const dismissedBannerRolesMemory = new Set<NotificationTargetRole>();
 
 export const NotificationPermissionControl: React.FC<
   NotificationPermissionControlProps
@@ -45,16 +45,9 @@ export const NotificationPermissionControl: React.FC<
   );
   const [requesting, setRequesting] = useState(false);
   const [testNotice, setTestNotice] = useState<string | null>(null);
-  const [dismissedBanner, setDismissedBanner] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
-    try {
-      return (
-        window.localStorage.getItem(`${BANNER_DISMISSED_KEY_PREFIX}${role}`) === '1'
-      );
-    } catch {
-      return false;
-    }
-  });
+  const [dismissedBanner, setDismissedBanner] = useState<boolean>(() =>
+    dismissedBannerRolesMemory.has(role)
+  );
 
   useEffect(() => {
     const syncState = () => {
@@ -115,11 +108,7 @@ export const NotificationPermissionControl: React.FC<
 
   const handleDismissBanner = () => {
     setDismissedBanner(true);
-    try {
-      window.localStorage.setItem(`${BANNER_DISMISSED_KEY_PREFIX}${role}`, '1');
-    } catch {
-      // Abaikan
-    }
+    dismissedBannerRolesMemory.add(role);
   };
 
   if (variant === 'banner') {

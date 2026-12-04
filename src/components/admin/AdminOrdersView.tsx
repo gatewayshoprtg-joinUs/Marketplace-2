@@ -3,10 +3,9 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
-  ExternalLink,
+  Hash,
   History,
   Loader2,
-  MapPin,
   MessageCircle,
   Package,
   Search,
@@ -21,7 +20,6 @@ import {
 } from '../../lib/chatStore';
 import {
   ORDER_STATUS_META,
-  SHIPPING_STATUS_META,
   formatRupiah,
   formatTanggalID,
   getOrderStatusCardTheme,
@@ -34,7 +32,7 @@ interface AdminOrdersViewProps {
   onUpdateOrderStatus: (
     orderId: string,
     status: OrderStatus,
-    note?: string
+    trackingNumber?: string | null
   ) => Promise<void>;
   onOpenOrderChat?: (order: Order) => void;
 }
@@ -71,21 +69,20 @@ const OrderProductThumb: React.FC<{
 
 const STATUS_FILTERS: { id: 'all' | OrderStatus; label: string }[] = [
   { id: 'all', label: 'Semua' },
-  { id: 'menunggu_konfirmasi', label: 'Menunggu' },
+  { id: 'baru', label: 'Baru' },
   { id: 'dikonfirmasi', label: 'Dikonfirmasi' },
-  { id: 'disiapkan', label: 'Disiapkan' },
-  { id: 'dalam_pengantaran', label: 'Diantar Kurir' },
+  { id: 'diantar', label: 'Diantar' },
   { id: 'selesai', label: 'Selesai' },
   { id: 'dibatalkan', label: 'Dibatalkan' },
 ];
 
+// Alur berurutan: baru -> dikonfirmasi -> diantar -> selesai
 const NEXT_STAGE_CTA: Partial<
   Record<OrderStatus, { next: OrderStatus; label: string }>
 > = {
-  menunggu_konfirmasi: { next: 'dikonfirmasi', label: 'Konfirmasi Pesanan' },
-  dikonfirmasi: { next: 'disiapkan', label: 'Mulai Siapkan Barang' },
-  disiapkan: { next: 'dalam_pengantaran', label: 'Kirim dengan Kurir' },
-  dalam_pengantaran: { next: 'selesai', label: 'Selesaikan (COD Lunas)' },
+  baru: { next: 'dikonfirmasi', label: 'Konfirmasi Pesanan' },
+  dikonfirmasi: { next: 'diantar', label: 'Kirim / Diantar Kurir' },
+  diantar: { next: 'selesai', label: 'Selesaikan (COD Lunas)' },
 };
 
 export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
@@ -100,8 +97,10 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
   const [expandedHistoryIds, setExpandedHistoryIds] = useState<
     Record<string, boolean>
   >({});
-  const [cancelingOrderId, setCancelingOrderId] = useState<string | null>(null);
-  const [cancelReason, setCancelReason] = useState('');
+  const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null);
+  const [trackingDrafts, setTrackingDrafts] = useState<Record<string, string>>(
+    {}
+  );
   const [busyOrderId, setBusyOrderId] = useState<string | null>(null);
   const [, setChatRevision] = useState(0);
 
@@ -131,11 +130,12 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
       if (statusFilter !== 'all' && ord.status !== statusFilter) return false;
       if (!q) return true;
       return (
-        ord.order_number.toLowerCase().includes(q) ||
-        ord.recipient_name.toLowerCase().includes(q) ||
-        ord.recipient_phone.toLowerCase().includes(q) ||
-        ord.district.toLowerCase().includes(q) ||
-        ord.village.toLowerCase().includes(q)
+        (ord.order_number || '').toLowerCase().includes(q) ||
+        (ord.recipient_name || '').toLowerCase().includes(q) ||
+        (ord.recipient_phone || '').toLowerCase().includes(q) ||
+        (ord.district || '').toLowerCase().includes(q) ||
+        (ord.city || ord.regency || '').toLowerCase().includes(q) ||
+        (ord.tracking_number || '').toLowerCase().includes(q)
       );
     });
   }, [orders, statusFilter, searchQuery]);
@@ -163,14 +163,13 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
   const handleStatusChange = async (
     orderId: string,
     status: OrderStatus,
-    note?: string
+    trackingNumber?: string | null
   ) => {
     setBusyOrderId(orderId);
     try {
-      await onUpdateOrderStatus(orderId, status, note);
+      await onUpdateOrderStatus(orderId, status, trackingNumber);
       if (status === 'dibatalkan') {
-        setCancelingOrderId(null);
-        setCancelReason('');
+        setConfirmCancelId(null);
       }
     } finally {
       setBusyOrderId(null);
@@ -188,13 +187,13 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cari no. pesanan, nama pembeli, HP, atau kecamatan..."
+              placeholder="Cari no. pesanan, nama pembeli, HP, kota, atau resi..."
               className="w-full h-10 rounded-lg border border-zinc-200 bg-stone-50 pl-9 pr-3 text-sm text-zinc-900 placeholder:text-zinc-400 focus:bg-white focus:border-teal-800 focus:outline-none"
             />
           </div>
           <p className="text-xs text-zinc-500 tabular-nums">
-            Menampilkan <strong className="text-zinc-900">{filteredOrders.length}</strong> dari{' '}
-            {orders.length} pesanan
+            Menampilkan <strong className="text-zinc-900">{filteredOrders.length}</strong>{' '}
+            dari {orders.length} pesanan
           </p>
         </div>
 
@@ -253,20 +252,24 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
               label: ord.status,
               colorClass: 'text-zinc-800 bg-stone-100 border-zinc-200',
             };
-            const shipMeta = SHIPPING_STATUS_META[ord.shipping_status] || {
-              label: ord.shipping_status,
-              colorClass: 'text-zinc-700 bg-stone-100 border-zinc-200',
-            };
             const nextCta = NEXT_STAGE_CTA[ord.status];
             const orderUnread = getOrderThreadUnreadCount(ord.id, 'admin');
-            const hasValidCoords =
-              Number.isFinite(ord.latitude) && Number.isFinite(ord.longitude);
-            const mapsUrl = hasValidCoords
-              ? `https://www.google.com/maps/search/?api=1&query=${ord.latitude},${ord.longitude}`
-              : '';
             const cardTheme = getOrderStatusCardTheme(ord.status);
             const showHistory = Boolean(expandedHistoryIds[ord.id]);
             const isBusy = busyOrderId === ord.id;
+            const ordItems = ord.items || ord.order_items || [];
+            const detailAddress = ord.address_detail || ord.street_address || '';
+            const cityName = ord.city || ord.regency || '';
+            const buyerNotes = ord.notes || ord.courier_note || '';
+            const trackingValue =
+              trackingDrafts[ord.id] !== undefined
+                ? trackingDrafts[ord.id]
+                : ord.tracking_number || '';
+            const hasTrackingDraftChange =
+              trackingDrafts[ord.id] !== undefined &&
+              trackingDrafts[ord.id].trim() !== (ord.tracking_number || '');
+            const canEditStatus =
+              ord.status !== 'selesai' && ord.status !== 'dibatalkan';
 
             return (
               <article
@@ -291,15 +294,18 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                       >
                         {meta.label}
                       </span>
-                      <span
-                        className={`rounded-md border px-2 py-0.5 text-[11px] font-medium ${shipMeta.colorClass}`}
-                      >
-                        {shipMeta.label}
-                      </span>
+                      {ord.tracking_number && (
+                        <span className="inline-flex items-center gap-1 rounded-md border border-zinc-200 bg-white px-2 py-0.5 font-mono text-[11px] font-semibold text-zinc-700">
+                          <Hash className="w-3 h-3 text-zinc-500" />
+                          <span>{ord.tracking_number}</span>
+                        </span>
+                      )}
                     </div>
                     <p className="text-xs text-zinc-500 break-words">
                       {formatTanggalID(ord.created_at)} · Pembeli:{' '}
-                      <strong className="text-zinc-800">{ord.recipient_name}</strong>{' '}
+                      <strong className="text-zinc-800">
+                        {ord.recipient_name}
+                      </strong>{' '}
                       <span className="font-mono">({ord.recipient_phone})</span>
                     </p>
                   </div>
@@ -332,55 +338,38 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                   </div>
                 </div>
 
-                {/* Isi Detail 2 Kolom: Alamat + Rute/Ongkir */}
+                {/* Isi Detail 2 Kolom: Alamat + Item & Penagihan */}
                 <div className="p-4 sm:p-5 space-y-4 sm:space-y-5">
                   <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
                     {/* Kolom Kiri: Alamat & Item */}
                     <div className="xl:col-span-7 space-y-4 min-w-0">
                       <div className="space-y-1.5 text-xs">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-semibold text-zinc-900">
-                            Tujuan Pengantaran Kurir
-                          </span>
-                          {mapsUrl && (
-                            <a
-                              href={mapsUrl}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="inline-flex items-center gap-1 text-xs font-semibold text-teal-800 hover:underline whitespace-nowrap shrink-0"
-                            >
-                              <MapPin className="w-3.5 h-3.5" />
-                              <span>Buka Google Maps</span>
-                              <ExternalLink className="w-3 h-3" />
-                            </a>
-                          )}
-                        </div>
+                        <span className="font-semibold text-zinc-900">
+                          Tujuan Pengantaran Kurir
+                        </span>
                         <p className="text-zinc-700 leading-relaxed">
-                          {ord.street_address}
-                          {ord.house_number ? ` No. ${ord.house_number}` : ''}, Kel/Desa{' '}
-                          {ord.village}, Kec. {ord.district}, {ord.regency},{' '}
-                          {ord.province}
+                          {detailAddress}
                         </p>
-                        <div className="flex flex-wrap gap-x-4 gap-y-1 text-zinc-500">
-                          {ord.landmark && <span>Patokan: {ord.landmark}</span>}
-                          <span className="font-mono">
-                            {hasValidCoords
-                              ? `Koordinat: ${ord.latitude.toFixed(5)}, ${ord.longitude.toFixed(5)}`
-                              : 'Koordinat belum tersedia'}
-                          </span>
-                        </div>
-                        {ord.courier_note && (
+                        <p className="text-zinc-500">
+                          Kec. {ord.district}
+                          {cityName ? `, ${cityName}` : ''}
+                          {ord.province ? `, ${ord.province}` : ''}
+                          {ord.postal_code ? ` ${ord.postal_code}` : ''}
+                        </p>
+                        {buyerNotes && (
                           <p className="text-zinc-600 bg-stone-50 border border-zinc-200/80 rounded-lg px-3 py-2">
-                            Catatan Pembeli: &ldquo;{ord.courier_note}&rdquo;
+                            Catatan Pembeli: &ldquo;{buyerNotes}&rdquo;
                           </p>
                         )}
                       </div>
 
                       {/* Daftar Item Mobile */}
                       <div className="sm:hidden rounded-lg border border-zinc-200 divide-y divide-zinc-100 overflow-hidden bg-white">
-                        {(ord.items || []).map((it) => {
+                        {ordItems.map((it) => {
                           const itemImage =
-                            it.product_image_snapshot || productImageMap.get(it.product_id) || '';
+                            it.product_image_snapshot ||
+                            productImageMap.get(it.product_id) ||
+                            '';
                           return (
                             <div
                               key={it.id}
@@ -427,9 +416,11 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-zinc-100">
-                            {(ord.items || []).map((it) => {
+                            {ordItems.map((it) => {
                               const itemImage =
-                                it.product_image_snapshot || productImageMap.get(it.product_id) || '';
+                                it.product_image_snapshot ||
+                                productImageMap.get(it.product_id) ||
+                                '';
                               return (
                                 <tr key={it.id}>
                                   <td className="py-2.5 px-3 font-medium text-zinc-900">
@@ -468,7 +459,7 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                       </div>
                     </div>
 
-                    {/* Kolom Kanan: Rincian Penagihan COD */}
+                    {/* Kolom Kanan: Rincian COD & Nomor Resi */}
                     <div className="xl:col-span-5 rounded-lg bg-stone-50 border border-zinc-200/80 p-4 flex flex-col justify-between gap-4 text-xs">
                       <div className="space-y-2">
                         <p className="font-semibold text-zinc-900">
@@ -494,16 +485,48 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                             </span>
                           </div>
                         </div>
-                        {ord.shipping_note && (
-                          <p className="text-[11px] text-zinc-500 leading-relaxed pt-1">
-                            {ord.shipping_note}
-                          </p>
-                        )}
+                      </div>
+
+                      {/* Input Nomor Resi / Kode Pengantaran */}
+                      <div className="pt-3 border-t border-zinc-200/80 space-y-2">
+                        <label className="block font-semibold text-zinc-800">
+                          Nomor Resi / Kode Pengantaran
+                        </label>
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="text"
+                            maxLength={80}
+                            disabled={isBusy}
+                            value={trackingValue}
+                            onChange={(e) =>
+                              setTrackingDrafts((prev) => ({
+                                ...prev,
+                                [ord.id]: e.target.value,
+                              }))
+                            }
+                            placeholder="Contoh: COD-KURIR-01"
+                            className="flex-1 min-w-0 h-9 rounded-lg border border-zinc-300 bg-white px-2.5 text-xs font-mono text-zinc-900 placeholder:font-sans focus:border-teal-800 focus:outline-none disabled:bg-stone-100"
+                          />
+                          <button
+                            type="button"
+                            disabled={isBusy || !hasTrackingDraftChange}
+                            onClick={() =>
+                              void handleStatusChange(
+                                ord.id,
+                                ord.status,
+                                trackingValue.trim() || null
+                              )
+                            }
+                            className="h-9 rounded-lg border border-zinc-300 bg-white px-3 text-xs font-semibold text-zinc-800 hover:bg-stone-100 disabled:opacity-45 whitespace-nowrap shrink-0"
+                          >
+                            Simpan Resi
+                          </button>
+                        </div>
                       </div>
                     </div>
                   </div>
 
-                  {/* Toolbar Aksi Status & Riwayat */}
+                  {/* Toolbar Aksi Status Berurutan & Riwayat */}
                   <div className="pt-4 border-t border-zinc-100 flex flex-col gap-3">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div className="flex flex-wrap items-center gap-2">
@@ -511,52 +534,41 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                           <button
                             type="button"
                             disabled={isBusy}
-                            onClick={() => handleStatusChange(ord.id, nextCta.next)}
+                            onClick={() =>
+                              void handleStatusChange(
+                                ord.id,
+                                nextCta.next,
+                                trackingDrafts[ord.id] !== undefined
+                                  ? trackingDrafts[ord.id].trim() || null
+                                  : undefined
+                              )
+                            }
                             style={{ backgroundColor: accentColor || '#356B65' }}
                             className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold text-white hover:opacity-95 disabled:opacity-50 whitespace-nowrap shrink-0 min-h-[42px] sm:min-h-[38px]"
                           >
-                            <Check className="w-3.5 h-3.5" />
-                            <span>{nextCta.label}</span>
+                            {isBusy ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <Check className="w-3.5 h-3.5" />
+                            )}
+                            <span>{isBusy ? 'Memproses...' : nextCta.label}</span>
                           </button>
                         )}
 
-                        {ord.status !== 'selesai' && ord.status !== 'dibatalkan' && (
-                          <div className="flex items-center gap-1.5 flex-wrap w-full sm:w-auto">
-                            {(
-                              [
-                                'dikonfirmasi',
-                                'disiapkan',
-                                'dalam_pengantaran',
-                                'selesai',
-                              ] as OrderStatus[]
-                            )
-                              .filter((st) => st !== ord.status && st !== nextCta?.next)
-                              .map((st) => (
-                                <button
-                                  key={st}
-                                  type="button"
-                                  disabled={isBusy}
-                                  onClick={() => handleStatusChange(ord.id, st)}
-                                  className="rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-stone-50 disabled:opacity-50 whitespace-nowrap shrink-0 min-h-[38px]"
-                                >
-                                  {ORDER_STATUS_META[st].label}
-                                </button>
-                              ))}
-
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() =>
-                                setCancelingOrderId(
-                                  cancelingOrderId === ord.id ? null : ord.id
-                                )
-                              }
-                              className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100 whitespace-nowrap shrink-0 min-h-[38px]"
-                            >
-                              <XCircle className="w-3.5 h-3.5" />
-                              <span>Batalkan</span>
-                            </button>
-                          </div>
+                        {canEditStatus && (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() =>
+                              setConfirmCancelId(
+                                confirmCancelId === ord.id ? null : ord.id
+                              )
+                            }
+                            className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100 whitespace-nowrap shrink-0 min-h-[38px] disabled:opacity-50"
+                          >
+                            <XCircle className="w-3.5 h-3.5" />
+                            <span>Batalkan</span>
+                          </button>
                         )}
                       </div>
 
@@ -582,36 +594,25 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                       )}
                     </div>
 
-                    {cancelingOrderId === ord.id && (
-                      <div className="rounded-lg bg-rose-50 border border-rose-200 p-3 flex flex-col sm:flex-row sm:items-center gap-2.5">
-                        <input
-                          type="text"
-                          value={cancelReason}
-                          onChange={(e) => setCancelReason(e.target.value)}
-                          placeholder="Alasan pembatalan (stok kosong / di luar jangkauan)..."
-                          className="flex-1 h-10 rounded-lg border border-rose-200 bg-white px-3 text-sm text-zinc-900 focus:border-rose-500 focus:outline-none"
-                        />
+                    {confirmCancelId === ord.id && (
+                      <div className="rounded-lg bg-rose-50 border border-rose-200 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                        <p className="text-xs font-semibold text-rose-900">
+                          Yakin ingin membatalkan pesanan {ord.order_number}?
+                        </p>
                         <div className="grid grid-cols-2 sm:flex items-center gap-2 shrink-0">
                           <button
                             type="button"
                             disabled={isBusy}
                             onClick={() =>
-                              handleStatusChange(
-                                ord.id,
-                                'dibatalkan',
-                                cancelReason.trim() || 'Dibatalkan oleh penjual'
-                              )
+                              void handleStatusChange(ord.id, 'dibatalkan')
                             }
-                            className="rounded-lg bg-rose-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-rose-800 min-h-[40px]"
+                            className="rounded-lg bg-rose-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-rose-800 min-h-[40px] disabled:opacity-50"
                           >
-                            Konfirmasi Batal
+                            {isBusy ? 'Membatalkan...' : 'Konfirmasi Batal'}
                           </button>
                           <button
                             type="button"
-                            onClick={() => {
-                              setCancelingOrderId(null);
-                              setCancelReason('');
-                            }}
+                            onClick={() => setConfirmCancelId(null)}
                             className="rounded-lg border border-zinc-300 bg-white px-3 py-2 text-xs font-medium text-zinc-700 min-h-[40px]"
                           >
                             Tutup
@@ -629,8 +630,8 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                           >
                             <div>
                               <span className="font-semibold text-zinc-900">
-                                {ORDER_STATUS_META[h.new_status as OrderStatus]?.label ||
-                                  h.new_status}
+                                {ORDER_STATUS_META[h.new_status as OrderStatus]
+                                  ?.label || h.new_status}
                               </span>
                               {h.note && <span className="ml-1.5">· {h.note}</span>}
                             </div>
@@ -653,8 +654,10 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
               className="flex flex-col sm:flex-row items-center justify-between gap-3 rounded-xl border border-zinc-200 bg-white px-4 py-3 text-xs text-zinc-600"
             >
               <span className="tabular-nums">
-                Menampilkan <strong className="text-zinc-900">{visibleOrders.length}</strong> dari{' '}
-                <strong className="text-zinc-900">{filteredOrders.length}</strong> pesanan
+                Menampilkan{' '}
+                <strong className="text-zinc-900">{visibleOrders.length}</strong>{' '}
+                dari <strong className="text-zinc-900">{filteredOrders.length}</strong>{' '}
+                pesanan
               </span>
               {hasMore ? (
                 <button
@@ -672,7 +675,8 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                     <>
                       <ChevronDown className="w-3.5 h-3.5 text-teal-800" />
                       <span>
-                        Muat {nextBatchCount} Pesanan Berikutnya (sisa {remainingCount})
+                        Muat {nextBatchCount} Pesanan Berikutnya (sisa{' '}
+                        {remainingCount})
                       </span>
                     </>
                   )}

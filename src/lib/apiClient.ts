@@ -1,10 +1,9 @@
-import { API_BASE_URL, IS_DEMO_MODE, defaultStoreConfig } from '../config/storeConfig';
 import {
   Address,
   AdminDashboardSummary,
   Category,
-  CheckoutQuoteResponse,
   Order,
+  OrderItem,
   OrderStatus,
   Product,
   ProductReview,
@@ -16,2144 +15,1340 @@ import {
   StoreSettingsAdmin,
 } from '../types/marketplace';
 import {
-  DEMO_ADDRESSES,
-  DEMO_BUYER_PROFILE,
-  DEMO_CATEGORIES,
-  DEMO_ORDERS,
-  DEMO_PRODUCTS,
-  DEMO_REVIEWS,
-  DEMO_STORE_SETTINGS,
-} from './demoData';
-import {
-  DEFAULT_VENUES,
-  DEFAULT_VENUE_SLUG,
-  resolveCategoryVenueSlug,
-  resolveProductVenueSlug,
-} from './venues';
-import {
-  formatVariantDisplayLabel,
-  getActiveVariants,
-  getProductTotalStock,
-  syncProductFromVariants,
-} from './variants';
-import {
-  ImageUploadError,
-  assertLocalStorageCapacity,
-  isQuotaExceededError,
-} from '../services/imageUploadService';
-import {
-  emitTransactionSyncEvent,
-  notifyBuyerOrderCreated,
-} from './externalNotifications';
-import { compressDataUrlIfOversized } from './imageCompression';
-import {
-  normalizeDesktopGridColumns,
-  normalizeMobileGridColumns,
-} from './gridLayout';
+  defaultStoreConfig,
+  resolveImageUrl,
+  toRelativeImagePath,
+} from '../config/storeConfig';
+import { getSupabaseClient, translateSupabaseError } from './supabase';
+import { emitTransactionSyncEvent } from './externalNotifications';
+import { DEFAULT_CLOSE_TIME, DEFAULT_OPEN_TIME, DEFAULT_OPERATING_DAYS } from './format';
+import { DEFAULT_VENUES } from './venues';
 
 export class ApiError extends Error {
   status: number;
-  code: string;
-  constructor(status: number, code: string, message: string) {
+  constructor(status: number, message: string) {
     super(message);
     this.status = status;
-    this.code = code;
+    this.name = 'ApiError';
   }
 }
 
-const SESSION_ROLE_KEY = 'pasar_lokal_session_role';
-const SESSION_USER_KEY = 'pasar_lokal_session_user';
-const DEMO_BUYERS_REGISTRY_KEY = 'pasar_lokal_demo_buyers_v1';
-const DEMO_ADMIN_EMAIL_KEY = 'pasar_lokal_demo_admin_email_v1';
-const STORE_BRAND_STORAGE_KEY = 'pasar_lokal_store_brand_v1';
-const STORE_SETTINGS_STORAGE_KEY = 'pasar_lokal_store_settings_v1';
-const PRODUCTS_STORAGE_KEY = 'pasar_lokal_products_v1';
-const CATEGORIES_STORAGE_KEY = 'pasar_lokal_categories_v1';
-const VENUES_STORAGE_KEY = 'pasar_lokal_venues_v1';
-const ORDERS_STORAGE_KEY = 'pasar_lokal_orders_v1';
-const REVIEWS_STORAGE_KEY = 'pasar_lokal_reviews_v1';
-const ADDRESSES_STORAGE_KEY = 'pasar_lokal_addresses_v1';
-const CATALOG_SEED_VERSION_KEY = 'pasar_lokal_catalog_seed_version';
-const CURRENT_CATALOG_SEED_VERSION = '2026-12-03-variants-examples-v6';
-
-const THEME_SOFTEN_MIGRATION_KEY = 'pasar_lokal_theme_soften_v1';
-
-function normalizeStoredHex(raw?: string, fallback = '#356B65'): string {
-  const trimmed = (raw || '').trim();
-  if (!trimmed) return fallback;
-  const withHash = trimmed.startsWith('#') ? trimmed : `#${trimmed}`;
-  if (/^#[0-9A-Fa-f]{6}$/.test(withHash)) return withHash.toUpperCase();
-  if (/^#[0-9A-Fa-f]{3}$/.test(withHash)) {
-    const [, r, g, b] = withHash;
-    return `#${r}${r}${g}${g}${b}${b}`.toUpperCase();
-  }
-  return fallback;
+export interface ProductPayload {
+  category_id: string | null;
+  venue_slug?: string;
+  name: string;
+  slug?: string;
+  description: string;
+  price_idr: number;
+  cost_price_idr?: number;
+  stock: number;
+  weight_gram?: number;
+  unit?: string;
+  image_paths?: string[];
+  image_url?: string;
+  estimated_delivery_text?: string;
+  is_featured?: boolean;
+  is_active: boolean;
+  variant_group_name?: string;
+  variant_note?: string;
+  variants?: Product['variants'];
 }
 
-function migrateLegacyDefaultColor(rawColor?: string): string | undefined {
-  if (!rawColor || typeof window === 'undefined') return rawColor;
-  try {
-    if (window.localStorage.getItem(THEME_SOFTEN_MIGRATION_KEY) === '1') {
-      return rawColor;
-    }
-    const norm = normalizeStoredHex(rawColor, '');
-    if (norm === '#0F4C46') {
-      return '#356B65';
-    }
-  } catch {
-    // Abaikan
-  }
-  return rawColor;
-}
-
-function readStoredBrandOverride(): Partial<
-  Pick<
-    StoreSettingsAdmin,
-    | 'store_name'
-    | 'logo_text'
-    | 'logo_url'
-    | 'primary_color'
-    | 'whatsapp_number'
-    | 'product_grid_columns_mobile'
-    | 'product_grid_columns_desktop'
-  >
-> {
-  try {
-    const raw = window.localStorage.getItem(STORE_BRAND_STORAGE_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw) as Partial<StoreSettingsAdmin>;
-    if (parsed.primary_color) {
-      const migrated = migrateLegacyDefaultColor(parsed.primary_color);
-      if (migrated && migrated !== parsed.primary_color) {
-        parsed.primary_color = migrated;
-        window.localStorage.setItem(STORE_BRAND_STORAGE_KEY, JSON.stringify(parsed));
-        window.localStorage.setItem(THEME_SOFTEN_MIGRATION_KEY, '1');
-      }
-    }
-    return parsed;
-  } catch {
-    return {};
-  }
-}
-
-function readStoredDemoSettings(): Partial<StoreSettingsAdmin> {
-  try {
-    const raw = window.localStorage.getItem(STORE_SETTINGS_STORAGE_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw) as Partial<StoreSettingsAdmin>;
-    if (parsed.primary_color) {
-      const migrated = migrateLegacyDefaultColor(parsed.primary_color);
-      if (migrated && migrated !== parsed.primary_color) {
-        parsed.primary_color = migrated;
-        window.localStorage.setItem(STORE_SETTINGS_STORAGE_KEY, JSON.stringify(parsed));
-        window.localStorage.setItem(THEME_SOFTEN_MIGRATION_KEY, '1');
-      }
-    }
-    return parsed;
-  } catch {
-    return {};
-  }
-}
-
-function saveStoredBrandOverride(settings: StoreSettingsAdmin): void {
-  try {
-    window.localStorage.setItem(
-      STORE_BRAND_STORAGE_KEY,
-      JSON.stringify({
-        store_name: settings.store_name,
-        logo_text: settings.logo_text,
-        logo_url: settings.logo_url || '',
-        primary_color: settings.primary_color,
-        whatsapp_number: settings.whatsapp_number || '',
-        product_grid_columns_mobile: normalizeMobileGridColumns(
-          settings.product_grid_columns_mobile
-        ),
-        product_grid_columns_desktop: normalizeDesktopGridColumns(
-          settings.product_grid_columns_desktop
-        ),
-      })
-    );
-    window.localStorage.setItem(
-      STORE_SETTINGS_STORAGE_KEY,
-      JSON.stringify(settings)
-    );
-  } catch {
-    // Abaikan jika penyimpanan tidak tersedia
-  }
-}
-
-function readStoredArray<T>(key: string): T[] | null {
-  try {
-    const raw = window.localStorage.getItem(key);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as T[]) : null;
-  } catch {
-    return null;
-  }
-}
-
-function saveStoredArray<T>(key: string, items: T[]): void {
-  try {
-    window.localStorage.setItem(key, JSON.stringify(items));
-  } catch {
-    // Abaikan jika penyimpanan tidak tersedia / kuota penuh
-  }
-}
-
-function saveStoredArrayStrict<T>(key: string, items: T[]): void {
-  const serialized = JSON.stringify(items);
-  try {
-    const existingLen = (window.localStorage.getItem(key) || '').length;
-    const delta = Math.max(0, serialized.length - existingLen);
-    if (delta > 0) {
-      assertLocalStorageCapacity(delta);
-    }
-    window.localStorage.setItem(key, serialized);
-  } catch (err) {
-    if (err instanceof ImageUploadError) {
-      throw new ApiError(413, err.code, err.message);
-    }
-    if (isQuotaExceededError(err)) {
-      throw new ApiError(
-        413,
-        'STORAGE_QUOTA_EXCEEDED',
-        'Kapasitas penyimpanan lokal (localStorage) penuh. Kurangi jumlah foto ulasan agar dapat disimpan.'
-      );
-    }
-    throw new ApiError(
-      500,
-      'STORAGE_ERROR',
-      'Gagal menyimpan data ulasan ke penyimpanan browser.'
-    );
-  }
-}
-
-function readInitialDemoRole(): 'guest' | 'buyer' | 'admin' {
-  try {
-    const saved = window.localStorage.getItem(SESSION_ROLE_KEY);
-    if (saved === 'buyer' || saved === 'admin') return saved;
-  } catch {
-    // Abaikan
-  }
-  return 'guest';
-}
-
-function readInitialBuyerProfile(): Profile {
-  try {
-    const raw = window.localStorage.getItem(SESSION_USER_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as Partial<Profile>;
-      return { ...DEMO_BUYER_PROFILE, ...parsed };
-    }
-  } catch {
-    // Abaikan
-  }
-  return { ...DEMO_BUYER_PROFILE };
-}
-
-// State in-memory khusus Mode Demo (aktif hanya jika VITE_API_BASE_URL kosong)
-class DemoState {
-  store: StoreSettingsAdmin = {
-    ...DEMO_STORE_SETTINGS,
-    logo_url: defaultStoreConfig.logoUrl || DEMO_STORE_SETTINGS.logo_url || '',
-    ...readStoredBrandOverride(),
-    ...readStoredDemoSettings(),
+export interface CreateOrderPayload {
+  seller_id: string;
+  items: { product_id: string; variant_id?: string; quantity: number }[];
+  address: {
+    recipient_name: string;
+    phone: string;
+    province: string;
+    city: string;
+    district: string;
+    postal_code: string;
+    address_detail: string;
   };
-  venues: ShoppingVenue[] =
-    readStoredArray<ShoppingVenue>(VENUES_STORAGE_KEY) ||
-    DEFAULT_VENUES.map((v) => ({ ...v }));
-  categories: Category[] =
-    readStoredArray<Category>(CATEGORIES_STORAGE_KEY) ||
-    DEMO_CATEGORIES.map((c) => ({ ...c }));
-  products: Product[] =
-    readStoredArray<Product>(PRODUCTS_STORAGE_KEY) ||
-    DEMO_PRODUCTS.map((p) => ({ ...p }));
-  addresses: Address[] =
-    readStoredArray<Address>(ADDRESSES_STORAGE_KEY) ||
-    DEMO_ADDRESSES.map((a) => ({ ...a }));
-  orders: Order[] =
-    readStoredArray<Order>(ORDERS_STORAGE_KEY) ||
-    DEMO_ORDERS.map((o) => ({ ...o }));
-  reviews: (ProductReview & { user_id: string })[] =
-    readStoredArray<ProductReview & { user_id: string }>(REVIEWS_STORAGE_KEY) ||
-    DEMO_REVIEWS.map((r) => ({ ...r }));
-  buyerProfile: Profile = readInitialBuyerProfile();
-  demoRole: 'guest' | 'buyer' | 'admin' = readInitialDemoRole();
-  demoRoutingSimulated = true;
+  courier_note: string;
 }
 
-const demo = new DemoState();
+const DEFAULT_PUBLIC_CONFIG: PublicStoreConfig = {
+  store_name: defaultStoreConfig.storeName,
+  logo_text: defaultStoreConfig.logoText,
+  logo_url: defaultStoreConfig.logoUrl,
+  primary_color: defaultStoreConfig.primaryColor,
+  whatsapp_number: defaultStoreConfig.whatsappNumber,
+  store_address: defaultStoreConfig.storeAddress,
+  regency_name: defaultStoreConfig.regencyName,
+  store_coordinates_set: false,
+  latitude: null,
+  longitude: null,
+  service_radius_km: 25,
+  base_shipping_fee_idr: 0,
+  per_km_fee_idr: 0,
+  round_up_km: true,
+  provisional_shipping_fee_idr: 0,
+  routing_configured: true,
+  operating_days: DEFAULT_OPERATING_DAYS,
+  operating_open_time: DEFAULT_OPEN_TIME,
+  operating_close_time: DEFAULT_CLOSE_TIME,
+  product_grid_columns_mobile: 2,
+  product_grid_columns_desktop: 4,
+};
 
-function normalizeLegacyVenueCatalog(
-  cats: Category[],
-  prods: Product[]
-): { categories: Category[]; products: Product[]; migrated: boolean } {
-  const hasVenueCats = cats.some((c) => Boolean(c.venue_slug));
-  if (hasVenueCats) {
-    return {
-      categories: cats.map((c) => ({
-        ...c,
-        venue_slug: resolveCategoryVenueSlug(c),
-      })),
-      products: prods.map((p) => ({
-        ...p,
-        venue_slug: resolveProductVenueSlug(p, cats),
-      })),
-      migrated: false,
-    };
-  }
+let inMemoryStoreSettings: StoreSettingsAdmin = {
+  store_name: DEFAULT_PUBLIC_CONFIG.store_name,
+  logo_text: DEFAULT_PUBLIC_CONFIG.logo_text,
+  logo_url: DEFAULT_PUBLIC_CONFIG.logo_url,
+  primary_color: DEFAULT_PUBLIC_CONFIG.primary_color,
+  whatsapp_number: DEFAULT_PUBLIC_CONFIG.whatsapp_number,
+  store_address: DEFAULT_PUBLIC_CONFIG.store_address,
+  regency_name: DEFAULT_PUBLIC_CONFIG.regency_name,
+  latitude: DEFAULT_PUBLIC_CONFIG.latitude ?? null,
+  longitude: DEFAULT_PUBLIC_CONFIG.longitude ?? null,
+  service_radius_km: DEFAULT_PUBLIC_CONFIG.service_radius_km,
+  base_shipping_fee_idr: DEFAULT_PUBLIC_CONFIG.base_shipping_fee_idr,
+  per_km_fee_idr: DEFAULT_PUBLIC_CONFIG.per_km_fee_idr,
+  round_up_km: DEFAULT_PUBLIC_CONFIG.round_up_km,
+  provisional_shipping_fee_idr: DEFAULT_PUBLIC_CONFIG.provisional_shipping_fee_idr,
+  operating_days: DEFAULT_PUBLIC_CONFIG.operating_days,
+  operating_open_time: DEFAULT_PUBLIC_CONFIG.operating_open_time,
+  operating_close_time: DEFAULT_PUBLIC_CONFIG.operating_close_time,
+  product_grid_columns_mobile: DEFAULT_PUBLIC_CONFIG.product_grid_columns_mobile,
+  product_grid_columns_desktop: DEFAULT_PUBLIC_CONFIG.product_grid_columns_desktop,
+};
 
-  const normalizedCats: Category[] = cats.map((c) => ({
-    ...c,
-    venue_slug: DEFAULT_VENUE_SLUG,
-  }));
-  const existingCatIds = new Set(normalizedCats.map((c) => c.id));
-  DEMO_CATEGORIES.forEach((dc) => {
-    if (!existingCatIds.has(dc.id) && dc.venue_slug !== DEFAULT_VENUE_SLUG) {
-      normalizedCats.push({ ...dc });
-    }
-  });
+let inMemoryVenues: ShoppingVenue[] = [...DEFAULT_VENUES];
 
-  const normalizedProds: Product[] = prods.map((p) => ({
-    ...p,
-    venue_slug: resolveProductVenueSlug(p, normalizedCats),
-  }));
-  const existingProdIds = new Set(normalizedProds.map((p) => p.id));
-  DEMO_PRODUCTS.forEach((dp) => {
-    if (!existingProdIds.has(dp.id) && dp.venue_slug !== DEFAULT_VENUE_SLUG) {
-      normalizedProds.push({ ...dp });
-    }
-  });
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function isMissingColumnError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const e = err as { code?: string; message?: string };
+  const code = (e.code || '').toUpperCase();
+  const msg = (e.message || '').toLowerCase();
+  return (
+    code === '42703' ||
+    code === 'PGRST204' ||
+    msg.includes('column') && msg.includes('does not exist') ||
+    msg.includes('could not find the') && msg.includes('column')
+  );
+}
+
+function isPermissionDeniedError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const e = err as { code?: string; message?: string };
+  const code = (e.code || '').toUpperCase();
+  const msg = (e.message || '').toLowerCase();
+  return (
+    code === '42501' ||
+    msg.includes('permission denied') ||
+    msg.includes('row-level security') ||
+    msg.includes('insufficient privilege')
+  );
+}
+
+function mapCategoryRow(row: Record<string, any>, idx = 0): Category {
+  return {
+    id: String(row.id),
+    name: String(row.name || ''),
+    slug: String(row.slug || row.id || ''),
+    icon_name: String(row.icon_name || 'package'),
+    venue_slug: row.venue_slug ? String(row.venue_slug) : 'pasar-inpres',
+    sort_order: typeof row.sort_order === 'number' ? row.sort_order : idx + 1,
+    is_active: row.is_active !== false,
+  };
+}
+
+function mapProductRow(
+  row: Record<string, any>,
+  categoryMap?: Map<string, Category>
+): Product {
+  const rawPaths: string[] = Array.isArray(row.image_paths)
+    ? row.image_paths.filter((p): p is string => typeof p === 'string' && p.trim().length > 0)
+    : [];
+  const primaryRelOrUrl = rawPaths[0] || (typeof row.image_url === 'string' ? row.image_url : '');
+  const resolvedPrimary = resolveImageUrl(primaryRelOrUrl);
+  const weightGram = Number(row.weight_gram ?? 0);
+  const catId = row.category_id ? String(row.category_id) : null;
+  const joinedCat = row.categories && typeof row.categories === 'object' ? row.categories : null;
+  const fallbackCat = catId ? categoryMap?.get(catId) : undefined;
 
   return {
-    categories: normalizedCats,
-    products: normalizedProds,
-    migrated: true,
+    id: String(row.id),
+    seller_id: row.seller_id ? String(row.seller_id) : undefined,
+    category_id: catId,
+    category_name: String(joinedCat?.name || fallbackCat?.name || row.category_name || ''),
+    venue_slug: row.venue_slug ? String(row.venue_slug) : fallbackCat?.venue_slug,
+    name: String(row.name || ''),
+    slug: String(row.slug || row.id || ''),
+    description: String(row.description || ''),
+    price_idr: Number(row.price ?? row.price_idr ?? 0),
+    cost_price_idr:
+      row.cost_price_idr !== undefined && row.cost_price_idr !== null
+        ? Number(row.cost_price_idr)
+        : undefined,
+    stock: Number(row.stock ?? 0),
+    weight_gram: weightGram,
+    unit: row.unit ? String(row.unit) : weightGram > 0 ? `${weightGram} gr` : 'pcs',
+    image_paths: rawPaths,
+    image_url: resolvedPrimary,
+    estimated_delivery_text: row.estimated_delivery_text
+      ? String(row.estimated_delivery_text)
+      : undefined,
+    variant_group_name: row.variant_group_name
+      ? String(row.variant_group_name)
+      : undefined,
+    variant_note: row.variant_note ? String(row.variant_note) : undefined,
+    variants: Array.isArray(row.variants) ? row.variants : undefined,
+    is_featured: Boolean(row.is_featured),
+    is_active: row.is_active !== false,
+    avg_rating:
+      row.avg_rating !== undefined && row.avg_rating !== null
+        ? Number(row.avg_rating)
+        : undefined,
+    review_count:
+      row.review_count !== undefined && row.review_count !== null
+        ? Number(row.review_count)
+        : undefined,
+    sold_count:
+      row.sold_count !== undefined && row.sold_count !== null
+        ? Number(row.sold_count)
+        : 0,
+    created_at: String(row.created_at || ''),
+    updated_at: String(row.updated_at || row.created_at || ''),
   };
 }
 
-function ensureLatestDemoCatalogSeed(): void {
-  try {
-    const currentVersion = window.localStorage.getItem(CATALOG_SEED_VERSION_KEY);
-    if (currentVersion === CURRENT_CATALOG_SEED_VERSION) {
-      return;
-    }
-
-    let venuesChanged = false;
-    const venueSlugs = new Set(demo.venues.map((v) => v.slug));
-    DEFAULT_VENUES.forEach((dv) => {
-      if (!venueSlugs.has(dv.slug)) {
-        demo.venues.push({ ...dv });
-        venuesChanged = true;
-      }
-    });
-
-    let catsChanged = false;
-    const catIds = new Set(demo.categories.map((c) => c.id));
-    DEMO_CATEGORIES.forEach((dc) => {
-      if (!catIds.has(dc.id)) {
-        demo.categories.push({ ...dc });
-        catsChanged = true;
-      }
-    });
-
-    let prodsChanged = false;
-    const demoProdById = new Map(DEMO_PRODUCTS.map((dp) => [dp.id, dp]));
-    demo.products = demo.products.map((p) => {
-      const seedMatch = demoProdById.get(p.id);
-      if (!seedMatch) return p;
-
-      let next = p;
-      if (!p.image_url && seedMatch.image_url) {
-        next = { ...next, image_url: seedMatch.image_url };
-        prodsChanged = true;
-      }
-      const needsVariantUpgrade =
-        Boolean(seedMatch.variants?.length) &&
-        (!p.variants ||
-          p.variants.length === 0 ||
-          (seedMatch.variants!.some((sv) => sv.primary_value && sv.secondary_value) &&
-            !p.variants.some((pv) => pv.primary_value && pv.secondary_value)));
-
-      if (needsVariantUpgrade && seedMatch.variants) {
-        next = syncProductFromVariants({
-          ...next,
-          variant_group_name: seedMatch.variant_group_name,
-          variant_note: seedMatch.variant_note,
-          sold_count: Math.max(next.sold_count || 0, seedMatch.sold_count || 0),
-          is_featured: next.is_featured || seedMatch.is_featured,
-          variants: seedMatch.variants.map((v) => ({ ...v })),
-        });
-        prodsChanged = true;
-      }
-      return next;
-    });
-
-    const prodIds = new Set(demo.products.map((p) => p.id));
-    DEMO_PRODUCTS.forEach((dp) => {
-      if (!prodIds.has(dp.id)) {
-        demo.products.push({ ...dp });
-        prodsChanged = true;
-      }
-    });
-
-    if (venuesChanged) saveStoredArray(VENUES_STORAGE_KEY, demo.venues);
-    if (catsChanged) saveStoredArray(CATEGORIES_STORAGE_KEY, demo.categories);
-    if (prodsChanged) saveStoredArray(PRODUCTS_STORAGE_KEY, demo.products);
-
-    window.localStorage.setItem(CATALOG_SEED_VERSION_KEY, CURRENT_CATALOG_SEED_VERSION);
-  } catch {
-    // Abaikan jika penyimpanan tidak tersedia
-  }
+function mapAddressRow(row: Record<string, any>): Address {
+  const city = String(row.city || row.regency || '');
+  const detail = String(row.address_detail || row.street_address || '');
+  return {
+    id: String(row.id),
+    user_id: row.user_id ? String(row.user_id) : undefined,
+    recipient_name: String(row.recipient_name || ''),
+    phone: String(row.phone || ''),
+    province: String(row.province || ''),
+    city,
+    district: String(row.district || ''),
+    postal_code: String(row.postal_code || ''),
+    address_detail: detail,
+    regency: city,
+    street_address: detail,
+  };
 }
 
-function syncDemoStateFromStorage(): void {
-  const storedVenues = readStoredArray<ShoppingVenue>(VENUES_STORAGE_KEY);
-  if (storedVenues && storedVenues.length > 0) demo.venues = storedVenues;
-  const storedCats = readStoredArray<Category>(CATEGORIES_STORAGE_KEY);
-  if (storedCats) demo.categories = storedCats;
-  const storedProds = readStoredArray<Product>(PRODUCTS_STORAGE_KEY);
-  if (storedProds) demo.products = storedProds;
-  if (storedCats || storedProds) {
-    const res = normalizeLegacyVenueCatalog(demo.categories, demo.products);
-    demo.categories = res.categories;
-    demo.products = res.products;
-    if (res.migrated) {
-      saveStoredArray(CATEGORIES_STORAGE_KEY, demo.categories);
-      saveStoredArray(PRODUCTS_STORAGE_KEY, demo.products);
-    }
+function normalizeOrderStatus(raw: unknown): OrderStatus {
+  const val = String(raw || '').toLowerCase();
+  if (
+    val === 'baru' ||
+    val === 'dikonfirmasi' ||
+    val === 'diantar' ||
+    val === 'selesai' ||
+    val === 'dibatalkan'
+  ) {
+    return val;
   }
-  ensureLatestDemoCatalogSeed();
-  const storedOrders = readStoredArray<Order>(ORDERS_STORAGE_KEY);
-  if (storedOrders) demo.orders = storedOrders;
-  const storedReviews = readStoredArray<ProductReview & { user_id: string }>(
-    REVIEWS_STORAGE_KEY
-  );
-  if (storedReviews) demo.reviews = storedReviews;
-  const storedAddresses = readStoredArray<Address>(ADDRESSES_STORAGE_KEY);
-  if (storedAddresses) demo.addresses = storedAddresses;
-  const storedSettings = readStoredDemoSettings();
-  const storedBrand = readStoredBrandOverride();
-  if (Object.keys(storedSettings).length > 0 || Object.keys(storedBrand).length > 0) {
-    demo.store = {
-      ...demo.store,
-      ...storedBrand,
-      ...storedSettings,
-    };
-  }
+  return 'baru';
 }
 
-function getDemoReviewQuotaForProduct(productId: string, userId: string) {
-  const completedOrders = demo.orders
-    .filter(
-      (o) =>
-        o.user_id === userId &&
-        o.status === 'selesai' &&
-        (o.items || []).some((it) => it.product_id === productId)
-    )
-    .sort(
-      (a, b) =>
-        new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
-    );
-
-  const userReviews = demo.reviews
-    .filter((r) => r.product_id === productId && r.user_id === userId)
-    .sort(
-      (a, b) =>
-        new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
-    );
-
-  const reviewedOrderIds = new Set(
-    userReviews
-      .map((r) => r.order_id)
-      .filter((id): id is string => typeof id === 'string' && id.length > 0)
+function mapOrderItemRow(row: Record<string, any>): OrderItem {
+  const qty = Number(row.qty ?? row.quantity ?? 1);
+  const price = Number(
+    row.price_snapshot ??
+      row.price ??
+      row.unit_price ??
+      row.price_idr_snapshot ??
+      0
   );
-  const unreviewedById = completedOrders.filter((o) => !reviewedOrderIds.has(o.id));
-  const legacyCount = userReviews.filter((r) => !r.order_id).length;
-  const remainingOrders =
-    legacyCount > 0 ? unreviewedById.slice(legacyCount) : unreviewedById;
-  const latestReview = userReviews[0];
+  const subtotal = Number(row.subtotal ?? row.subtotal_idr ?? price * qty);
+  const rawImg = row.product_image_snapshot || row.image_path || '';
+  return {
+    id: String(row.id),
+    order_id: String(row.order_id || ''),
+    product_id: String(row.product_id || ''),
+    qty,
+    quantity: qty,
+    variant_id: row.variant_id ? String(row.variant_id) : undefined,
+    variant_name_snapshot: row.variant_name_snapshot
+      ? String(row.variant_name_snapshot)
+      : undefined,
+    product_name_snapshot: String(
+      row.product_name_snapshot || row.product_name || row.name || 'Produk'
+    ),
+    product_image_snapshot: rawImg ? resolveImageUrl(String(rawImg)) : undefined,
+    unit_snapshot: String(row.unit_snapshot || row.unit || 'pcs'),
+    price_idr_snapshot: price,
+    cost_price_idr_snapshot:
+      row.cost_price_idr_snapshot !== undefined && row.cost_price_idr_snapshot !== null
+        ? Number(row.cost_price_idr_snapshot)
+        : undefined,
+    subtotal_idr: subtotal,
+  };
+}
+
+function mapOrderRow(row: Record<string, any>): Order {
+  const addrObj =
+    row.address && typeof row.address === 'object' ? row.address : {};
+  const rawItems = Array.isArray(row.order_items)
+    ? row.order_items
+    : Array.isArray(row.items)
+    ? row.items
+    : [];
+  const mappedItems = rawItems.map((it: Record<string, any>) => mapOrderItemRow(it));
+
+  const subtotalFromItems = mappedItems.reduce((s, it) => s + it.subtotal_idr, 0);
+  const shippingFee = Number(row.shipping_fee ?? row.shipping_fee_idr ?? 0);
+  const totalAmount = Number(
+    row.total_amount ??
+      row.total_price ??
+      row.total_cod_idr ??
+      subtotalFromItems + shippingFee
+  );
+  const subtotalAmount = Number(
+    row.subtotal_amount ?? row.subtotal_idr ?? (subtotalFromItems || totalAmount - shippingFee)
+  );
+
+  const city = String(row.city || addrObj.city || row.regency || '');
+  const addressDetail = String(
+    row.address_detail || addrObj.address_detail || row.street_address || ''
+  );
+  const postalCode = String(row.postal_code || addrObj.postal_code || '');
 
   return {
-    completedOrders,
-    userReviews,
-    reviewedOrderIds,
-    remainingOrders,
-    latestReview,
+    id: String(row.id),
+    order_number: String(
+      row.order_number || `ORD-${String(row.id).slice(0, 8).toUpperCase()}`
+    ),
+    user_id: String(row.user_id || row.buyer_id || ''),
+    seller_id: row.seller_id ? String(row.seller_id) : undefined,
+    status: normalizeOrderStatus(row.status),
+    tracking_number: row.tracking_number ? String(row.tracking_number) : null,
+    recipient_name: String(
+      row.recipient_name || addrObj.recipient_name || 'Pembeli'
+    ),
+    recipient_phone: String(
+      row.recipient_phone || addrObj.phone || row.phone || ''
+    ),
+    province: String(row.province || addrObj.province || ''),
+    regency: city,
+    city,
+    district: String(row.district || addrObj.district || ''),
+    village: String(row.village || postalCode || ''),
+    postal_code: postalCode,
+    street_address: addressDetail,
+    address_detail: addressDetail,
+    house_number: String(row.house_number || ''),
+    landmark: String(row.landmark || ''),
+    latitude:
+      row.latitude !== undefined && row.latitude !== null
+        ? Number(row.latitude)
+        : null,
+    longitude:
+      row.longitude !== undefined && row.longitude !== null
+        ? Number(row.longitude)
+        : null,
+    courier_note: String(row.notes ?? row.courier_note ?? ''),
+    notes: String(row.notes ?? row.courier_note ?? ''),
+    route_distance_km: null,
+    shipping_status: 'calculated',
+    shipping_note: '',
+    subtotal_idr: subtotalAmount,
+    shipping_fee_idr: shippingFee,
+    total_cod_idr: totalAmount,
+    cod_confirmed: true,
+    cancel_reason: String(row.cancel_reason || ''),
+    created_at: String(row.created_at || ''),
+    updated_at: String(row.updated_at || row.created_at || ''),
+    items: mappedItems,
+    order_items: mappedItems,
+    history: Array.isArray(row.history) ? row.history : [],
   };
 }
 
-export function getDemoRole(): 'guest' | 'buyer' | 'admin' {
-  return demo.demoRole;
-}
-
-export function setDemoRole(
-  role: 'guest' | 'buyer' | 'admin',
-  remember = false
-): void {
-  demo.demoRole = role;
-  try {
-    if (role === 'guest') {
-      window.localStorage.removeItem(SESSION_ROLE_KEY);
-      window.localStorage.removeItem(SESSION_USER_KEY);
-      demo.buyerProfile = { ...DEMO_BUYER_PROFILE };
-    } else if (remember) {
-      window.localStorage.setItem(SESSION_ROLE_KEY, role);
-    } else {
-      window.localStorage.removeItem(SESSION_ROLE_KEY);
-    }
-  } catch {
-    // Abaikan
-  }
-}
-
-export const DEFAULT_DEMO_ADMIN_EMAIL = 'admin@pasarlokal.id';
-const LEGACY_DEMO_ADMIN_EMAIL = 'admin.demo@example.com';
-
-export function getDemoAdminEmail(): string {
-  if (typeof window !== 'undefined') {
-    try {
-      const stored = (window.localStorage.getItem(DEMO_ADMIN_EMAIL_KEY) || '')
-        .trim()
-        .toLowerCase();
-      if (stored) return stored;
-    } catch {
-      // Abaikan
-    }
-  }
-  const configured = (import.meta.env.VITE_ADMIN_EMAIL || '')
-    .trim()
-    .toLowerCase();
-  return configured || DEFAULT_DEMO_ADMIN_EMAIL;
-}
-
-export function setDemoAdminEmail(email: string): void {
-  const clean = email.trim().toLowerCase();
-  if (typeof window === 'undefined') return;
-  try {
-    if (clean) {
-      window.localStorage.setItem(DEMO_ADMIN_EMAIL_KEY, clean);
-    } else {
-      window.localStorage.removeItem(DEMO_ADMIN_EMAIL_KEY);
-    }
-  } catch {
-    // Abaikan
-  }
-}
-
-export function isDemoAdminEmail(email: string): boolean {
-  const clean = email.trim().toLowerCase();
-  if (!clean) return false;
-  const active = getDemoAdminEmail();
-  if (clean === active) return true;
-  // Jika belum ada override kustom/env, izinkan juga email demo bawaan lama
-  const hasOverride =
-    Boolean((import.meta.env.VITE_ADMIN_EMAIL || '').trim()) ||
-    Boolean(
-      typeof window !== 'undefined' &&
-        window.localStorage.getItem(DEMO_ADMIN_EMAIL_KEY)?.trim()
-    );
-  return !hasOverride && clean === LEGACY_DEMO_ADMIN_EMAIL;
-}
-
-export function loginDemoAdminByEmail(email: string, remember = true): boolean {
-  if (!IS_DEMO_MODE || !isDemoAdminEmail(email)) return false;
-  setDemoRole('admin', remember);
-  return true;
-}
-
-function resolveDemoBuyerId(email?: string): string {
-  const clean = (email || '').trim().toLowerCase();
-  if (!clean || clean === DEMO_BUYER_PROFILE.email.toLowerCase()) {
-    return DEMO_BUYER_PROFILE.id;
-  }
-  let hash = 2166136261;
-  for (let i = 0; i < clean.length; i += 1) {
-    hash ^= clean.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  return `demo-buyer-${(hash >>> 0).toString(36)}`;
-}
-
-function readDemoBuyersRegistry(): Record<string, Profile> {
-  if (typeof window === 'undefined') return {};
-  try {
-    const raw = window.localStorage.getItem(DEMO_BUYERS_REGISTRY_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' ? (parsed as Record<string, Profile>) : {};
-  } catch {
-    return {};
-  }
-}
-
-function saveDemoBuyerToRegistry(profile: Profile): void {
-  if (typeof window === 'undefined') return;
-  const clean = (profile.email || '').trim().toLowerCase();
-  if (!clean) return;
-  try {
-    const reg = readDemoBuyersRegistry();
-    reg[clean] = profile;
-    window.localStorage.setItem(DEMO_BUYERS_REGISTRY_KEY, JSON.stringify(reg));
-  } catch {
-    // Abaikan jika penyimpanan tidak tersedia
-  }
-}
-
-function isAddressOwnedByBuyer(addr: Address, buyerId: string): boolean {
-  if (addr.user_id) return addr.user_id === buyerId;
-  return buyerId === DEMO_BUYER_PROFILE.id;
-}
-
-export function findSavedDemoBuyerByEmail(email: string): Profile | null {
-  const clean = email.trim().toLowerCase();
-  if (!clean || typeof window === 'undefined') return null;
-  const reg = readDemoBuyersRegistry();
-  if (reg[clean]) {
-    return reg[clean];
-  }
-  try {
-    const raw = window.localStorage.getItem(SESSION_USER_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Profile;
-    if (parsed?.email && parsed.email.trim().toLowerCase() === clean) {
-      return parsed;
-    }
-  } catch {
-    // Abaikan
-  }
-  return null;
-}
-
-export function loginDemoBuyerWithGoogle(remember = true): void {
-  const saved = findSavedDemoBuyerByEmail(DEMO_BUYER_PROFILE.email);
-  const updatedProfile: Profile = saved
-    ? { ...DEMO_BUYER_PROFILE, ...saved, id: DEMO_BUYER_PROFILE.id }
-    : { ...DEMO_BUYER_PROFILE };
-  demo.buyerProfile = updatedProfile;
-  saveDemoBuyerToRegistry(updatedProfile);
-  try {
-    if (remember) {
-      window.localStorage.setItem(
-        SESSION_USER_KEY,
-        JSON.stringify(updatedProfile)
-      );
-    }
-  } catch {
-    // Abaikan
-  }
-  setDemoRole('buyer', remember);
-}
-
-export function registerDemoBuyer(
-  payload: { full_name: string; phone: string; email?: string },
-  remember = true
-): Profile {
-  const cleanName = payload.full_name.trim();
-  const cleanPhone = payload.phone.trim();
-  const cleanEmail = (payload.email || '').trim().toLowerCase() || DEMO_BUYER_PROFILE.email;
-  const buyerId = resolveDemoBuyerId(cleanEmail);
-  const existing = findSavedDemoBuyerByEmail(cleanEmail);
-
-  const updatedProfile: Profile = {
-    ...DEMO_BUYER_PROFILE,
-    ...(existing || {}),
-    id: buyerId,
-    full_name: cleanName || existing?.full_name || DEMO_BUYER_PROFILE.full_name,
-    phone: cleanPhone || existing?.phone || DEMO_BUYER_PROFILE.phone,
-    email: cleanEmail,
-    role: 'buyer',
-    updated_at: new Date().toISOString(),
+function mapReviewRow(row: Record<string, any>): ProductReview {
+  const paths: string[] = Array.isArray(row.image_paths)
+    ? row.image_paths.filter((p): p is string => typeof p === 'string' && p.trim().length > 0)
+    : Array.isArray(row.photos)
+    ? row.photos.filter((p): p is string => typeof p === 'string' && p.trim().length > 0)
+    : [];
+  return {
+    id: String(row.id),
+    product_id: String(row.product_id || ''),
+    order_id: row.order_id ? String(row.order_id) : undefined,
+    user_id: row.user_id ? String(row.user_id) : undefined,
+    reviewer_name: String(row.reviewer_name || 'Pembeli Terverifikasi'),
+    rating: Math.min(5, Math.max(1, Number(row.rating || 5))),
+    comment: String(row.comment || ''),
+    image_paths: paths,
+    photos: paths.map((p) => resolveImageUrl(p)).filter(Boolean),
+    verified_purchase: true,
+    created_at: String(row.created_at || ''),
+    updated_at: String(row.updated_at || row.created_at || ''),
   };
-  demo.buyerProfile = updatedProfile;
-  saveDemoBuyerToRegistry(updatedProfile);
-  try {
-    if (remember) {
-      window.localStorage.setItem(
-        SESSION_USER_KEY,
-        JSON.stringify(updatedProfile)
-      );
-    }
-  } catch {
-    // Abaikan
+}
+
+async function getActiveUser() {
+  const sb = getSupabaseClient();
+  const { data, error } = await sb.auth.getSession();
+  if (error) {
+    throw new ApiError(401, translateSupabaseError(error));
   }
-  setDemoRole('buyer', remember);
-  return updatedProfile;
-}
-
-export function getDemoRoutingSimulated(): boolean {
-  return demo.demoRoutingSimulated;
-}
-
-export function setDemoRoutingSimulated(enabled: boolean): void {
-  demo.demoRoutingSimulated = enabled;
-}
-
-function haversineApproxRouteKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
-  // Khusus Mode Demo: estimasi jarak jalan sekitar 1.28x garis lurus agar simulasi rute terasa realistis.
-  // Pada backend Go nyata, jarak dihitung oleh RouteDistanceProvider (OSRM / OpenRouteService / Google Routes).
-  const R = 6371;
-  const dLat = ((lat2 - lat1) * Math.PI) / 180;
-  const dLon = ((lon2 - lon1) * Math.PI) / 180;
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos((lat1 * Math.PI) / 180) *
-      Math.cos((lat2 * Math.PI) / 180) *
-      Math.sin(dLon / 2) ** 2;
-  const straight = R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-  return Math.round(straight * 1.28 * 100) / 100;
-}
-
-async function request<T>(
-  path: string,
-  options: RequestInit = {},
-  token?: string | null
-): Promise<T> {
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    ...((options.headers as Record<string, string>) || {}),
-  };
-  if (token) {
-    headers['Authorization'] = `Bearer ${token}`;
+  const user = data.session?.user || null;
+  if (!user) {
+    throw new ApiError(401, 'Silakan masuk terlebih dahulu untuk melanjutkan.');
   }
-
-  const res = await fetch(`${API_BASE_URL}${path}`, {
-    ...options,
-    cache: options.cache ?? 'no-store',
-    headers,
-  });
-
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    const errObj = data?.error || {};
-    throw new ApiError(
-      res.status,
-      errObj.code || 'HTTP_ERROR',
-      errObj.message || 'Terjadi kesalahan saat menghubungi server.'
-    );
-  }
-  return data as T;
+  return { sb, user, session: data.session };
 }
 
 export const apiClient = {
+  // === KONFIGURASI TAMPILAN TOKO ===
   async getPublicStoreConfig(): Promise<PublicStoreConfig> {
-    const brandOverride = readStoredBrandOverride();
-    if (IS_DEMO_MODE) {
-      syncDemoStateFromStorage();
-      return {
-        store_name: demo.store.store_name,
-        logo_text: demo.store.logo_text,
-        logo_url: demo.store.logo_url || defaultStoreConfig.logoUrl || '',
-        primary_color: demo.store.primary_color,
-        whatsapp_number: demo.store.whatsapp_number,
-        store_address: demo.store.store_address,
-        regency_name: demo.store.regency_name,
-        store_coordinates_set: demo.store.latitude !== null && demo.store.longitude !== null,
-        latitude: demo.store.latitude,
-        longitude: demo.store.longitude,
-        service_radius_km: demo.store.service_radius_km,
-        base_shipping_fee_idr: demo.store.base_shipping_fee_idr,
-        per_km_fee_idr: demo.store.per_km_fee_idr,
-        round_up_km: demo.store.round_up_km,
-        provisional_shipping_fee_idr: demo.store.provisional_shipping_fee_idr,
-        routing_configured: demo.demoRoutingSimulated,
-        operating_days: demo.store.operating_days ?? DEMO_STORE_SETTINGS.operating_days,
-        operating_open_time: demo.store.operating_open_time ?? DEMO_STORE_SETTINGS.operating_open_time,
-        operating_close_time: demo.store.operating_close_time ?? DEMO_STORE_SETTINGS.operating_close_time,
-        product_grid_columns_mobile: normalizeMobileGridColumns(
-          demo.store.product_grid_columns_mobile
-        ),
-        product_grid_columns_desktop: normalizeDesktopGridColumns(
-          demo.store.product_grid_columns_desktop
-        ),
-      };
-    }
-    const cfg = await request<PublicStoreConfig>('/api/store/config');
     return {
-      ...cfg,
-      store_name: brandOverride.store_name || cfg.store_name,
-      logo_url: cfg.logo_url || brandOverride.logo_url || defaultStoreConfig.logoUrl || '',
-      logo_text: brandOverride.logo_text || cfg.logo_text,
-      primary_color: normalizeStoredHex(
-        brandOverride.primary_color || cfg.primary_color,
-        defaultStoreConfig.primaryColor
-      ),
-      whatsapp_number:
-        brandOverride.whatsapp_number !== undefined
-          ? brandOverride.whatsapp_number
-          : cfg.whatsapp_number,
-      operating_days: cfg.operating_days ?? DEMO_STORE_SETTINGS.operating_days,
-      operating_open_time: cfg.operating_open_time ?? DEMO_STORE_SETTINGS.operating_open_time,
-      operating_close_time: cfg.operating_close_time ?? DEMO_STORE_SETTINGS.operating_close_time,
-      product_grid_columns_mobile: normalizeMobileGridColumns(
-        cfg.product_grid_columns_mobile ?? brandOverride.product_grid_columns_mobile
-      ),
-      product_grid_columns_desktop: normalizeDesktopGridColumns(
-        cfg.product_grid_columns_desktop ?? brandOverride.product_grid_columns_desktop
-      ),
+      ...DEFAULT_PUBLIC_CONFIG,
+      store_name: inMemoryStoreSettings.store_name,
+      logo_text: inMemoryStoreSettings.logo_text,
+      logo_url: inMemoryStoreSettings.logo_url,
+      primary_color: inMemoryStoreSettings.primary_color,
+      whatsapp_number: inMemoryStoreSettings.whatsapp_number,
+      store_address: inMemoryStoreSettings.store_address,
+      regency_name: inMemoryStoreSettings.regency_name,
+      operating_days: inMemoryStoreSettings.operating_days,
+      operating_open_time: inMemoryStoreSettings.operating_open_time,
+      operating_close_time: inMemoryStoreSettings.operating_close_time,
+      product_grid_columns_mobile: inMemoryStoreSettings.product_grid_columns_mobile,
+      product_grid_columns_desktop: inMemoryStoreSettings.product_grid_columns_desktop,
     };
   },
 
   async listVenues(): Promise<ShoppingVenue[]> {
-    if (IS_DEMO_MODE) {
-      syncDemoStateFromStorage();
-      return [...demo.venues]
-        .filter((v) => v.is_active)
-        .sort((a, b) => a.sort_order - b.sort_order);
-    }
-    const stored = readStoredArray<ShoppingVenue>(VENUES_STORAGE_KEY);
-    if (stored && stored.length > 0) {
-      return stored.filter((v) => v.is_active).sort((a, b) => a.sort_order - b.sort_order);
-    }
-    return DEFAULT_VENUES.filter((v) => v.is_active);
+    return inMemoryVenues.filter((v) => v.is_active);
   },
 
+  // === KATEGORI ===
   async listCategories(): Promise<Category[]> {
-    if (IS_DEMO_MODE) {
-      syncDemoStateFromStorage();
-      return demo.categories
-        .filter((c) => c.is_active)
-        .map((c) => ({ ...c, venue_slug: resolveCategoryVenueSlug(c) }));
+    const sb = getSupabaseClient();
+    const { data, error } = await sb
+      .from('categories')
+      .select('*')
+      .order('name', { ascending: true });
+    if (error) {
+      throw new ApiError(
+        isPermissionDeniedError(error) ? 403 : 500,
+        translateSupabaseError(error, { fallback: 'Gagal memuat kategori produk.' })
+      );
     }
-    const res = await request<{ items: Category[] }>('/api/categories');
-    return (res.items || []).map((c) => ({
-      ...c,
-      venue_slug: resolveCategoryVenueSlug(c),
-    }));
+    return (data || [])
+      .map((row, idx) => mapCategoryRow(row as Record<string, any>, idx))
+      .filter((c) => c.is_active);
   },
 
-  async listProducts(categorySlug = '', search = '', venueSlug = ''): Promise<Product[]> {
-    if (IS_DEMO_MODE) {
-      syncDemoStateFromStorage();
-      return demo.products
-        .filter((p) => {
-          if (!p.is_active || p.stock <= 0) return false;
-          const resolvedVenue = resolveProductVenueSlug(p, demo.categories);
-          if (venueSlug && resolvedVenue !== venueSlug) {
-            return false;
-          }
-          if (categorySlug) {
-            const cat = demo.categories.find((c) => c.slug === categorySlug);
-            if (!cat || p.category_id !== cat.id) return false;
-          }
-          if (search) {
-            const q = search.toLowerCase();
-            return (
-              p.name.toLowerCase().includes(q) ||
-              p.description.toLowerCase().includes(q) ||
-              (p.category_name || '').toLowerCase().includes(q)
-            );
-          }
-          return true;
+  // === PRODUK PUBLIK (is_active = true) ===
+  async listProducts(categorySlug = '', search = ''): Promise<Product[]> {
+    const sb = getSupabaseClient();
+    const categories = await this.listCategories().catch(() => [] as Category[]);
+    const categoryMap = new Map(categories.map((c) => [c.id, c]));
+
+    let targetCategoryId: string | null = null;
+    if (categorySlug) {
+      const matched = categories.find((c) => c.slug === categorySlug);
+      if (!matched) return [];
+      targetCategoryId = matched.id;
+    }
+
+    let query = sb
+      .from('products')
+      .select('*')
+      .eq('is_active', true)
+      .order('created_at', { ascending: false });
+
+    if (targetCategoryId) {
+      query = query.eq('category_id', targetCategoryId);
+    }
+
+    const { data, error } = await query;
+    if (error) {
+      throw new ApiError(
+        isPermissionDeniedError(error) ? 403 : 500,
+        translateSupabaseError(error, { fallback: 'Gagal memuat katalog produk.' })
+      );
+    }
+
+    let mapped = (data || []).map((row) =>
+      mapProductRow(row as Record<string, any>, categoryMap)
+    );
+
+    const q = search.trim().toLowerCase();
+    if (q) {
+      mapped = mapped.filter(
+        (p) =>
+          p.name.toLowerCase().includes(q) ||
+          p.description.toLowerCase().includes(q) ||
+          (p.category_name || '').toLowerCase().includes(q)
+      );
+    }
+    return mapped;
+  },
+
+  // === PROFIL PENGGUNA (profiles: id, full_name, phone, role; retry max 3x @ 500ms) ===
+  async getMe(): Promise<Profile | null> {
+    const sb = getSupabaseClient();
+    const { data: sessionData, error: sessionErr } = await sb.auth.getSession();
+    if (sessionErr) {
+      throw new ApiError(401, translateSupabaseError(sessionErr));
+    }
+    const session = sessionData.session;
+    if (!session?.user) return null;
+
+    let profileRow: Record<string, any> | null = null;
+    let lastError: unknown = null;
+
+    for (let attempt = 0; attempt <= 3; attempt++) {
+      const { data, error } = await sb
+        .from('profiles')
+        .select('id, full_name, phone, role')
+        .eq('id', session.user.id)
+        .maybeSingle();
+
+      if (error) {
+        lastError = error;
+        if (isPermissionDeniedError(error)) {
+          throw new ApiError(403, translateSupabaseError(error));
+        }
+      } else if (data) {
+        profileRow = data as Record<string, any>;
+        break;
+      }
+
+      if (attempt < 3) {
+        await sleep(500);
+      }
+    }
+
+    if (lastError && !profileRow) {
+      throw new ApiError(
+        500,
+        translateSupabaseError(lastError, {
+          fallback: 'Gagal memuat data profil akun.',
         })
-        .map((p) => {
-          const prodReviews = demo.reviews.filter((r) => r.product_id === p.id);
-          const avg =
-            prodReviews.length > 0
-              ? Math.round(
-                  (prodReviews.reduce((s, r) => s + r.rating, 0) / prodReviews.length) * 10
-                ) / 10
-              : 0;
-          return {
-            ...p,
-            venue_slug: resolveProductVenueSlug(p, demo.categories),
-            avg_rating: avg,
-            review_count: prodReviews.length,
-            sold_count: p.sold_count || 0,
-          };
-        });
+      );
     }
-    const params = new URLSearchParams();
-    if (categorySlug) params.set('category', categorySlug);
-    if (venueSlug) params.set('venue', venueSlug);
-    if (search) params.set('q', search);
-    const qs = params.toString() ? `?${params.toString()}` : '';
-    const res = await request<{ items: Product[] }>(`/api/products${qs}`);
-    return res.items || [];
+
+    if (!profileRow) {
+      throw new ApiError(
+        404,
+        'Profil akun belum siap di server. Tunggu sebentar lalu muat ulang halaman.'
+      );
+    }
+
+    const roleValue: 'buyer' | 'admin' =
+      profileRow.role === 'admin' ? 'admin' : 'buyer';
+
+    return {
+      id: String(profileRow.id),
+      email: session.user.email || '',
+      full_name: String(profileRow.full_name || ''),
+      phone: String(profileRow.phone || ''),
+      role: roleValue,
+      created_at: String(profileRow.created_at || ''),
+      updated_at: String(profileRow.updated_at || ''),
+    };
   },
 
-  async listProductReviews(productId: string): Promise<ProductReviewListResponse> {
-    if (IS_DEMO_MODE) {
-      syncDemoStateFromStorage();
-      const items = demo.reviews
-        .filter((r) => r.product_id === productId)
-        .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
-        .map(({ user_id: _uid, ...rest }) => rest);
-      const counts: Record<string, number> = { '5': 0, '4': 0, '3': 0, '2': 0, '1': 0 };
-      let sum = 0;
-      items.forEach((r) => {
-        sum += r.rating;
-        const k = String(r.rating);
-        counts[k] = (counts[k] || 0) + 1;
-      });
-      const avg = items.length > 0 ? Math.round((sum / items.length) * 10) / 10 : 0;
-      return {
-        summary: {
-          average_rating: avg,
-          total_reviews: items.length,
-          rating_counts: counts,
-        },
-        items,
-      };
+  // Hanya mengizinkan perubahan full_name & phone (JANGAN pernah menyentuh role)
+  async updateMe(body: { full_name: string; phone: string }): Promise<Profile> {
+    const { sb, user } = await getActiveUser();
+    const { data, error } = await sb
+      .from('profiles')
+      .update({
+        full_name: body.full_name.trim(),
+        phone: body.phone.trim(),
+      })
+      .eq('id', user.id)
+      .select('id, full_name, phone, role')
+      .single();
+
+    if (error || !data) {
+      throw new ApiError(
+        isPermissionDeniedError(error) ? 403 : 400,
+        translateSupabaseError(error, { fallback: 'Gagal memperbarui profil.' })
+      );
     }
-    return request<ProductReviewListResponse>(`/api/products/${productId}/reviews`);
+
+    return {
+      id: String(data.id),
+      email: user.email || '',
+      full_name: String(data.full_name || ''),
+      phone: String(data.phone || ''),
+      role: data.role === 'admin' ? 'admin' : 'buyer',
+      created_at: '',
+      updated_at: '',
+    };
+  },
+
+  // === ALAMAT PENGANTARAN (CRUD tabel addresses milik sendiri) ===
+  async listAddresses(): Promise<Address[]> {
+    const { sb, user } = await getActiveUser();
+    const { data, error } = await sb
+      .from('addresses')
+      .select('id, user_id, recipient_name, phone, province, city, district, postal_code, address_detail')
+      .eq('user_id', user.id)
+      .order('created_at', { ascending: false });
+
+    if (error) {
+      // Fallback jika kolom created_at tidak ada di tabel addresses
+      if (isMissingColumnError(error)) {
+        const retry = await sb
+          .from('addresses')
+          .select('id, user_id, recipient_name, phone, province, city, district, postal_code, address_detail')
+          .eq('user_id', user.id);
+        if (retry.error) {
+          throw new ApiError(
+            isPermissionDeniedError(retry.error) ? 403 : 500,
+            translateSupabaseError(retry.error, { fallback: 'Gagal memuat alamat.' })
+          );
+        }
+        return (retry.data || []).map((r) => mapAddressRow(r as Record<string, any>));
+      }
+      throw new ApiError(
+        isPermissionDeniedError(error) ? 403 : 500,
+        translateSupabaseError(error, { fallback: 'Gagal memuat daftar alamat.' })
+      );
+    }
+
+    return (data || []).map((r) => mapAddressRow(r as Record<string, any>));
+  },
+
+  async createAddress(body: Omit<Address, 'id'>): Promise<Address> {
+    const { sb, user } = await getActiveUser();
+    const payload = {
+      user_id: user.id,
+      recipient_name: body.recipient_name.trim(),
+      phone: body.phone.trim(),
+      province: body.province.trim(),
+      city: (body.city || body.regency || '').trim(),
+      district: body.district.trim(),
+      postal_code: (body.postal_code || '').trim(),
+      address_detail: (body.address_detail || body.street_address || '').trim(),
+    };
+
+    const { data, error } = await sb
+      .from('addresses')
+      .insert(payload)
+      .select('id, user_id, recipient_name, phone, province, city, district, postal_code, address_detail')
+      .single();
+
+    if (error || !data) {
+      throw new ApiError(
+        isPermissionDeniedError(error) ? 403 : 400,
+        translateSupabaseError(error, { fallback: 'Gagal menyimpan alamat baru.' })
+      );
+    }
+    return mapAddressRow(data as Record<string, any>);
+  },
+
+  async updateAddress(id: string, body: Omit<Address, 'id'>): Promise<Address> {
+    const { sb, user } = await getActiveUser();
+    const payload = {
+      recipient_name: body.recipient_name.trim(),
+      phone: body.phone.trim(),
+      province: body.province.trim(),
+      city: (body.city || body.regency || '').trim(),
+      district: body.district.trim(),
+      postal_code: (body.postal_code || '').trim(),
+      address_detail: (body.address_detail || body.street_address || '').trim(),
+    };
+
+    const { data, error } = await sb
+      .from('addresses')
+      .update(payload)
+      .eq('id', id)
+      .eq('user_id', user.id)
+      .select('id, user_id, recipient_name, phone, province, city, district, postal_code, address_detail')
+      .single();
+
+    if (error || !data) {
+      throw new ApiError(
+        isPermissionDeniedError(error) ? 403 : 400,
+        translateSupabaseError(error, { fallback: 'Gagal memperbarui alamat.' })
+      );
+    }
+    return mapAddressRow(data as Record<string, any>);
+  },
+
+  async deleteAddress(id: string): Promise<void> {
+    const { sb, user } = await getActiveUser();
+    const { error } = await sb
+      .from('addresses')
+      .delete()
+      .eq('id', id)
+      .eq('user_id', user.id);
+
+    if (error) {
+      throw new ApiError(
+        isPermissionDeniedError(error) ? 403 : 400,
+        translateSupabaseError(error, { fallback: 'Gagal menghapus alamat.' })
+      );
+    }
+  },
+
+  // === PESANAN COD PEMBELI (wajib via RPC create_order & cancel_order) ===
+  async createOrder(payload: CreateOrderPayload): Promise<Order> {
+    const { sb } = await getActiveUser();
+
+    if (!payload.seller_id) {
+      throw new ApiError(400, 'Penjual produk tidak ditemukan untuk pesanan ini.');
+    }
+    if (!payload.items || payload.items.length === 0) {
+      throw new ApiError(400, 'Keranjang belanja masih kosong.');
+    }
+
+    const { data, error } = await sb.rpc('create_order', {
+      p_seller_id: payload.seller_id,
+      p_items: payload.items.map((it) => ({
+        product_id: it.product_id,
+        qty: it.quantity,
+      })),
+      p_address: {
+        recipient_name: payload.address.recipient_name.trim(),
+        phone: payload.address.phone.trim(),
+        province: payload.address.province.trim(),
+        city: payload.address.city.trim(),
+        district: payload.address.district.trim(),
+        postal_code: payload.address.postal_code.trim(),
+        address_detail: payload.address.address_detail.trim(),
+      },
+      p_notes: payload.courier_note.trim(),
+    });
+
+    if (error) {
+      throw new ApiError(
+        isPermissionDeniedError(error) ? 403 : 400,
+        translateSupabaseError(error, {
+          preserveBusinessMessage: true,
+          fallback: 'Gagal membuat pesanan COD.',
+        })
+      );
+    }
+
+    const returnedOrderId =
+      typeof data === 'string'
+        ? data
+        : data && typeof data === 'object' && 'id' in data
+        ? String((data as { id: string }).id)
+        : data && typeof data === 'object' && 'order_id' in data
+        ? String((data as { order_id: string }).order_id)
+        : null;
+
+    let finalOrder: Order | null = null;
+    if (returnedOrderId) {
+      finalOrder = await this.getMyOrder(returnedOrderId).catch(() => null);
+    }
+    if (!finalOrder && data && typeof data === 'object' && !Array.isArray(data)) {
+      finalOrder = mapOrderRow(data as Record<string, any>);
+    }
+    if (!finalOrder) {
+      const latestOrders = await this.listMyOrders().catch(() => [] as Order[]);
+      finalOrder = latestOrders[0] || null;
+    }
+    if (!finalOrder) {
+      throw new ApiError(200, 'Pesanan berhasil dibuat, silakan periksa riwayat pesanan.');
+    }
+
+    emitTransactionSyncEvent({
+      type: 'order_created',
+      roleTarget: 'all',
+      orderId: finalOrder.id,
+      orderNumber: finalOrder.order_number,
+    });
+    return finalOrder;
+  },
+
+  async listMyOrders(): Promise<Order[]> {
+    const { sb, user } = await getActiveUser();
+    const { data, error } = await sb
+      .from('orders')
+      .select('*, order_items(*)')
+      .eq('user_id', user.id)
+      .order('created_at', { ascending: false });
+
+    if (error) {
+      throw new ApiError(
+        isPermissionDeniedError(error) ? 403 : 500,
+        translateSupabaseError(error, { fallback: 'Gagal memuat riwayat pesanan.' })
+      );
+    }
+
+    return (data || []).map((row) => mapOrderRow(row as Record<string, any>));
+  },
+
+  async getMyOrder(id: string): Promise<Order> {
+    const { sb, user } = await getActiveUser();
+    const { data, error } = await sb
+      .from('orders')
+      .select('*, order_items(*)')
+      .eq('id', id)
+      .eq('user_id', user.id)
+      .single();
+
+    if (error || !data) {
+      throw new ApiError(
+        isPermissionDeniedError(error) ? 403 : 404,
+        translateSupabaseError(error, { fallback: 'Pesanan tidak ditemukan.' })
+      );
+    }
+    return mapOrderRow(data as Record<string, any>);
+  },
+
+  async cancelMyOrder(id: string): Promise<Order> {
+    const { sb } = await getActiveUser();
+    const { error } = await sb.rpc('cancel_order', { p_order_id: id });
+
+    if (error) {
+      throw new ApiError(
+        isPermissionDeniedError(error) ? 403 : 400,
+        translateSupabaseError(error, {
+          preserveBusinessMessage: true,
+          fallback: 'Gagal membatalkan pesanan.',
+        })
+      );
+    }
+
+    const updated = await this.getMyOrder(id).catch(
+      () =>
+        ({
+          id,
+          order_number: id,
+          status: 'dibatalkan',
+        }) as Order
+    );
+
+    emitTransactionSyncEvent({
+      type: 'order_updated',
+      roleTarget: 'all',
+      orderId: updated.id,
+      orderNumber: updated.order_number,
+    });
+    return updated;
+  },
+
+  // === ULASAN PRODUK (hanya pesanan status 'selesai', maks 3 path foto relatif) ===
+  async listProductReviews(productId: string): Promise<ProductReviewListResponse> {
+    const sb = getSupabaseClient();
+    const { data, error } = await sb
+      .from('reviews')
+      .select('*')
+      .eq('product_id', productId)
+      .order('created_at', { ascending: false });
+
+    if (error) {
+      throw new ApiError(
+        isPermissionDeniedError(error) ? 403 : 500,
+        translateSupabaseError(error, { fallback: 'Gagal memuat ulasan produk.' })
+      );
+    }
+
+    const items = (data || []).map((r) => mapReviewRow(r as Record<string, any>));
+    const ratingCounts: Record<string, number> = { '5': 0, '4': 0, '3': 0, '2': 0, '1': 0 };
+    let sum = 0;
+    for (const r of items) {
+      const star = String(Math.min(5, Math.max(1, Math.round(r.rating))));
+      ratingCounts[star] = (ratingCounts[star] || 0) + 1;
+      sum += r.rating;
+    }
+
+    return {
+      summary: {
+        average_rating: items.length > 0 ? Math.round((sum / items.length) * 10) / 10 : 0,
+        total_reviews: items.length,
+        rating_counts: ratingCounts,
+      },
+      items,
+    };
   },
 
   async getProductReviewEligibility(
     productId: string,
-    token?: string | null
+    specificOrderId?: string
   ): Promise<ReviewEligibilityResponse> {
-    if (IS_DEMO_MODE) {
-      syncDemoStateFromStorage();
-      if (demo.demoRole === 'guest') {
-        return {
-          can_review: false,
-          has_completed_order: false,
-          reason: 'Silakan masuk dengan Google untuk memberikan rating dan ulasan.',
-        };
-      }
-      const userId = demo.buyerProfile.id;
-      const { completedOrders, userReviews, remainingOrders, latestReview } =
-        getDemoReviewQuotaForProduct(productId, userId);
-
-      if (completedOrders.length === 0) {
-        return {
-          can_review: false,
-          has_completed_order: false,
-          reason:
-            'Testimoni hanya dapat ditulis setelah Anda menerima pesanan yang berisi produk ini (status Selesai).',
-        };
-      }
-
-      const strippedLatest = latestReview
-        ? (() => {
-            const { user_id: _uid, ...rest } = latestReview;
-            return rest;
-          })()
-        : undefined;
-
-      if (remainingOrders.length === 0) {
-        return {
-          can_review: false,
-          has_completed_order: true,
-          already_reviewed: true,
-          remaining_review_quota: 0,
-          existing_review: strippedLatest,
-          reason:
-            'Anda sudah memberikan ulasan untuk pembelian produk ini. Ulasan tidak dapat diedit, kecuali Anda membeli produk ini lagi dan pesanan selesai.',
-        };
-      }
-
+    const sb = getSupabaseClient();
+    const { data: sessionData } = await sb.auth.getSession();
+    const user = sessionData.session?.user;
+    if (!user) {
       return {
-        can_review: true,
-        has_completed_order: true,
-        already_reviewed: userReviews.length > 0,
-        remaining_review_quota: remainingOrders.length,
-        existing_review: strippedLatest,
+        can_review: false,
+        has_completed_order: false,
+        reason: 'Masuk terlebih dahulu untuk menulis ulasan.',
       };
     }
-    return request<ReviewEligibilityResponse>(
-      `/api/products/${productId}/review-eligibility`,
-      {},
-      token
-    );
-  },
 
-  async getOrderReviewedProductIds(
-    order: Order,
-    token?: string | null
-  ): Promise<string[]> {
-    const productIds = Array.from(
-      new Set((order.items || []).map((it) => it.product_id).filter(Boolean))
-    );
-    if (productIds.length === 0) return [];
+    const orders = await this.listMyOrders().catch(() => [] as Order[]);
+    const completedOrders = orders.filter((ord) => {
+      if (ord.status !== 'selesai') return false;
+      if (specificOrderId && ord.id !== specificOrderId) return false;
+      const items = ord.items || ord.order_items || [];
+      return items.some((it) => it.product_id === productId);
+    });
 
-    if (IS_DEMO_MODE) {
-      syncDemoStateFromStorage();
-      if (demo.demoRole === 'guest') return [];
-      const userId = demo.buyerProfile.id;
-      return productIds.filter((pid) => {
-        const { remainingOrders, reviewedOrderIds, userReviews } =
-          getDemoReviewQuotaForProduct(pid, userId);
-        if (reviewedOrderIds.has(order.id)) return true;
-        // Jika seluruh pesanan selesai untuk produk ini sudah terulas (termasuk ulasan lama)
-        return (
-          order.status === 'selesai' &&
-          userReviews.length > 0 &&
-          remainingOrders.length === 0
-        );
-      });
+    if (completedOrders.length === 0) {
+      return {
+        can_review: false,
+        has_completed_order: false,
+        reason: 'Ulasan hanya dapat ditulis setelah pesanan berstatus selesai.',
+      };
     }
 
-    const checks = await Promise.all(
-      productIds.map(async (pid) => {
-        try {
-          const elig = await this.getProductReviewEligibility(pid, token);
-          return !elig.can_review && (elig.already_reviewed || Boolean(elig.existing_review))
-            ? pid
-            : null;
-        } catch {
-          return null;
-        }
-      })
+    const orderIds = completedOrders.map((o) => o.id);
+    const { data: existingRows } = await sb
+      .from('reviews')
+      .select('*')
+      .eq('product_id', productId)
+      .in('order_id', orderIds);
+
+    const existingList = (existingRows || []).map((r) =>
+      mapReviewRow(r as Record<string, any>)
     );
-    return checks.filter((pid): pid is string => Boolean(pid));
+    const reviewedOrderIds = new Set(existingList.map((r) => r.order_id));
+    const unreviewedOrder = completedOrders.find((o) => !reviewedOrderIds.has(o.id));
+
+    if (!unreviewedOrder) {
+      return {
+        can_review: false,
+        has_completed_order: true,
+        already_reviewed: true,
+        remaining_review_quota: 0,
+        existing_review: existingList[0],
+        reason: 'Anda sudah memberikan ulasan untuk pesanan selesai produk ini.',
+      };
+    }
+
+    return {
+      can_review: true,
+      has_completed_order: true,
+      eligible_order_id: unreviewedOrder.id,
+      already_reviewed: existingList.length > 0,
+      remaining_review_quota: completedOrders.length - existingList.length,
+    };
+  },
+
+  async getOrderReviewedProductIds(orderId: string): Promise<string[]> {
+    const sb = getSupabaseClient();
+    const { data: sessionData } = await sb.auth.getSession();
+    if (!sessionData.session?.user) return [];
+
+    const { data, error } = await sb
+      .from('reviews')
+      .select('product_id')
+      .eq('order_id', orderId);
+
+    if (error || !data) return [];
+    return Array.from(
+      new Set(data.map((r: { product_id: string }) => String(r.product_id)))
+    );
   },
 
   async submitProductReview(
     productId: string,
-    payload: { rating: number; comment: string; photos?: string[]; order_id?: string },
-    token?: string | null
+    body: {
+      order_id?: string;
+      rating: number;
+      comment: string;
+      image_paths?: string[];
+      photos?: string[];
+    }
   ): Promise<ProductReview> {
-    if (IS_DEMO_MODE) {
-      syncDemoStateFromStorage();
-      if (demo.demoRole === 'guest') {
-        throw new ApiError(401, 'UNAUTHORIZED', 'Silakan login dengan Google terlebih dahulu.');
-      }
-      const trimmed = payload.comment.trim();
-      if (payload.rating < 1 || payload.rating > 5) {
-        throw new ApiError(400, 'VALIDATION_ERROR', 'Rating bintang harus antara 1 sampai 5.');
-      }
-      if (trimmed.length < 5 || trimmed.length > 500) {
+    const { sb, user } = await getActiveUser();
+
+    let targetOrderId = body.order_id;
+    if (!targetOrderId) {
+      const elig = await this.getProductReviewEligibility(productId);
+      if (!elig.can_review || !elig.eligible_order_id) {
         throw new ApiError(
           400,
-          'VALIDATION_ERROR',
-          'Ulasan singkat harus antara 5 sampai 500 karakter.'
+          elig.reason || 'Ulasan hanya tersedia untuk pesanan berstatus selesai.'
         );
       }
-      const userId = demo.buyerProfile.id;
-      const { completedOrders, reviewedOrderIds, remainingOrders } =
-        getDemoReviewQuotaForProduct(productId, userId);
-      if (completedOrders.length === 0) {
-        throw new ApiError(
-          403,
-          'REVIEW_NOT_ELIGIBLE',
-          'Ulasan hanya dapat diberikan setelah pesanan berisi produk ini berstatus selesai.'
-        );
-      }
-      if (payload.order_id && reviewedOrderIds.has(payload.order_id)) {
-        throw new ApiError(
-          409,
-          'REVIEW_ALREADY_SUBMITTED',
-          'Anda sudah memberikan ulasan untuk produk ini pada pesanan tersebut. Ulasan tidak dapat diedit.'
-        );
-      }
-      if (remainingOrders.length === 0) {
-        throw new ApiError(
-          409,
-          'REVIEW_ALREADY_SUBMITTED',
-          'Anda sudah memberikan ulasan untuk pembelian produk ini. Ulasan tidak dapat diedit, kecuali Anda membeli produk ini lagi dan pesanan selesai.'
-        );
-      }
-
-      const targetOrder = payload.order_id
-        ? remainingOrders.find((o) => o.id === payload.order_id) || remainingOrders[0]
-        : remainingOrders[0];
-
-      const now = new Date().toISOString();
-      const reviewerName =
-        demo.demoRole === 'admin'
-          ? 'Pemilik Toko'
-          : demo.buyerProfile.full_name || 'Pembeli Lokal';
-      const photosArr = (payload.photos || []).slice(0, 3);
-      const created = {
-        id: `rev-${Date.now()}`,
-        product_id: productId,
-        order_id: targetOrder.id,
-        user_id: userId,
-        reviewer_name: reviewerName,
-        rating: payload.rating,
-        comment: trimmed,
-        photos: photosArr,
-        verified_purchase: true,
-        created_at: now,
-        updated_at: now,
-      };
-      demo.reviews.unshift(created);
-      try {
-        saveStoredArrayStrict(REVIEWS_STORAGE_KEY, demo.reviews);
-      } catch (err) {
-        demo.reviews.shift();
-        throw err;
-      }
-      const { user_id: _uid, ...rest } = created;
-      return rest;
+      targetOrderId = elig.eligible_order_id;
     }
-    const apiBody: Record<string, unknown> = {
-      rating: payload.rating,
-      comment: payload.comment,
+
+    const rawPaths = body.image_paths || body.photos || [];
+    const relativePaths = rawPaths
+      .map((item) => toRelativeImagePath(item))
+      .filter(Boolean)
+      .slice(0, 3);
+
+    const basePayload = {
+      order_id: targetOrderId,
+      product_id: productId,
+      rating: Math.min(5, Math.max(1, Math.round(body.rating))),
+      comment: body.comment.trim(),
+      image_paths: relativePaths,
     };
-    if (payload.photos && payload.photos.length > 0) {
-      apiBody.photos = payload.photos;
+
+    let res = await sb
+      .from('reviews')
+      .insert({ ...basePayload, user_id: user.id })
+      .select('*')
+      .single();
+
+    if (res.error && isMissingColumnError(res.error)) {
+      res = await sb.from('reviews').insert(basePayload).select('*').single();
     }
-    if (payload.order_id) {
-      apiBody.order_id = payload.order_id;
+
+    if (res.error || !res.data) {
+      throw new ApiError(
+        isPermissionDeniedError(res.error) ? 403 : 400,
+        translateSupabaseError(res.error, {
+          preserveBusinessMessage: true,
+          fallback: 'Gagal mengirim ulasan produk.',
+        })
+      );
     }
-    return request<ProductReview>(
-      `/api/products/${productId}/reviews`,
-      { method: 'POST', body: JSON.stringify(apiBody) },
-      token
+
+    return mapReviewRow(res.data as Record<string, any>);
+  },
+
+  // === ADMIN CONSOLE ===
+  async adminDashboard(): Promise<AdminDashboardSummary> {
+    const [orders, products] = await Promise.all([
+      this.adminListOrders(),
+      this.adminListProducts(),
+    ]);
+
+    const pendingOrders = orders.filter((o) => o.status === 'baru');
+    const activeOrders = orders.filter(
+      (o) => o.status === 'dikonfirmasi' || o.status === 'diantar'
     );
-  },
-
-  async getMe(token?: string | null): Promise<Profile | null> {
-    if (IS_DEMO_MODE) {
-      if (demo.demoRole === 'guest') return null;
-      return {
-        ...demo.buyerProfile,
-        email: demo.demoRole === 'admin' ? getDemoAdminEmail() : demo.buyerProfile.email,
-        full_name: demo.demoRole === 'admin' ? 'Pemilik Toko' : demo.buyerProfile.full_name,
-        role: demo.demoRole === 'admin' ? 'admin' : 'buyer',
-      };
-    }
-    if (!token) return null;
-    return request<Profile>('/api/me', {}, token);
-  },
-
-  async updateMe(
-    payload: { full_name: string; phone: string },
-    token?: string | null
-  ): Promise<Profile> {
-    if (IS_DEMO_MODE) {
-      demo.buyerProfile = {
-        ...demo.buyerProfile,
-        full_name: payload.full_name,
-        phone: payload.phone,
-        updated_at: new Date().toISOString(),
-      };
-      try {
-        window.localStorage.setItem(
-          SESSION_USER_KEY,
-          JSON.stringify(demo.buyerProfile)
-        );
-      } catch {
-        // Abaikan
-      }
-      return demo.buyerProfile;
-    }
-    return request<Profile>(
-      '/api/me',
-      { method: 'PUT', body: JSON.stringify(payload) },
-      token
+    const completedOrders = orders.filter((o) => o.status === 'selesai');
+    const completedSales = completedOrders.reduce(
+      (sum, o) => sum + o.total_cod_idr,
+      0
     );
+    const lowStockCount = products.filter(
+      (p) => p.is_active && p.stock <= 5
+    ).length;
+
+    return {
+      pending_orders_count: pendingOrders.length,
+      active_orders_count: activeOrders.length,
+      completed_sales_idr: completedSales,
+      completed_profit_idr: completedSales,
+      low_stock_count: lowStockCount,
+    };
   },
 
-  async deleteMe(token?: string | null): Promise<void> {
-    if (IS_DEMO_MODE) {
-      demo.addresses = [];
-      saveStoredArray(ADDRESSES_STORAGE_KEY, []);
-      demo.demoRole = 'guest';
-      return;
+  async adminListOrders(): Promise<Order[]> {
+    const { sb } = await getActiveUser();
+    const { data, error } = await sb
+      .from('orders')
+      .select('*, order_items(*)')
+      .order('created_at', { ascending: false });
+
+    if (error) {
+      throw new ApiError(
+        isPermissionDeniedError(error) ? 403 : 500,
+        translateSupabaseError(error, {
+          fallback: 'Gagal memuat daftar pesanan masuk.',
+        })
+      );
     }
-    await request('/api/me', { method: 'DELETE' }, token);
+
+    return (data || []).map((row) => mapOrderRow(row as Record<string, any>));
   },
 
-  async listAddresses(token?: string | null): Promise<Address[]> {
-    if (IS_DEMO_MODE) {
-      if (demo.demoRole === 'guest') return [];
-      syncDemoStateFromStorage();
-      const buyerId = demo.buyerProfile.id;
-      return demo.addresses.filter((a) => isAddressOwnedByBuyer(a, buyerId));
-    }
-    const res = await request<{ items: Address[] }>('/api/addresses', {}, token);
-    return res.items || [];
-  },
-
-  async createAddress(
-    addr: Omit<Address, 'id'>,
-    token?: string | null
-  ): Promise<Address> {
-    if (IS_DEMO_MODE) {
-      syncDemoStateFromStorage();
-      const buyerId = demo.buyerProfile.id;
-      const myAddrs = demo.addresses.filter((a) => isAddressOwnedByBuyer(a, buyerId));
-      const shouldBePrimary = addr.is_primary || myAddrs.length === 0;
-      if (shouldBePrimary) {
-        demo.addresses = demo.addresses.map((a) =>
-          isAddressOwnedByBuyer(a, buyerId) ? { ...a, is_primary: false } : a
-        );
-      }
-      const created: Address = {
-        ...addr,
-        user_id: buyerId,
-        is_primary: shouldBePrimary,
-        id: `addr-${Date.now()}`,
-      };
-      demo.addresses.unshift(created);
-      saveStoredArray(ADDRESSES_STORAGE_KEY, demo.addresses);
-      return created;
-    }
-    return request<Address>(
-      '/api/addresses',
-      { method: 'POST', body: JSON.stringify(addr) },
-      token
-    );
-  },
-
-  async updateAddress(
+  // Admin hanya boleh mengubah kolom status dan tracking_number
+  async adminUpdateOrderStatus(
     id: string,
-    addr: Omit<Address, 'id'>,
-    token?: string | null
-  ): Promise<Address> {
-    if (IS_DEMO_MODE) {
-      syncDemoStateFromStorage();
-      const buyerId = demo.buyerProfile.id;
-      const idx = demo.addresses.findIndex(
-        (a) => a.id === id && isAddressOwnedByBuyer(a, buyerId)
-      );
-      if (idx === -1) throw new ApiError(404, 'NOT_FOUND', 'Alamat tidak ditemukan.');
-      const myAddrs = demo.addresses.filter((a) => isAddressOwnedByBuyer(a, buyerId));
-      const shouldBePrimary = addr.is_primary || myAddrs.length === 1;
-      if (shouldBePrimary) {
-        demo.addresses = demo.addresses.map((a) =>
-          isAddressOwnedByBuyer(a, buyerId) ? { ...a, is_primary: false } : a
-        );
-      }
-      const updated: Address = {
-        ...addr,
-        user_id: buyerId,
-        is_primary: shouldBePrimary,
-        id,
-      };
-      demo.addresses[idx] = updated;
-      const updatedMine = demo.addresses.filter((a) =>
-        isAddressOwnedByBuyer(a, buyerId)
-      );
-      if (!updatedMine.some((a) => a.is_primary) && updatedMine.length > 0) {
-        const firstIdx = demo.addresses.findIndex((a) => a.id === updatedMine[0].id);
-        if (firstIdx !== -1) {
-          demo.addresses[firstIdx] = { ...demo.addresses[firstIdx], is_primary: true };
-        }
-      }
-      saveStoredArray(ADDRESSES_STORAGE_KEY, demo.addresses);
-      return updated;
-    }
-    return request<Address>(
-      `/api/addresses/${id}`,
-      { method: 'PUT', body: JSON.stringify(addr) },
-      token
-    );
-  },
-
-  async setActiveAddress(
-    id: string,
-    currentAddresses: Address[],
-    token?: string | null
-  ): Promise<Address> {
-    const target = currentAddresses.find((a) => a.id === id);
-    if (!target) {
-      throw new ApiError(404, 'NOT_FOUND', 'Alamat tidak ditemukan.');
-    }
-    const { id: _id, user_id: _uid, ...rest } = target;
-    return this.updateAddress(id, { ...rest, is_primary: true }, token);
-  },
-
-  async deleteAddress(id: string, token?: string | null): Promise<void> {
-    if (IS_DEMO_MODE) {
-      syncDemoStateFromStorage();
-      const buyerId = demo.buyerProfile.id;
-      demo.addresses = demo.addresses.filter(
-        (a) => !(a.id === id && isAddressOwnedByBuyer(a, buyerId))
-      );
-      const remainingMine = demo.addresses.filter((a) =>
-        isAddressOwnedByBuyer(a, buyerId)
-      );
-      if (remainingMine.length > 0 && !remainingMine.some((a) => a.is_primary)) {
-        const firstIdx = demo.addresses.findIndex((a) => a.id === remainingMine[0].id);
-        if (firstIdx !== -1) {
-          demo.addresses[firstIdx] = { ...demo.addresses[firstIdx], is_primary: true };
-        }
-      }
-      saveStoredArray(ADDRESSES_STORAGE_KEY, demo.addresses);
-      return;
-    }
-    await request(`/api/addresses/${id}`, { method: 'DELETE' }, token);
-  },
-
-  async getCheckoutQuote(
-    payload: {
-      items: { product_id: string; variant_id?: string; quantity: number }[];
-      latitude: number;
-      longitude: number;
-    },
-    token?: string | null
-  ): Promise<CheckoutQuoteResponse> {
-    if (IS_DEMO_MODE) {
-      syncDemoStateFromStorage();
-      if (!payload.items || payload.items.length === 0) {
-        throw new ApiError(400, 'EMPTY_ITEMS', 'Keranjang belanja tidak boleh kosong.');
-      }
-      let subtotal = 0;
-      const requestedQtyMap = new Map<string, number>();
-      const itemTargets = payload.items.map((it) => {
-        if (!Number.isFinite(it.quantity) || it.quantity <= 0) {
-          throw new ApiError(400, 'VALIDATION_ERROR', 'Jumlah pesanan minimal 1 unit.');
-        }
-        const p = demo.products.find((pr) => pr.id === it.product_id);
-        if (!p || !p.is_active) {
-          throw new ApiError(409, 'INSUFFICIENT_STOCK', 'Produk tidak ditemukan atau nonaktif.');
-        }
-        const activeVariants = getActiveVariants(p);
-        let variantId = it.variant_id || '';
-        let unitPrice = p.price_idr;
-        let availStock = p.stock;
-        let label = p.name;
-
-        if (variantId) {
-          const variant = activeVariants.find((v) => v.id === variantId);
-          if (!variant) {
-            throw new ApiError(
-              409,
-              'INSUFFICIENT_STOCK',
-              `Varian produk ${p.name} sudah tidak tersedia.`
-            );
-          }
-          unitPrice = variant.price_idr;
-          availStock = variant.stock;
-          label = `${p.name} (${variant.name})`;
-        } else if (activeVariants.length > 0) {
-          const fallbackVar =
-            activeVariants.find((v) => v.stock >= it.quantity) || activeVariants[0];
-          if (!fallbackVar) {
-            throw new ApiError(
-              409,
-              'INSUFFICIENT_STOCK',
-              `Stok ${p.name} tidak mencukupi.`
-            );
-          }
-          variantId = fallbackVar.id;
-          unitPrice = fallbackVar.price_idr;
-          availStock = fallbackVar.stock;
-          label = `${p.name} (${fallbackVar.name})`;
-        }
-
-        const key = `${p.id}::${variantId}`;
-        const accumulated = (requestedQtyMap.get(key) || 0) + it.quantity;
-        requestedQtyMap.set(key, accumulated);
-        subtotal += unitPrice * it.quantity;
-        return { key, availStock, label };
-      });
-
-      for (const target of itemTargets) {
-        const needed = requestedQtyMap.get(target.key) || 0;
-        if (target.availStock < needed) {
-          throw new ApiError(
-            409,
-            'INSUFFICIENT_STOCK',
-            `Stok ${target.label} tidak mencukupi.`
-          );
-        }
-      }
-
-      if (
-        !demo.demoRoutingSimulated ||
-        demo.store.latitude === null ||
-        demo.store.longitude === null
-      ) {
-        const prov = demo.store.provisional_shipping_fee_idr;
-        return {
-          subtotal_idr: subtotal,
-          route_distance_km: null,
-          billed_distance_km: null,
-          shipping_fee_idr: prov,
-          total_cod_idr: subtotal + prov,
-          shipping_status: 'pending_confirmation',
-          formula_explanation:
-            'Layanan rute peta belum dikonfigurasi pada simulasi ini. Ongkir sementara menunggu konfirmasi admin.',
-          message:
-            'Ongkir perlu dikonfirmasi admin sebelum pesanan diteruskan. Anda akan melihat total final di halaman pesanan.',
-          out_of_radius: false,
-          service_radius_km: demo.store.service_radius_km,
-        };
-      }
-
-      const rawKm = haversineApproxRouteKm(
-        demo.store.latitude,
-        demo.store.longitude,
-        payload.latitude,
-        payload.longitude
-      );
-      if (rawKm > demo.store.service_radius_km) {
-        const q: CheckoutQuoteResponse = {
-          subtotal_idr: subtotal,
-          route_distance_km: rawKm,
-          billed_distance_km: null,
-          shipping_fee_idr: 0,
-          total_cod_idr: subtotal,
-          shipping_status: 'calculated',
-          formula_explanation: `Jarak rute ${rawKm} km melebihi batas layanan ${demo.store.service_radius_km} km.`,
-          message: `Maaf, alamat Anda berjarak ${rawKm} km dan di luar jangkauan layanan kami (maksimal ${demo.store.service_radius_km} km).`,
-          out_of_radius: true,
-          service_radius_km: demo.store.service_radius_km,
-        };
-        throw new ApiError(422, 'OUT_OF_SERVICE_RADIUS', q.message);
-      }
-
-      const billedKm = demo.store.round_up_km ? Math.max(1, Math.ceil(rawKm)) : rawKm;
-      const fee =
-        demo.store.base_shipping_fee_idr +
-        Math.round(billedKm * demo.store.per_km_fee_idr);
-
-      return {
-        subtotal_idr: subtotal,
-        route_distance_km: rawKm,
-        billed_distance_km: billedKm,
-        shipping_fee_idr: fee,
-        total_cod_idr: subtotal + fee,
-        shipping_status: 'calculated',
-        formula_explanation: `Tarif dasar Rp${demo.store.base_shipping_fee_idr.toLocaleString('id-ID')} + (${billedKm} km × Rp${demo.store.per_km_fee_idr.toLocaleString('id-ID')}/km${demo.store.round_up_km ? ', dibulatkan ke atas' : ''})`,
-        message: 'Estimasi ongkir berdasarkan rute jalan.',
-        out_of_radius: false,
-        service_radius_km: demo.store.service_radius_km,
-      };
-    }
-
-    return request<CheckoutQuoteResponse>(
-      '/api/checkout/quote',
-      { method: 'POST', body: JSON.stringify(payload) },
-      token
-    );
-  },
-
-  async createOrder(
-    payload: {
-      items: { product_id: string; variant_id?: string; quantity: number }[];
-      recipient_name: string;
-      phone: string;
-      province: string;
-      regency: string;
-      district: string;
-      village: string;
-      street_address: string;
-      house_number: string;
-      landmark: string;
-      latitude: number;
-      longitude: number;
-      courier_note: string;
-      cod_confirmed: boolean;
-    },
-    token?: string | null
+    status: OrderStatus,
+    trackingNumber?: string | null
   ): Promise<Order> {
-    if (IS_DEMO_MODE) {
-      if (demo.demoRole === 'guest') {
-        throw new ApiError(401, 'UNAUTHORIZED', 'Silakan login dengan Google terlebih dahulu sebelum checkout.');
-      }
-      if (!payload.cod_confirmed) {
-        throw new ApiError(400, 'COD_CONFIRMATION_REQUIRED', 'Harap setujui pembayaran tunai COD.');
-      }
-      const quote = await this.getCheckoutQuote({
-        items: payload.items,
-        latitude: payload.latitude,
-        longitude: payload.longitude,
-      });
-
-      const orderItems = payload.items.map((it, idx) => {
-        const pIdx = demo.products.findIndex((pr) => pr.id === it.product_id);
-        const p = demo.products[pIdx];
-        const activeVariants = getActiveVariants(p);
-        const matchedVariant = it.variant_id
-          ? activeVariants.find((v) => v.id === it.variant_id)
-          : activeVariants.length > 0
-          ? activeVariants.find((v) => v.stock >= it.quantity) || activeVariants[0]
-          : undefined;
-
-        let unitPrice = p.price_idr;
-        let unitCost = p.cost_price_idr ?? 0;
-        let variantNameSnapshot: string | undefined;
-
-        if (matchedVariant && Array.isArray(p.variants)) {
-          unitPrice = matchedVariant.price_idr;
-          unitCost = matchedVariant.cost_price_idr ?? p.cost_price_idr ?? 0;
-          variantNameSnapshot = formatVariantDisplayLabel(
-            p.variant_group_name,
-            matchedVariant.name
-          );
-          const updatedVariants = p.variants.map((v) =>
-            v.id === matchedVariant.id
-              ? { ...v, stock: Math.max(0, v.stock - it.quantity) }
-              : v
-          );
-          const nextProd = syncProductFromVariants({
-            ...p,
-            variants: updatedVariants,
-          });
-          demo.products[pIdx] = nextProd;
-        } else {
-          p.stock = Math.max(0, p.stock - it.quantity);
-        }
-
-        return {
-          id: `oi-${Date.now()}-${idx}`,
-          order_id: '',
-          product_id: p.id,
-          variant_id: matchedVariant?.id,
-          variant_name_snapshot: variantNameSnapshot,
-          product_name_snapshot: p.name,
-          product_image_snapshot: matchedVariant?.image_url || p.image_url || '',
-          unit_snapshot: p.unit,
-          price_idr_snapshot: unitPrice,
-          cost_price_idr_snapshot: unitCost,
-          quantity: it.quantity,
-          subtotal_idr: unitPrice * it.quantity,
-        };
-      });
-
-      const now = new Date().toISOString();
-      const newOrder: Order = {
-        id: `ord-${Date.now()}`,
-        order_number: `PL-${new Date().toISOString().slice(2, 10).replace(/-/g, '')}-${Math.floor(100 + Math.random() * 900)}`,
-        user_id: demo.buyerProfile.id,
-        status: 'menunggu_konfirmasi',
-        recipient_name: payload.recipient_name,
-        recipient_phone: payload.phone,
-        province: payload.province,
-        regency: payload.regency,
-        district: payload.district,
-        village: payload.village,
-        street_address: payload.street_address,
-        house_number: payload.house_number,
-        landmark: payload.landmark,
-        latitude: payload.latitude,
-        longitude: payload.longitude,
-        courier_note: payload.courier_note,
-        route_distance_km: quote.route_distance_km,
-        shipping_status: quote.shipping_status,
-        shipping_note: quote.formula_explanation,
-        subtotal_idr: quote.subtotal_idr,
-        shipping_fee_idr: quote.shipping_fee_idr,
-        total_cod_idr: quote.total_cod_idr,
-        cod_confirmed: true,
-        cancel_reason: '',
-        created_at: now,
-        updated_at: now,
-        items: orderItems,
-        history: [
-          {
-            id: `hist-${Date.now()}`,
-            order_id: '',
-            old_status: '',
-            new_status: 'menunggu_konfirmasi',
-            actor_email: demo.buyerProfile.email,
-            actor_role: 'buyer',
-            note: 'Pesanan COD dibuat oleh pembeli',
-            created_at: now,
-          },
-        ],
-      };
-      demo.orders.unshift(newOrder);
-      saveStoredArray(PRODUCTS_STORAGE_KEY, demo.products);
-      saveStoredArray(ORDERS_STORAGE_KEY, demo.orders);
-      void notifyBuyerOrderCreated(newOrder);
-      emitTransactionSyncEvent({
-        type: 'order_created',
-        roleTarget: 'admin',
-        orderId: newOrder.id,
-        orderNumber: newOrder.order_number,
-      });
-      return newOrder;
+    const { sb } = await getActiveUser();
+    const updatePatch: { status: OrderStatus; tracking_number?: string | null } = {
+      status,
+    };
+    if (trackingNumber !== undefined) {
+      updatePatch.tracking_number = trackingNumber ? trackingNumber.trim() : null;
     }
 
-    const createdOrder = await request<Order>(
-      '/api/orders',
-      { method: 'POST', body: JSON.stringify(payload) },
-      token
-    );
-    void notifyBuyerOrderCreated(createdOrder);
-    emitTransactionSyncEvent({
-      type: 'order_created',
-      roleTarget: 'admin',
-      orderId: createdOrder.id,
-      orderNumber: createdOrder.order_number,
-    });
-    return createdOrder;
-  },
+    const { data, error } = await sb
+      .from('orders')
+      .update(updatePatch)
+      .eq('id', id)
+      .select('*, order_items(*)')
+      .single();
 
-  async listMyOrders(token?: string | null): Promise<Order[]> {
-    if (IS_DEMO_MODE) {
-      if (demo.demoRole === 'guest') return [];
-      syncDemoStateFromStorage();
-      if (demo.demoRole === 'admin') {
-        return [...demo.orders];
-      }
-      return demo.orders.filter((o) => o.user_id === demo.buyerProfile.id);
-    }
-    const res = await request<{ items: Order[] }>('/api/orders', {}, token);
-    return res.items || [];
-  },
-
-  async getMyOrder(id: string, token?: string | null): Promise<Order> {
-    if (IS_DEMO_MODE) {
-      if (demo.demoRole === 'guest') {
-        throw new ApiError(401, 'UNAUTHORIZED', 'Silakan masuk terlebih dahulu.');
-      }
-      syncDemoStateFromStorage();
-      const o = demo.orders.find(
-        (ord) =>
-          ord.id === id &&
-          (demo.demoRole === 'admin' || ord.user_id === demo.buyerProfile.id)
+    if (error || !data) {
+      throw new ApiError(
+        isPermissionDeniedError(error) ? 403 : 400,
+        translateSupabaseError(error, {
+          preserveBusinessMessage: true,
+          fallback: 'Gagal memperbarui status pesanan.',
+        })
       );
-      if (!o) throw new ApiError(404, 'NOT_FOUND', 'Pesanan tidak ditemukan.');
-      return o;
     }
-    return request<Order>(`/api/orders/${id}`, {}, token);
-  },
 
-  async cancelMyOrder(id: string, reason: string, token?: string | null): Promise<Order> {
-    if (IS_DEMO_MODE) {
-      if (demo.demoRole === 'guest') {
-        throw new ApiError(401, 'UNAUTHORIZED', 'Silakan masuk terlebih dahulu.');
-      }
-      syncDemoStateFromStorage();
-      const idx = demo.orders.findIndex(
-        (o) =>
-          o.id === id &&
-          (demo.demoRole === 'admin' || o.user_id === demo.buyerProfile.id)
-      );
-      if (idx === -1) throw new ApiError(404, 'NOT_FOUND', 'Pesanan tidak ditemukan.');
-      const ord = demo.orders[idx];
-      if (ord.status !== 'menunggu_konfirmasi' && ord.status !== 'dikonfirmasi') {
-        throw new ApiError(
-          409,
-          'CANCEL_NOT_ALLOWED',
-          `Pesanan berstatus '${ord.status}' tidak dapat dibatalkan karena barang sudah disiapkan atau sedang dikirim.`
-        );
-      }
-      // Kembalikan stok (termasuk stok varian bila ada)
-      ord.items?.forEach((it) => {
-        const pIdx = demo.products.findIndex((pr) => pr.id === it.product_id);
-        if (pIdx === -1) return;
-        const p = demo.products[pIdx];
-        if (it.variant_id && Array.isArray(p.variants) && p.variants.length > 0) {
-          const updatedVariants = p.variants.map((v) =>
-            v.id === it.variant_id ? { ...v, stock: v.stock + it.quantity } : v
-          );
-          demo.products[pIdx] = syncProductFromVariants({
-            ...p,
-            variants: updatedVariants,
-          });
-        } else {
-          p.stock += it.quantity;
-        }
-      });
-      const updated: Order = {
-        ...ord,
-        status: 'dibatalkan',
-        cancel_reason: reason || 'Dibatalkan oleh pembeli',
-        updated_at: new Date().toISOString(),
-        history: [
-          ...(ord.history || []),
-          {
-            id: `hist-${Date.now()}`,
-            order_id: ord.id,
-            old_status: ord.status,
-            new_status: 'dibatalkan',
-            actor_email: demo.buyerProfile.email,
-            actor_role: 'buyer',
-            note: reason || 'Dibatalkan oleh pembeli',
-            created_at: new Date().toISOString(),
-          },
-        ],
-      };
-      demo.orders[idx] = updated;
-      saveStoredArray(PRODUCTS_STORAGE_KEY, demo.products);
-      saveStoredArray(ORDERS_STORAGE_KEY, demo.orders);
-      emitTransactionSyncEvent({
-        type: 'order_updated',
-        roleTarget: 'all',
-        orderId: updated.id,
-        orderNumber: updated.order_number,
-      });
-      return updated;
-    }
-    const cancelledOrder = await request<Order>(
-      `/api/orders/${id}/cancel`,
-      { method: 'POST', body: JSON.stringify({ reason }) },
-      token
-    );
+    const mapped = mapOrderRow(data as Record<string, any>);
     emitTransactionSyncEvent({
       type: 'order_updated',
       roleTarget: 'all',
-      orderId: cancelledOrder.id,
-      orderNumber: cancelledOrder.order_number,
+      orderId: mapped.id,
+      orderNumber: mapped.order_number,
     });
-    return cancelledOrder;
+    return mapped;
   },
 
-  // --- ADMIN API ---
-  async adminDashboard(token?: string | null): Promise<AdminDashboardSummary> {
-    if (IS_DEMO_MODE) {
-      if (demo.demoRole !== 'admin') {
-        throw new ApiError(403, 'FORBIDDEN', 'Akses ditolak. Khusus admin toko.');
-      }
-      syncDemoStateFromStorage();
-      const productCostMap: Record<string, number> = {};
-      demo.products.forEach((p) => {
-        productCostMap[p.id] = p.cost_price_idr ?? 0;
-      });
-      const completedOrders = demo.orders.filter((o) => o.status === 'selesai');
-      const completedProfitIdr = completedOrders.reduce((acc, ord) => {
-        const orderProfit = (ord.items || []).reduce((itemAcc, it) => {
-          const unitCost =
-            it.cost_price_idr_snapshot ?? productCostMap[it.product_id] ?? 0;
-          return itemAcc + (it.price_idr_snapshot - unitCost) * it.quantity;
-        }, 0);
-        return acc + orderProfit;
-      }, 0);
-      return {
-        pending_orders_count: demo.orders.filter((o) => o.status === 'menunggu_konfirmasi').length,
-        active_orders_count: demo.orders.filter((o) =>
-          ['dikonfirmasi', 'disiapkan', 'dalam_pengantaran'].includes(o.status)
-        ).length,
-        completed_sales_idr: completedOrders.reduce((acc, o) => acc + o.total_cod_idr, 0),
-        completed_profit_idr: completedProfitIdr,
-        low_stock_count: demo.products.filter(
-          (p) => p.is_active && getProductTotalStock(p) <= 5
-        ).length,
-      };
-    }
-    return request<AdminDashboardSummary>('/api/admin/dashboard', {}, token);
-  },
+  async adminListProducts(): Promise<Product[]> {
+    const { sb, user } = await getActiveUser();
+    const categories = await this.adminListCategories().catch(() => [] as Category[]);
+    const categoryMap = new Map(categories.map((c) => [c.id, c]));
 
-  async adminListProducts(token?: string | null): Promise<Product[]> {
-    if (IS_DEMO_MODE) {
-      syncDemoStateFromStorage();
-      return [...demo.products];
-    }
-    const res = await request<{ items: Product[] }>('/api/admin/products', {}, token);
-    return res.items || [];
-  },
+    const { data, error } = await sb
+      .from('products')
+      .select('*')
+      .eq('seller_id', user.id)
+      .order('created_at', { ascending: false });
 
-  async adminCreateProduct(
-    p: Omit<Product, 'id' | 'created_at' | 'updated_at'>,
-    token?: string | null
-  ): Promise<Product> {
-    const compressedImageUrl = await compressDataUrlIfOversized(p.image_url || '');
-    const normalizedPayload = syncProductFromVariants({
-      ...p,
-      image_url: compressedImageUrl,
-    });
-    if (IS_DEMO_MODE) {
-      syncDemoStateFromStorage();
-      const now = new Date().toISOString();
-      const cat = demo.categories.find((c) => c.id === normalizedPayload.category_id);
-      const created: Product = {
-        ...normalizedPayload,
-        id: `prod-${Date.now()}`,
-        category_name: cat?.name || '',
-        venue_slug:
-          normalizedPayload.venue_slug ||
-          (cat ? resolveCategoryVenueSlug(cat) : DEFAULT_VENUE_SLUG),
-        created_at: now,
-        updated_at: now,
-      };
-      demo.products.unshift(created);
-      saveStoredArray(PRODUCTS_STORAGE_KEY, demo.products);
-      return created;
+    if (error) {
+      throw new ApiError(
+        isPermissionDeniedError(error) ? 403 : 500,
+        translateSupabaseError(error, { fallback: 'Gagal memuat produk penjual.' })
+      );
     }
-    return request<Product>(
-      '/api/admin/products',
-      { method: 'POST', body: JSON.stringify(normalizedPayload) },
-      token
+
+    return (data || []).map((row) =>
+      mapProductRow(row as Record<string, any>, categoryMap)
     );
   },
 
-  async adminUpdateProduct(
+  async adminCreateProduct(p: ProductPayload): Promise<Product> {
+    const { sb, user } = await getActiveUser();
+    const rawPaths =
+      p.image_paths && p.image_paths.length > 0
+        ? p.image_paths
+        : p.image_url
+        ? [p.image_url]
+        : [];
+    const relativePaths = rawPaths.map((x) => toRelativeImagePath(x)).filter(Boolean);
+
+    const payload = {
+      seller_id: user.id,
+      name: p.name.trim(),
+      description: (p.description || '').trim(),
+      price: Math.max(0, Math.round(Number(p.price_idr) || 0)),
+      stock: Math.max(0, Math.floor(Number(p.stock) || 0)),
+      category_id: p.category_id || null,
+      weight_gram: Math.max(0, Math.floor(Number(p.weight_gram) || 0)),
+      image_paths: relativePaths,
+      is_active: p.is_active !== false,
+    };
+
+    const { data, error } = await sb
+      .from('products')
+      .insert(payload)
+      .select('*')
+      .single();
+
+    if (error || !data) {
+      throw new ApiError(
+        isPermissionDeniedError(error) ? 403 : 400,
+        translateSupabaseError(error, { fallback: 'Gagal menambahkan produk baru.' })
+      );
+    }
+    return mapProductRow(data as Record<string, any>);
+  },
+
+  async adminUpdateProduct(id: string, p: ProductPayload): Promise<Product> {
+    const { sb, user } = await getActiveUser();
+    const rawPaths =
+      p.image_paths && p.image_paths.length > 0
+        ? p.image_paths
+        : p.image_url
+        ? [p.image_url]
+        : [];
+    const relativePaths = rawPaths.map((x) => toRelativeImagePath(x)).filter(Boolean);
+
+    const payload = {
+      name: p.name.trim(),
+      description: (p.description || '').trim(),
+      price: Math.max(0, Math.round(Number(p.price_idr) || 0)),
+      stock: Math.max(0, Math.floor(Number(p.stock) || 0)),
+      category_id: p.category_id || null,
+      weight_gram: Math.max(0, Math.floor(Number(p.weight_gram) || 0)),
+      image_paths: relativePaths,
+      is_active: p.is_active !== false,
+    };
+
+    const { data, error } = await sb
+      .from('products')
+      .update(payload)
+      .eq('id', id)
+      .eq('seller_id', user.id)
+      .select('*')
+      .single();
+
+    if (error || !data) {
+      throw new ApiError(
+        isPermissionDeniedError(error) ? 403 : 400,
+        translateSupabaseError(error, { fallback: 'Gagal memperbarui data produk.' })
+      );
+    }
+    return mapProductRow(data as Record<string, any>);
+  },
+
+  async adminDeleteProduct(id: string): Promise<void> {
+    const { sb, user } = await getActiveUser();
+    const { error } = await sb
+      .from('products')
+      .delete()
+      .eq('id', id)
+      .eq('seller_id', user.id);
+
+    if (error) {
+      throw new ApiError(
+        isPermissionDeniedError(error) ? 403 : 400,
+        translateSupabaseError(error, { fallback: 'Gagal menghapus produk.' })
+      );
+    }
+  },
+
+  async adminListCategories(): Promise<Category[]> {
+    const sb = getSupabaseClient();
+    const { data, error } = await sb
+      .from('categories')
+      .select('*')
+      .order('name', { ascending: true });
+
+    if (error) {
+      throw new ApiError(
+        isPermissionDeniedError(error) ? 403 : 500,
+        translateSupabaseError(error, { fallback: 'Gagal memuat daftar kategori.' })
+      );
+    }
+    return (data || []).map((row, idx) =>
+      mapCategoryRow(row as Record<string, any>, idx)
+    );
+  },
+
+  async adminCreateCategory(payload: Omit<Category, 'id'>): Promise<Category> {
+    const { sb } = await getActiveUser();
+    const fullPayload = {
+      name: payload.name.trim(),
+      slug: payload.slug.trim(),
+      icon_name: payload.icon_name || 'package',
+      sort_order: payload.sort_order || 1,
+      is_active: payload.is_active !== false,
+    };
+
+    let res = await sb.from('categories').insert(fullPayload).select('*').single();
+    if (res.error && isMissingColumnError(res.error)) {
+      res = await sb
+        .from('categories')
+        .insert({ name: payload.name.trim(), slug: payload.slug.trim() })
+        .select('*')
+        .single();
+    }
+
+    if (res.error || !res.data) {
+      throw new ApiError(
+        isPermissionDeniedError(res.error) ? 403 : 400,
+        translateSupabaseError(res.error, { fallback: 'Gagal menambahkan kategori.' })
+      );
+    }
+    return mapCategoryRow(res.data as Record<string, any>);
+  },
+
+  async adminUpdateCategory(
     id: string,
-    p: Omit<Product, 'id' | 'created_at' | 'updated_at'>,
-    token?: string | null
-  ): Promise<Product> {
-    const compressedImageUrl = await compressDataUrlIfOversized(p.image_url || '');
-    const normalizedPayload = syncProductFromVariants({
-      ...p,
-      image_url: compressedImageUrl,
-    });
-    if (IS_DEMO_MODE) {
-      syncDemoStateFromStorage();
-      const idx = demo.products.findIndex((x) => x.id === id);
-      if (idx === -1) throw new ApiError(404, 'NOT_FOUND', 'Produk tidak ditemukan.');
-      const cat = demo.categories.find((c) => c.id === normalizedPayload.category_id);
-      const updated: Product = {
-        ...demo.products[idx],
-        ...normalizedPayload,
-        category_name: cat?.name || '',
-        venue_slug:
-          normalizedPayload.venue_slug ||
-          (cat ? resolveCategoryVenueSlug(cat) : DEFAULT_VENUE_SLUG),
-        updated_at: new Date().toISOString(),
-      };
-      demo.products[idx] = updated;
-      saveStoredArray(PRODUCTS_STORAGE_KEY, demo.products);
-      return updated;
+    payload: Omit<Category, 'id'>
+  ): Promise<Category> {
+    const { sb } = await getActiveUser();
+    const fullPayload = {
+      name: payload.name.trim(),
+      slug: payload.slug.trim(),
+      icon_name: payload.icon_name || 'package',
+      sort_order: payload.sort_order || 1,
+      is_active: payload.is_active !== false,
+    };
+
+    let res = await sb
+      .from('categories')
+      .update(fullPayload)
+      .eq('id', id)
+      .select('*')
+      .single();
+    if (res.error && isMissingColumnError(res.error)) {
+      res = await sb
+        .from('categories')
+        .update({ name: payload.name.trim(), slug: payload.slug.trim() })
+        .eq('id', id)
+        .select('*')
+        .single();
     }
-    return request<Product>(
-      `/api/admin/products/${id}`,
-      { method: 'PUT', body: JSON.stringify(normalizedPayload) },
-      token
-    );
+
+    if (res.error || !res.data) {
+      throw new ApiError(
+        isPermissionDeniedError(res.error) ? 403 : 400,
+        translateSupabaseError(res.error, { fallback: 'Gagal memperbarui kategori.' })
+      );
+    }
+    return mapCategoryRow(res.data as Record<string, any>);
   },
 
-  async adminDeleteProduct(id: string, token?: string | null): Promise<void> {
-    if (IS_DEMO_MODE) {
-      syncDemoStateFromStorage();
-      demo.products = demo.products.filter((p) => p.id !== id);
-      saveStoredArray(PRODUCTS_STORAGE_KEY, demo.products);
-      return;
+  async adminDeleteCategory(id: string): Promise<void> {
+    const { sb } = await getActiveUser();
+    const { error } = await sb.from('categories').delete().eq('id', id);
+
+    if (error) {
+      throw new ApiError(
+        isPermissionDeniedError(error) ? 403 : 400,
+        translateSupabaseError(error, { fallback: 'Gagal menghapus kategori.' })
+      );
     }
-    await request(`/api/admin/products/${id}`, { method: 'DELETE' }, token);
   },
 
-  async adminListVenues(_token?: string | null): Promise<ShoppingVenue[]> {
-    syncDemoStateFromStorage();
-    return [...demo.venues].sort((a, b) => a.sort_order - b.sort_order);
+  async adminListVenues(): Promise<ShoppingVenue[]> {
+    return [...inMemoryVenues];
   },
 
   async adminCreateVenue(
-    v: Omit<ShoppingVenue, 'id'>
+    payload: Omit<ShoppingVenue, 'id'>
   ): Promise<ShoppingVenue> {
-    syncDemoStateFromStorage();
-    const slugClean =
-      v.slug
-        .trim()
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, '-')
-        .replace(/^-|-$/g, '') || `tujuan-${Date.now()}`;
     const created: ShoppingVenue = {
-      ...v,
-      slug: slugClean,
-      id: `venue-${Date.now()}`,
+      ...payload,
+      id: `venue-${Date.now().toString(36)}`,
     };
-    demo.venues.push(created);
-    saveStoredArray(VENUES_STORAGE_KEY, demo.venues);
+    inMemoryVenues = [...inMemoryVenues, created];
     return created;
   },
 
   async adminUpdateVenue(
     id: string,
-    v: Omit<ShoppingVenue, 'id'>
+    payload: Omit<ShoppingVenue, 'id'>
   ): Promise<ShoppingVenue> {
-    syncDemoStateFromStorage();
-    const idx = demo.venues.findIndex((x) => x.id === id);
-    if (idx === -1) throw new ApiError(404, 'NOT_FOUND', 'Tujuan belanja tidak ditemukan.');
-    const oldSlug = demo.venues[idx].slug;
-    const updated: ShoppingVenue = { ...v, id };
-    demo.venues[idx] = updated;
-    if (oldSlug !== updated.slug) {
-      demo.categories = demo.categories.map((c) =>
-        c.venue_slug === oldSlug ? { ...c, venue_slug: updated.slug } : c
-      );
-      demo.products = demo.products.map((p) =>
-        p.venue_slug === oldSlug ? { ...p, venue_slug: updated.slug } : p
-      );
-      saveStoredArray(CATEGORIES_STORAGE_KEY, demo.categories);
-      saveStoredArray(PRODUCTS_STORAGE_KEY, demo.products);
-    }
-    saveStoredArray(VENUES_STORAGE_KEY, demo.venues);
-    return updated;
+    let updated: ShoppingVenue | null = null;
+    inMemoryVenues = inMemoryVenues.map((v) => {
+      if (v.id !== id) return v;
+      updated = { ...payload, id };
+      return updated;
+    });
+    return updated || { ...payload, id };
   },
 
   async adminDeleteVenue(id: string): Promise<void> {
-    syncDemoStateFromStorage();
-    demo.venues = demo.venues.filter((v) => v.id !== id);
-    saveStoredArray(VENUES_STORAGE_KEY, demo.venues);
+    inMemoryVenues = inMemoryVenues.filter((v) => v.id !== id);
   },
 
-  async adminListCategories(token?: string | null): Promise<Category[]> {
-    if (IS_DEMO_MODE) {
-      syncDemoStateFromStorage();
-      return [...demo.categories].map((c) => ({
-        ...c,
-        venue_slug: resolveCategoryVenueSlug(c),
-      }));
-    }
-    const res = await request<{ items: Category[] }>('/api/admin/categories', {}, token);
-    return (res.items || []).map((c) => ({
-      ...c,
-      venue_slug: resolveCategoryVenueSlug(c),
-    }));
-  },
-
-  async adminCreateCategory(
-    c: Omit<Category, 'id'>,
-    token?: string | null
-  ): Promise<Category> {
-    if (IS_DEMO_MODE) {
-      syncDemoStateFromStorage();
-      const targetVenue = c.venue_slug || DEFAULT_VENUE_SLUG;
-      let nextSlug =
-        (c.slug || '').trim().toLowerCase() || `kategori-${Date.now()}`;
-      if (demo.categories.some((x) => x.slug === nextSlug)) {
-        nextSlug = `${nextSlug}-${targetVenue}`;
-      }
-      const created: Category = {
-        ...c,
-        slug: nextSlug,
-        venue_slug: targetVenue,
-        id: `cat-${Date.now()}`,
-      };
-      demo.categories.push(created);
-      saveStoredArray(CATEGORIES_STORAGE_KEY, demo.categories);
-      return created;
-    }
-    return request<Category>(
-      '/api/admin/categories',
-      { method: 'POST', body: JSON.stringify(c) },
-      token
-    );
-  },
-
-  async adminUpdateCategory(
-    id: string,
-    c: Omit<Category, 'id'>,
-    token?: string | null
-  ): Promise<Category> {
-    if (IS_DEMO_MODE) {
-      syncDemoStateFromStorage();
-      const idx = demo.categories.findIndex((x) => x.id === id);
-      if (idx === -1) throw new ApiError(404, 'NOT_FOUND', 'Kategori tidak ditemukan.');
-      const targetVenue = c.venue_slug || DEFAULT_VENUE_SLUG;
-      let nextSlug =
-        (c.slug || '').trim().toLowerCase() || demo.categories[idx].slug;
-      if (demo.categories.some((x) => x.id !== id && x.slug === nextSlug)) {
-        nextSlug = `${nextSlug}-${targetVenue}`;
-      }
-      const updated: Category = {
-        ...c,
-        slug: nextSlug,
-        venue_slug: targetVenue,
-        id,
-      };
-      demo.categories[idx] = updated;
-      demo.products = demo.products.map((p) =>
-        p.category_id === id
-          ? { ...p, category_name: updated.name, venue_slug: updated.venue_slug }
-          : p
-      );
-      saveStoredArray(CATEGORIES_STORAGE_KEY, demo.categories);
-      saveStoredArray(PRODUCTS_STORAGE_KEY, demo.products);
-      return updated;
-    }
-    return request<Category>(
-      `/api/admin/categories/${id}`,
-      { method: 'PUT', body: JSON.stringify(c) },
-      token
-    );
-  },
-
-  async adminDeleteCategory(id: string, token?: string | null): Promise<void> {
-    if (IS_DEMO_MODE) {
-      syncDemoStateFromStorage();
-      demo.categories = demo.categories.filter((c) => c.id !== id);
-      demo.products = demo.products.map((p) =>
-        p.category_id === id
-          ? { ...p, category_id: null, category_name: '' }
-          : p
-      );
-      saveStoredArray(CATEGORIES_STORAGE_KEY, demo.categories);
-      saveStoredArray(PRODUCTS_STORAGE_KEY, demo.products);
-      return;
-    }
-    await request(`/api/admin/categories/${id}`, { method: 'DELETE' }, token);
-  },
-
-  async adminListOrders(token?: string | null): Promise<Order[]> {
-    if (IS_DEMO_MODE) {
-      syncDemoStateFromStorage();
-      return [...demo.orders];
-    }
-    const res = await request<{ items: Order[] }>('/api/admin/orders', {}, token);
-    return res.items || [];
-  },
-
-  async adminSetOrderShipping(
-    id: string,
-    shippingFeeIDR: number,
-    note: string,
-    token?: string | null
-  ): Promise<Order> {
-    if (IS_DEMO_MODE) {
-      const idx = demo.orders.findIndex((o) => o.id === id);
-      if (idx === -1) throw new ApiError(404, 'NOT_FOUND', 'Pesanan tidak ditemukan.');
-      const ord = demo.orders[idx];
-      const updated: Order = {
-        ...ord,
-        shipping_fee_idr: shippingFeeIDR,
-        total_cod_idr: ord.subtotal_idr + shippingFeeIDR,
-        shipping_status: 'confirmed_by_admin',
-        shipping_note: note || 'Ongkir final ditetapkan admin',
-        updated_at: new Date().toISOString(),
-        history: [
-          ...(ord.history || []),
-          {
-            id: `hist-${Date.now()}`,
-            order_id: ord.id,
-            old_status: ord.status,
-            new_status: ord.status,
-            actor_email: getDemoAdminEmail(),
-            actor_role: 'admin',
-            note: `Admin menetapkan ongkir final Rp${shippingFeeIDR.toLocaleString('id-ID')}`,
-            created_at: new Date().toISOString(),
-          },
-        ],
-      };
-      demo.orders[idx] = updated;
-      saveStoredArray(ORDERS_STORAGE_KEY, demo.orders);
-      emitTransactionSyncEvent({
-        type: 'order_updated',
-        roleTarget: 'buyer',
-        orderId: updated.id,
-        orderNumber: updated.order_number,
-      });
-      return updated;
-    }
-    const updatedShippingOrder = await request<Order>(
-      `/api/admin/orders/${id}/shipping`,
-      {
-        method: 'PUT',
-        body: JSON.stringify({ shipping_fee_idr: shippingFeeIDR, note }),
-      },
-      token
-    );
-    emitTransactionSyncEvent({
-      type: 'order_updated',
-      roleTarget: 'buyer',
-      orderId: updatedShippingOrder.id,
-      orderNumber: updatedShippingOrder.order_number,
-    });
-    return updatedShippingOrder;
-  },
-
-  async adminUpdateOrderStatus(
-    id: string,
-    status: OrderStatus,
-    note: string,
-    token?: string | null
-  ): Promise<Order> {
-    if (IS_DEMO_MODE) {
-      syncDemoStateFromStorage();
-      const idx = demo.orders.findIndex((o) => o.id === id);
-      if (idx === -1) throw new ApiError(404, 'NOT_FOUND', 'Pesanan tidak ditemukan.');
-      const ord = demo.orders[idx];
-      if (status === 'dibatalkan' && ord.status !== 'dibatalkan') {
-        ord.items?.forEach((it) => {
-          const pIdx = demo.products.findIndex((pr) => pr.id === it.product_id);
-          if (pIdx === -1) return;
-          const p = demo.products[pIdx];
-          if (it.variant_id && Array.isArray(p.variants) && p.variants.length > 0) {
-            const updatedVariants = p.variants.map((v) =>
-              v.id === it.variant_id ? { ...v, stock: v.stock + it.quantity } : v
-            );
-            demo.products[pIdx] = syncProductFromVariants({
-              ...p,
-              variants: updatedVariants,
-            });
-          } else {
-            p.stock += it.quantity;
-          }
-        });
-      }
-      if (status === 'selesai' && ord.status !== 'selesai') {
-        ord.items?.forEach((it) => {
-          const p = demo.products.find((pr) => pr.id === it.product_id);
-          if (p) p.sold_count = (p.sold_count || 0) + it.quantity;
-        });
-      }
-      const updated: Order = {
-        ...ord,
-        status,
-        shipping_status:
-          status === 'dikonfirmasi' && ord.shipping_status === 'pending_confirmation'
-            ? 'confirmed_by_admin'
-            : ord.shipping_status,
-        cancel_reason: status === 'dibatalkan' ? note : ord.cancel_reason,
-        updated_at: new Date().toISOString(),
-        history: [
-          ...(ord.history || []),
-          {
-            id: `hist-${Date.now()}`,
-            order_id: ord.id,
-            old_status: ord.status,
-            new_status: status,
-            actor_email: getDemoAdminEmail(),
-            actor_role: 'admin',
-            note: note || `Status diubah menjadi ${status}`,
-            created_at: new Date().toISOString(),
-          },
-        ],
-      };
-      demo.orders[idx] = updated;
-      saveStoredArray(PRODUCTS_STORAGE_KEY, demo.products);
-      saveStoredArray(ORDERS_STORAGE_KEY, demo.orders);
-      emitTransactionSyncEvent({
-        type: 'order_updated',
-        roleTarget: 'buyer',
-        orderId: updated.id,
-        orderNumber: updated.order_number,
-      });
-      return updated;
-    }
-    const updatedStatusOrder = await request<Order>(
-      `/api/admin/orders/${id}/status`,
-      { method: 'PUT', body: JSON.stringify({ status, note }) },
-      token
-    );
-    emitTransactionSyncEvent({
-      type: 'order_updated',
-      roleTarget: 'buyer',
-      orderId: updatedStatusOrder.id,
-      orderNumber: updatedStatusOrder.order_number,
-    });
-    return updatedStatusOrder;
-  },
-
-  async adminGetStoreSettings(token?: string | null): Promise<StoreSettingsAdmin> {
-    if (IS_DEMO_MODE) {
-      syncDemoStateFromStorage();
-      return { ...demo.store };
-    }
-    return request<StoreSettingsAdmin>('/api/admin/store-settings', {}, token);
+  async adminGetStoreSettings(): Promise<StoreSettingsAdmin> {
+    return { ...inMemoryStoreSettings };
   },
 
   async adminUpdateStoreSettings(
-    settings: StoreSettingsAdmin,
-    token?: string | null
+    payload: StoreSettingsAdmin
   ): Promise<StoreSettingsAdmin> {
-    const compressedLogo = await compressDataUrlIfOversized(
-      (settings.logo_url || '').trim(),
-      90_000
-    );
-    const normalizedSettings: StoreSettingsAdmin = {
-      ...settings,
-      store_name: settings.store_name.trim(),
-      logo_text: settings.logo_text.trim(),
-      logo_url: compressedLogo,
-      primary_color: normalizeStoredHex(
-        settings.primary_color,
-        defaultStoreConfig.primaryColor
-      ),
-      whatsapp_number: (settings.whatsapp_number || '').replace(/\s+/g, ' ').trim(),
-      store_address: (settings.store_address || '').trim(),
-      regency_name: (settings.regency_name || '').trim(),
-      product_grid_columns_mobile: normalizeMobileGridColumns(
-        settings.product_grid_columns_mobile
-      ),
-      product_grid_columns_desktop: normalizeDesktopGridColumns(
-        settings.product_grid_columns_desktop
-      ),
+    inMemoryStoreSettings = {
+      ...inMemoryStoreSettings,
+      ...payload,
+      updated_at: new Date().toISOString(),
     };
-    if (IS_DEMO_MODE) {
-      demo.store = {
-        ...normalizedSettings,
-        updated_at: new Date().toISOString(),
-      };
-      saveStoredBrandOverride(demo.store);
-      return demo.store;
-    }
-    saveStoredBrandOverride(normalizedSettings);
-    return request<StoreSettingsAdmin>(
-      '/api/admin/store-settings',
-      { method: 'PUT', body: JSON.stringify(normalizedSettings) },
-      token
-    );
+    return { ...inMemoryStoreSettings };
   },
 };

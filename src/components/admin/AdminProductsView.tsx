@@ -26,12 +26,8 @@ import {
   ShoppingVenue,
 } from '../../types/marketplace';
 import { formatRupiah } from '../../lib/format';
-import {
-  MAX_RAW_IMAGE_BYTES,
-  compressDataUrlIfOversized,
-  compressProductImage,
-  formatBytesCompact,
-} from '../../lib/imageCompression';
+import { uploadImageDetailed } from '../../services/imageUploadService';
+import { resolveImageUrl, toRelativeImagePath } from '../../config/storeConfig';
 import { BatchedProductFooter } from '../BatchedProductFooter';
 import { useIncrementalBatch } from '../../hooks/useIncrementalBatch';
 import {
@@ -61,7 +57,9 @@ export interface ProductFormPayload {
   price_idr: number;
   cost_price_idr: number;
   stock: number;
+  weight_gram?: number;
   unit: string;
+  image_paths?: string[];
   image_url: string;
   estimated_delivery_text: string;
   is_featured: boolean;
@@ -90,6 +88,14 @@ interface AdminProductsViewProps {
 }
 
 type StockFilter = 'all' | 'low' | 'out' | 'inactive';
+
+const MAX_RAW_IMAGE_BYTES = 15 * 1024 * 1024;
+
+function formatBytesCompact(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 KB';
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
 
 function slugifyText(input: string): string {
   return input
@@ -127,6 +133,7 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
   const [price, setPrice] = useState(10000);
   const [costPrice, setCostPrice] = useState(0);
   const [stock, setStock] = useState(10);
+  const [weightGram, setWeightGram] = useState(500);
   const [unit, setUnit] = useState('pcs');
   const [imageUrl, setImageUrl] = useState('');
   const [estimatedDelivery, setEstimatedDelivery] = useState('');
@@ -167,6 +174,7 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
     setPrice(10000);
     setCostPrice(0);
     setStock(10);
+    setWeightGram(500);
     setUnit('pcs');
     setImageUrl('');
     setEstimatedDelivery('');
@@ -202,8 +210,11 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
       setPrice(Number.isFinite(Number(p.price_idr)) ? p.price_idr : 1000);
       setCostPrice(Number(p.cost_price_idr ?? 0) || 0);
       setStock(Number.isFinite(Number(p.stock)) ? p.stock : 0);
+      setWeightGram(Number.isFinite(Number(p.weight_gram)) ? Number(p.weight_gram) : 0);
       setUnit(p.unit || 'pcs');
-      setImageUrl(p.image_url || '');
+      setImageUrl(
+        p.image_paths?.[0] || toRelativeImagePath(p.image_url) || p.image_url || ''
+      );
       setEstimatedDelivery(p.estimated_delivery_text || '');
       setFeatured(Boolean(p.is_featured));
       setActive(p.is_active !== false);
@@ -644,9 +655,13 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
               variantGroupSecondary || 'Ukuran'
             )
           : variantGroupPrimary.trim() || 'Varian';
-      const safeCompressedImage = await compressDataUrlIfOversized(
-        imageUrl.trim()
-      );
+      const trimmedImg = imageUrl.trim();
+      const relativeImagePath = toRelativeImagePath(trimmedImg);
+      const imagePaths = relativeImagePath
+        ? [relativeImagePath]
+        : trimmedImg
+        ? [trimmedImg]
+        : [];
       const uniqueSlug = buildUniqueProductSlug(cleanName, editingId);
       const basePayload: ProductFormPayload = {
         category_id: catId || null,
@@ -657,8 +672,10 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
         price_idr: Math.max(100, Math.round(Number(price) || 100)),
         cost_price_idr: Math.max(0, Math.round(Number(costPrice) || 0)),
         stock: Math.max(0, Math.floor(Number(stock) || 0)),
+        weight_gram: Math.max(0, Math.floor(Number(weightGram) || 0)),
         unit: unit.trim() || 'pcs',
-        image_url: safeCompressedImage,
+        image_paths: imagePaths,
+        image_url: resolveImageUrl(relativeImagePath || trimmedImg),
         estimated_delivery_text: estimatedDelivery.trim(),
         is_featured: featured,
         is_active: active,
@@ -890,7 +907,7 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
                   <div className="aspect-[4/3] w-full rounded-xl border border-zinc-200 bg-stone-50 overflow-hidden flex items-center justify-center">
                     {imageUrl ? (
                       <img
-                        src={imageUrl}
+                        src={resolveImageUrl(imageUrl)}
                         alt={name || 'Preview produk'}
                         referrerPolicy="no-referrer"
                         className="h-full w-full object-cover"
@@ -933,21 +950,37 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
                           setImgError(null);
                           setImgCompressionInfo(null);
                           try {
-                            const result = await compressProductImage(file);
-                            setImageUrl(result.dataUrl);
+                            const result = await uploadImageDetailed(file, {
+                              folder: 'products',
+                            });
+                            setImageUrl(result.path);
+                            const savedPct =
+                              result.originalSizeBytes > 0
+                                ? Math.max(
+                                    0,
+                                    Math.round(
+                                      (1 -
+                                        result.compressedSizeBytes /
+                                          result.originalSizeBytes) *
+                                        100
+                                    )
+                                  )
+                                : 0;
                             setImgCompressionInfo(
                               `Dikompres otomatis: ${formatBytesCompact(
                                 result.originalSizeBytes
                               )} → ${formatBytesCompact(
                                 result.compressedSizeBytes
                               )}${
-                                result.savedPercent > 0
-                                  ? ` (hemat ${result.savedPercent}%)`
-                                  : ''
-                              } · Ringan saat di-scroll pembeli`
+                                savedPct > 0 ? ` (hemat ${savedPct}%)` : ''
+                              } · Path: ${result.path}`
                             );
-                          } catch {
-                            setImgError('Gagal memproses file gambar.');
+                          } catch (err) {
+                            setImgError(
+                              err instanceof Error
+                                ? err.message
+                                : 'Gagal memproses file gambar.'
+                            );
                           } finally {
                             setCompressingImg(false);
                             e.target.value = '';
@@ -962,11 +995,11 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
                         setImageUrl(e.target.value);
                         setImgCompressionInfo(null);
                       }}
-                      placeholder="Atau tempel URL foto (https://...)"
+                      placeholder="Path foto (misal: products/foto.webp)"
                       className="w-full h-10 rounded-lg border border-zinc-300 bg-white px-3 text-sm focus:border-teal-800 focus:outline-none"
                     />
                     {imgCompressionInfo && (
-                      <p className="text-[11px] font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5">
+                      <p className="text-[11px] font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5 break-all">
                         {imgCompressionInfo}
                       </p>
                     )}
@@ -1129,6 +1162,21 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
                           if (formError) setFormError(null);
                         }}
                         className="w-full h-10 rounded-lg border border-zinc-300 bg-white px-3 text-sm tabular-nums text-zinc-900 focus:border-teal-800 focus:outline-none disabled:bg-stone-100 disabled:text-zinc-600"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-zinc-700 mb-1">
+                        Berat Produk (gram)
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="1"
+                        value={weightGram}
+                        onChange={(e) => setWeightGram(Number(e.target.value))}
+                        placeholder="500"
+                        className="w-full h-10 rounded-lg border border-zinc-300 bg-white px-3 text-sm tabular-nums text-zinc-900 focus:border-teal-800 focus:outline-none"
                       />
                     </div>
 
@@ -1485,7 +1533,7 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
                                   <div className="h-8 w-8 shrink-0 rounded-md border border-zinc-200 bg-stone-50 overflow-hidden flex items-center justify-center">
                                     {v.image_url ? (
                                       <img
-                                        src={v.image_url}
+                                        src={resolveImageUrl(v.image_url)}
                                         alt={v.name || `Varian ${idx + 1}`}
                                         referrerPolicy="no-referrer"
                                         className="h-full w-full object-cover"
@@ -1519,14 +1567,18 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
                                         }
                                         setCompressingVariantIdx(idx);
                                         try {
-                                          const compressed =
-                                            await compressProductImage(file);
+                                          const uploaded =
+                                            await uploadImageDetailed(file, {
+                                              folder: 'variants',
+                                            });
                                           handleUpdateVariantRow(idx, {
-                                            image_url: compressed.dataUrl,
+                                            image_url: uploaded.url,
                                           });
-                                        } catch {
+                                        } catch (err) {
                                           setFormError(
-                                            'Gagal memproses foto varian.'
+                                            err instanceof Error
+                                              ? err.message
+                                              : 'Gagal memproses foto varian.'
                                           );
                                         } finally {
                                           setCompressingVariantIdx(null);

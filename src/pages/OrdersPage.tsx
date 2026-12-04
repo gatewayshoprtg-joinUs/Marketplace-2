@@ -25,11 +25,9 @@ import {
   PublicStoreConfig,
   ReviewEligibilityResponse,
 } from '../types/marketplace';
-import { IS_DEMO_MODE } from '../config/storeConfig';
 import { useIncrementalBatch } from '../hooks/useIncrementalBatch';
 import { ApiError, apiClient } from '../lib/apiClient';
 import { uploadReviewImage } from '../services/imageUploadService';
-import { supabase } from '../lib/supabase';
 import {
   getOrderThreadUnreadCount,
   subscribeChatUpdates,
@@ -44,7 +42,6 @@ import { NotificationPermissionControl } from '../components/NotificationPermiss
 
 interface OrdersPageProps {
   profile: Profile | null;
-  accessToken: string | null;
   storeConfig: PublicStoreConfig;
   initialSelectedOrderId?: string | null;
   unreadChatCount?: number;
@@ -56,6 +53,11 @@ interface OrdersPageProps {
   onOpenInbox?: () => void;
   /** Opsional: ambil URL gambar produk dari daftar produk di aplikasi Anda. */
   getProductImage?: (productId: string) => string | null | undefined;
+}
+
+interface UploadedReviewPhoto {
+  path: string;
+  previewUrl: string;
 }
 
 /* ---------- Helpers ---------- */
@@ -84,13 +86,11 @@ const getMeta = (status: string): StatusMeta =>
 
 const buildAddress = (o: Order) =>
   [
-    [o.street_address, o.house_number ? `No. ${o.house_number}` : '']
-      .filter(Boolean)
-      .join(' '),
-    o.village,
-    o.district,
-    o.regency,
+    o.address_detail || o.street_address,
+    o.district ? `Kec. ${o.district}` : '',
+    o.city || o.regency,
     o.province,
+    o.postal_code,
   ]
     .filter(Boolean)
     .join(', ');
@@ -153,8 +153,7 @@ const ProductThumb: React.FC<{
   );
 };
 
-const canBuyerCancel = (status: Order['status']) =>
-  status === 'menunggu_konfirmasi' || status === 'dikonfirmasi';
+const canBuyerCancel = (status: Order['status']) => status === 'baru';
 
 const SectionTitle: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   <h3 className="text-[16px] font-semibold text-zinc-900">{children}</h3>
@@ -172,7 +171,6 @@ const REVIEW_RATING_LABELS: Record<number, string> = {
 
 export const OrdersPage: React.FC<OrdersPageProps> = ({
   profile,
-  accessToken,
   storeConfig,
   initialSelectedOrderId,
   unreadChatCount = 0,
@@ -188,7 +186,6 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [cancelReason, setCancelReason] = useState('');
   const [cancelTargetId, setCancelTargetId] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState(false);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
@@ -208,7 +205,7 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
   const [reviewRating, setReviewRating] = useState(5);
   const [reviewHoverRating, setReviewHoverRating] = useState(0);
   const [reviewComment, setReviewComment] = useState('');
-  const [reviewPhotos, setReviewPhotos] = useState<string[]>([]);
+  const [reviewPhotos, setReviewPhotos] = useState<UploadedReviewPhoto[]>([]);
   const [compressingReviewPhoto, setCompressingReviewPhoto] = useState(false);
   const [submittingReview, setSubmittingReview] = useState(false);
   const [reviewModalError, setReviewModalError] = useState<string | null>(null);
@@ -248,16 +245,6 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
     setSelectedOrder(o);
   };
 
-  const resolveActiveToken = useCallback(async () => {
-    if (!IS_DEMO_MODE && supabase) {
-      const { data } = await supabase.auth.getSession();
-      if (data.session?.access_token) {
-        return data.session.access_token;
-      }
-    }
-    return accessToken;
-  }, [accessToken]);
-
   const loadOrders = useCallback(
     async (preferId?: string | null, manual = false) => {
       if (!profile) return;
@@ -273,8 +260,7 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
         const minSpinPromise = manual
           ? new Promise<void>((resolve) => window.setTimeout(resolve, 650))
           : Promise.resolve();
-        const activeToken = await resolveActiveToken();
-        const list = await apiClient.listMyOrders(activeToken);
+        const list = await apiClient.listMyOrders();
         if (seq !== listSeq.current) return;
         setOrders(list);
         onOrdersUpdatedRef.current?.(list);
@@ -298,7 +284,7 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
         const fallback = list.find((o) => o.id === targetId) || list[0] || null;
         let detailFailed = false;
         const [detail] = await Promise.all([
-          apiClient.getMyOrder(targetId, activeToken).catch(() => {
+          apiClient.getMyOrder(targetId).catch(() => {
             detailFailed = true;
             return null;
           }),
@@ -340,7 +326,7 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [profile?.id, resolveActiveToken]
+    [profile?.id]
   );
 
   useEffect(() => {
@@ -359,10 +345,8 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
     }
     void (async () => {
       try {
-        const activeToken = await resolveActiveToken();
         const reviewed = await apiClient.getOrderReviewedProductIds(
-          selectedOrder,
-          activeToken
+          selectedOrder.id
         );
         if (!cancelled) setReviewedProductIds(reviewed);
       } catch {
@@ -372,7 +356,7 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [selectedOrder, profile, resolveActiveToken]);
+  }, [selectedOrder, profile]);
 
   const openReviewModal = async (order: Order, item: OrderItem) => {
     setActionErr(null);
@@ -386,10 +370,9 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
     setReviewPhotos([]);
     setReviewModalError(null);
     try {
-      const activeToken = await resolveActiveToken();
       const elig = await apiClient.getProductReviewEligibility(
         item.product_id,
-        activeToken
+        order.id
       );
       setReviewEligibility(elig);
     } catch (err) {
@@ -427,20 +410,15 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
 
     setSubmittingReview(true);
     try {
-      const activeToken = await resolveActiveToken();
-      await apiClient.submitProductReview(
-        reviewTarget.item.product_id,
-        {
-          rating: reviewRating,
-          comment: trimmed,
-          photos: reviewPhotos.length > 0 ? reviewPhotos : undefined,
-          order_id: reviewTarget.order.id,
-        },
-        activeToken
-      );
+      await apiClient.submitProductReview(reviewTarget.item.product_id, {
+        rating: reviewRating,
+        comment: trimmed,
+        image_paths:
+          reviewPhotos.length > 0 ? reviewPhotos.map((p) => p.path) : undefined,
+        order_id: reviewTarget.order.id,
+      });
       const reviewedIds = await apiClient.getOrderReviewedProductIds(
-        reviewTarget.order,
-        activeToken
+        reviewTarget.order.id
       );
       setReviewedProductIds(reviewedIds);
       setActionMsg(
@@ -465,7 +443,6 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
     setActionMsg(null);
     setReloadNotice(null);
     setCancelTargetId(null);
-    setCancelReason('');
     const seq = ++detailSeq.current;
     selectedIdRef.current = orderId;
 
@@ -479,8 +456,7 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
     }
 
     try {
-      const activeToken = await resolveActiveToken();
-      const detail = await apiClient.getMyOrder(orderId, activeToken);
+      const detail = await apiClient.getMyOrder(orderId);
       if (seq === detailSeq.current) setSelectedOrder(detail);
     } catch (err) {
       if (seq !== detailSeq.current) return;
@@ -497,19 +473,13 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
     setReloadNotice(null);
     setCancelling(true);
     try {
-      const activeToken = await resolveActiveToken();
-      const updated = await apiClient.cancelMyOrder(
-        orderId,
-        cancelReason.trim() || 'Dibatalkan oleh pembeli',
-        activeToken
-      );
+      const updated = await apiClient.cancelMyOrder(orderId);
       applySelected(updated);
       // Side effect ke parent dijalankan di luar updater state.
       const next = orders.map((o) => (o.id === updated.id ? updated : o));
       setOrders(next);
       onOrdersUpdatedRef.current?.(next);
       setCancelTargetId(null);
-      setCancelReason('');
       setActionMsg('Pesanan berhasil dibatalkan dan stok dikembalikan.');
       onProductsChanged?.();
     } catch (err) {
@@ -985,9 +955,14 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
                   {selectedOrder.landmark && (
                     <p className="text-[12px] text-zinc-500">Patokan: {selectedOrder.landmark}</p>
                   )}
-                  {selectedOrder.courier_note && (
+                  {selectedOrder.tracking_number && (
+                    <p className="text-[12px] font-semibold text-brand-deep pt-0.5 tabular-nums">
+                      Nomor Resi / Pengantaran: {selectedOrder.tracking_number}
+                    </p>
+                  )}
+                  {(selectedOrder.courier_note || selectedOrder.notes) && (
                     <p className="text-[12px] text-zinc-500">
-                      Catatan kurir: {selectedOrder.courier_note}
+                      Catatan kurir: {selectedOrder.courier_note || selectedOrder.notes}
                     </p>
                   )}
                   {hasCoords && (
@@ -1054,14 +1029,11 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
                 {cancelTargetId === selectedOrder.id && (
                   <div className="rounded-2xl border border-rose-200 bg-gradient-to-br from-rose-50 to-white p-4 space-y-3 shadow-sm">
                     <p className="text-xs font-bold text-rose-900">
-                      Konfirmasi Pembatalan Pesanan
+                      Yakin membatalkan pesanan COD ini?
                     </p>
-                    <input
-                      value={cancelReason}
-                      onChange={(e) => setCancelReason(e.target.value)}
-                      placeholder="Alasan pembatalan (opsional)"
-                      className="w-full h-11 rounded-xl border border-rose-200 bg-white px-3 text-xs shadow-inner focus:border-rose-500 focus:outline-none focus:ring-2 focus:ring-rose-200"
-                    />
+                    <p className="text-xs text-rose-800">
+                      Pembatalan hanya dapat dilakukan selama pesanan masih berstatus Baru.
+                    </p>
                     <div className="grid grid-cols-2 sm:flex gap-2">
                       <button
                         type="button"
@@ -1287,13 +1259,13 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
                       </span>
                     </div>
                     <div className="flex flex-wrap items-center gap-2.5">
-                      {reviewPhotos.map((photoUrl, idx) => (
+                      {reviewPhotos.map((photo, idx) => (
                         <div
-                          key={idx}
+                          key={photo.path}
                           className="relative h-16 w-16 rounded-xl border border-zinc-200 overflow-hidden bg-stone-100"
                         >
                           <img
-                            src={photoUrl}
+                            src={photo.previewUrl}
                             alt={`Lampiran ulasan ${idx + 1}`}
                             className="h-full w-full object-cover"
                           />
@@ -1331,15 +1303,12 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
                               setCompressingReviewPhoto(true);
                               setReviewModalError(null);
                               try {
-                                const existingPendingBytes = reviewPhotos.reduce(
-                                  (sum, url) => sum + url.length,
-                                  0
-                                );
-                                const uploaded = await uploadReviewImage(file, {
-                                  existingPendingBytes,
-                                });
+                                const uploaded = await uploadReviewImage(file);
                                 setReviewPhotos((prev) =>
-                                  [...prev, uploaded.url].slice(0, 3)
+                                  [
+                                    ...prev,
+                                    { path: uploaded.path, previewUrl: uploaded.url },
+                                  ].slice(0, 3)
                                 );
                               } catch (err) {
                                 setReviewModalError(

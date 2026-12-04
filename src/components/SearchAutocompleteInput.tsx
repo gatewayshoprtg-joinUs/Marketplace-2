@@ -14,8 +14,8 @@ import { getProductDisplayPrice } from '../lib/variants';
 import { resolveProductVenueSlug } from '../lib/venues';
 import { CategoryIcon } from './CategoryIcon';
 
-const RECENT_SEARCHES_KEY = 'pasar_lokal_recent_searches_v1';
 const MAX_RECENT_SEARCHES = 5;
+let recentSearchesMemory: string[] = [];
 
 /**
  * Kamus kata kunci terkait populer di pasar/minimarket lokal Indonesia.
@@ -112,53 +112,28 @@ interface SearchAutocompleteInputProps {
 }
 
 function readRecentSearches(): string[] {
-  if (typeof window === 'undefined') return [];
-  try {
-    const raw = window.localStorage.getItem(RECENT_SEARCHES_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed
-      .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
-      .slice(0, MAX_RECENT_SEARCHES);
-  } catch {
-    return [];
-  }
+  return [...recentSearchesMemory];
 }
 
 function saveRecentSearch(term: string): string[] {
   const clean = term.trim();
   if (!clean) return readRecentSearches();
-  const prev = readRecentSearches().filter(
+  const prev = recentSearchesMemory.filter(
     (t) => t.toLowerCase() !== clean.toLowerCase()
   );
-  const next = [clean, ...prev].slice(0, MAX_RECENT_SEARCHES);
-  try {
-    window.localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(next));
-  } catch {
-    // Abaikan kuota penuh
-  }
-  return next;
+  recentSearchesMemory = [clean, ...prev].slice(0, MAX_RECENT_SEARCHES);
+  return [...recentSearchesMemory];
 }
 
 function removeRecentSearch(term: string): string[] {
-  const next = readRecentSearches().filter(
+  recentSearchesMemory = recentSearchesMemory.filter(
     (t) => t.toLowerCase() !== term.toLowerCase()
   );
-  try {
-    window.localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(next));
-  } catch {
-    // Abaikan
-  }
-  return next;
+  return [...recentSearchesMemory];
 }
 
 function clearAllRecentSearches(): string[] {
-  try {
-    window.localStorage.removeItem(RECENT_SEARCHES_KEY);
-  } catch {
-    // Abaikan
-  }
+  recentSearchesMemory = [];
   return [];
 }
 

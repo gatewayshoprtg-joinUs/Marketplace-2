@@ -25,7 +25,7 @@ import {
   ShoppingVenue,
   StoreSettingsAdmin,
 } from '../types/marketplace';
-import { ApiError, apiClient, setDemoRole } from '../lib/apiClient';
+import { ApiError, apiClient } from '../lib/apiClient';
 import {
   getOrCreateOrderThread,
   getUnreadChatCount,
@@ -42,8 +42,7 @@ import { useLiveStorePresence } from '../lib/livePresence';
 import { DEFAULT_VENUES } from '../lib/venues';
 import { getProductTotalStock } from '../lib/variants';
 import { ORDER_STATUS_META } from '../lib/format';
-import { supabase } from '../lib/supabase';
-import { IS_DEMO_MODE } from '../config/storeConfig';
+import { isSupabaseConfigured, supabase, translateSupabaseError } from '../lib/supabase';
 import { StoreLogo } from '../components/StoreLogo';
 import { NotificationPermissionControl } from '../components/NotificationPermissionControl';
 import { ChatInboxPanel } from '../components/ChatInboxPanel';
@@ -59,7 +58,6 @@ import { AdminSettingsView } from '../components/admin/AdminSettingsView';
 
 interface AdminDashboardPageProps {
   profile: Profile | null;
-  accessToken: string | null;
   venues?: ShoppingVenue[];
   categories: Category[];
   storeSettings: StoreSettingsAdmin;
@@ -122,7 +120,6 @@ const NAV_ITEMS: {
 
 export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
   profile,
-  accessToken,
   venues: initialVenues = DEFAULT_VENUES,
   categories,
   storeSettings: initialStoreSettings,
@@ -206,25 +203,17 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
       }
 
       try {
-        let activeToken = accessToken;
-        if (!IS_DEMO_MODE && supabase) {
-          const { data } = await supabase.auth.getSession();
-          if (data.session?.access_token) {
-            activeToken = data.session.access_token;
-          }
-        }
-
         const minSpinPromise = manual
           ? new Promise<void>((resolve) => window.setTimeout(resolve, 650))
           : Promise.resolve();
 
         const [sumRes, ordRes, prodRes, venueRes, catRes, setRes] = await Promise.all([
-          apiClient.adminDashboard(activeToken),
-          apiClient.adminListOrders(activeToken),
-          apiClient.adminListProducts(activeToken),
-          apiClient.adminListVenues(activeToken),
-          apiClient.adminListCategories(activeToken),
-          apiClient.adminGetStoreSettings(activeToken),
+          apiClient.adminDashboard(),
+          apiClient.adminListOrders(),
+          apiClient.adminListProducts(),
+          apiClient.adminListVenues(),
+          apiClient.adminListCategories(),
+          apiClient.adminGetStoreSettings(),
           minSpinPromise,
         ]);
         if (seq !== loadSeqRef.current) return;
@@ -253,7 +242,9 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
           setErrorMsg(
             err instanceof ApiError
               ? err.message
-              : 'Gagal memuat data konsol penjual.'
+              : translateSupabaseError(err, {
+                  fallback: 'Gagal memuat data konsol penjual.',
+                })
           );
         }
       } finally {
@@ -262,7 +253,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
         }
       }
     },
-    [profile?.id, profile?.role, accessToken]
+    [profile?.id, profile?.role]
   );
 
   useEffect(() => {
@@ -290,12 +281,6 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
       triggerBackgroundSync();
     });
 
-    const handleStorage = (e: StorageEvent) => {
-      if (e.key === 'pasar_lokal_orders_v1') {
-        void loadAdminData({ silent: true });
-      }
-    };
-
     const timer = window.setInterval(triggerBackgroundSync, 12000);
     const onVisible = () => {
       if (document.visibilityState === 'visible') {
@@ -303,14 +288,12 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
       }
     };
 
-    window.addEventListener('storage', handleStorage);
     window.addEventListener('online', triggerBackgroundSync);
     document.addEventListener('visibilitychange', onVisible);
 
     return () => {
       unsubTx();
       window.clearInterval(timer);
-      window.removeEventListener('storage', handleStorage);
       window.removeEventListener('online', triggerBackgroundSync);
       document.removeEventListener('visibilitychange', onVisible);
     };
@@ -415,7 +398,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
   const handleUpdateOrderStatus = async (
     orderId: string,
     status: OrderStatus,
-    note?: string
+    trackingNumber?: string | null
   ) => {
     setFeedback(null);
     setErrorMsg(null);
@@ -423,8 +406,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
       const updated = await apiClient.adminUpdateOrderStatus(
         orderId,
         status,
-        note || `Status diperbarui oleh penjual menjadi ${ORDER_STATUS_META[status].label}`,
-        accessToken
+        trackingNumber
       );
       setOrders((prev) => prev.map((o) => (o.id === orderId ? updated : o)));
       await loadAdminData();
@@ -434,7 +416,12 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
       );
     } catch (err) {
       setErrorMsg(
-        err instanceof ApiError ? err.message : 'Gagal memperbarui status pesanan.'
+        err instanceof ApiError
+          ? err.message
+          : translateSupabaseError(err, {
+              preserveBusinessMessage: true,
+              fallback: 'Gagal memperbarui status pesanan.',
+            })
       );
     }
   };
@@ -447,17 +434,19 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
     setErrorMsg(null);
     try {
       if (editingId) {
-        await apiClient.adminUpdateProduct(editingId, payload, accessToken);
+        await apiClient.adminUpdateProduct(editingId, payload);
         setFeedback(`Produk "${payload.name}" berhasil diperbarui.`);
       } else {
-        await apiClient.adminCreateProduct(payload, accessToken);
+        await apiClient.adminCreateProduct(payload);
         setFeedback(`Produk baru "${payload.name}" berhasil ditambahkan.`);
       }
       await loadAdminData();
       await onDataUpdated();
     } catch (err) {
       setErrorMsg(
-        err instanceof ApiError ? err.message : 'Gagal menyimpan produk.'
+        err instanceof ApiError
+          ? err.message
+          : translateSupabaseError(err, { fallback: 'Gagal menyimpan produk.' })
       );
       throw err;
     }
@@ -478,7 +467,9 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
       price_idr: patch.price_idr ?? product.price_idr,
       cost_price_idr: patch.cost_price_idr ?? product.cost_price_idr ?? 0,
       stock: patch.stock ?? product.stock,
+      weight_gram: patch.weight_gram ?? product.weight_gram ?? 0,
       unit: patch.unit ?? product.unit,
+      image_paths: patch.image_paths ?? product.image_paths,
       image_url: patch.image_url ?? product.image_url,
       estimated_delivery_text:
         patch.estimated_delivery_text ?? product.estimated_delivery_text ?? '',
@@ -495,19 +486,17 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
       variants: patch.variants !== undefined ? patch.variants : product.variants,
     };
     try {
-      const updated = await apiClient.adminUpdateProduct(
-        product.id,
-        payload,
-        accessToken
-      );
+      const updated = await apiClient.adminUpdateProduct(product.id, payload);
       setProducts((prev) => prev.map((p) => (p.id === product.id ? updated : p)));
-      const sumRes = await apiClient.adminDashboard(accessToken);
+      const sumRes = await apiClient.adminDashboard();
       setSummary(sumRes);
       await onDataUpdated();
       setFeedback(`Stok/status "${updated.name}" diperbarui.`);
     } catch (err) {
       setErrorMsg(
-        err instanceof ApiError ? err.message : 'Gagal memperbarui produk.'
+        err instanceof ApiError
+          ? err.message
+          : translateSupabaseError(err, { fallback: 'Gagal memperbarui produk.' })
       );
     }
   };
@@ -516,13 +505,15 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
     setFeedback(null);
     setErrorMsg(null);
     try {
-      await apiClient.adminDeleteProduct(id, accessToken);
+      await apiClient.adminDeleteProduct(id);
       setFeedback('Produk berhasil dihapus dari katalog.');
       await loadAdminData();
       await onDataUpdated();
     } catch (err) {
       setErrorMsg(
-        err instanceof ApiError ? err.message : 'Gagal menghapus produk.'
+        err instanceof ApiError
+          ? err.message
+          : translateSupabaseError(err, { fallback: 'Gagal menghapus produk.' })
       );
     }
   };
@@ -535,17 +526,19 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
     setErrorMsg(null);
     try {
       if (editingId) {
-        await apiClient.adminUpdateCategory(editingId, payload, accessToken);
+        await apiClient.adminUpdateCategory(editingId, payload);
         setFeedback(`Kategori "${payload.name}" berhasil diperbarui.`);
       } else {
-        await apiClient.adminCreateCategory(payload, accessToken);
+        await apiClient.adminCreateCategory(payload);
         setFeedback(`Kategori baru "${payload.name}" berhasil ditambahkan.`);
       }
       await loadAdminData();
       await onDataUpdated();
     } catch (err) {
       setErrorMsg(
-        err instanceof ApiError ? err.message : 'Gagal menyimpan kategori.'
+        err instanceof ApiError
+          ? err.message
+          : translateSupabaseError(err, { fallback: 'Gagal menyimpan kategori.' })
       );
       throw err;
     }
@@ -555,13 +548,15 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
     setFeedback(null);
     setErrorMsg(null);
     try {
-      await apiClient.adminDeleteCategory(id, accessToken);
+      await apiClient.adminDeleteCategory(id);
       setFeedback('Kategori berhasil dihapus.');
       await loadAdminData();
       await onDataUpdated();
     } catch (err) {
       setErrorMsg(
-        err instanceof ApiError ? err.message : 'Gagal menghapus kategori.'
+        err instanceof ApiError
+          ? err.message
+          : translateSupabaseError(err, { fallback: 'Gagal menghapus kategori.' })
       );
     }
   };
@@ -614,10 +609,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
     setFeedback(null);
     setErrorMsg(null);
     try {
-      const updated = await apiClient.adminUpdateStoreSettings(
-        settings,
-        accessToken
-      );
+      const updated = await apiClient.adminUpdateStoreSettings(settings);
       settingsDirtyRef.current = false;
       setSettings(updated);
       await onDataUpdated();
@@ -637,21 +629,14 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
   };
 
   const handleLogout = async () => {
-    if (IS_DEMO_MODE) {
-      setDemoRole('guest');
-      onLoggedOut();
-      return;
-    }
-    if (supabase) {
+    if (isSupabaseConfigured) {
       await supabase.auth.signOut();
     }
     onLoggedOut();
   };
 
   const activeNav = NAV_ITEMS.find((n) => n.id === tab) || NAV_ITEMS[0];
-  const pendingCount = orders.filter(
-    (o) => o.status === 'menunggu_konfirmasi'
-  ).length;
+  const pendingCount = orders.filter((o) => o.status === 'baru').length;
   const lowStockCount = products.filter(
     (p) => p.is_active && getProductTotalStock(p) <= 5
   ).length;

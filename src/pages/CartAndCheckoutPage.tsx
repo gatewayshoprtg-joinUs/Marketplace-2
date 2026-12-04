@@ -10,29 +10,26 @@ import {
   Plus,
   Settings,
   ShoppingBag,
+  Store,
   Trash2,
   Truck,
 } from 'lucide-react';
 import {
   Address,
   CartItem,
-  CheckoutQuoteResponse,
   Order,
   Profile,
   PublicStoreConfig,
 } from '../types/marketplace';
-import { IS_DEMO_MODE } from '../config/storeConfig';
-import { ApiError, apiClient } from '../lib/apiClient';
+import { apiClient } from '../lib/apiClient';
+import { translateSupabaseError } from '../lib/supabase';
 import { formatRupiah } from '../lib/format';
-import { MapPinPicker } from '../components/MapPinPicker';
-import { IndonesiaAddressFields } from '../components/IndonesiaAddressFields';
 import { GpsActivationModal } from '../components/GpsActivationModal';
 import {
   DetectedGpsLocation,
   GeolocationErrorInfo,
   ResolvedIndonesiaAddress,
   analyzeGeolocationError,
-  normalizeRegionText,
   requestLocationSmart,
   reverseGeocodeIndonesia,
   tryTriggerNativeGpsBridge,
@@ -48,7 +45,6 @@ interface CartAndCheckoutPageProps {
   mode: 'cart' | 'checkout';
   cart: CartItem[];
   profile: Profile | null;
-  accessToken: string | null;
   storeConfig: PublicStoreConfig;
   addresses: Address[];
   detectedLocation?: DetectedGpsLocation | null;
@@ -70,7 +66,6 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
   mode,
   cart,
   profile,
-  accessToken,
   storeConfig,
   addresses,
   detectedLocation,
@@ -89,62 +84,92 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
     0
   );
 
-  // ---------------------------------------------------------------------------
-  // Checkout form states
-  // ---------------------------------------------------------------------------
+  // Satu pesanan COD hanya boleh berisi produk dari satu seller_id
+  const sellerIds = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          cart
+            .map((c) => c.product.seller_id)
+            .filter((id): id is string => Boolean(id && id.trim()))
+        )
+      ),
+    [cart]
+  );
+  const hasMultipleSellers = sellerIds.length > 1;
+  const hasMissingSeller = cart.length > 0 && sellerIds.length === 0;
+  const singleSellerId = sellerIds.length === 1 ? sellerIds[0] : '';
+
+  // Pilihan alamat tersimpan vs alamat baru
+  const [selectedAddressId, setSelectedAddressId] = useState<string | 'new'>(
+    addresses.length > 0 ? addresses[0].id : 'new'
+  );
+
   const [recipientName, setRecipientName] = useState(profile?.full_name || '');
   const [phone, setPhone] = useState(profile?.phone || '');
   const [province, setProvince] = useState('');
-  const [regency, setRegency] = useState('');
+  const [city, setCity] = useState('');
   const [district, setDistrict] = useState('');
-  const [village, setVillage] = useState('');
-  const [streetAddress, setStreetAddress] = useState('');
-  const [landmark, setLandmark] = useState('');
+  const [postalCode, setPostalCode] = useState('');
+  const [addressDetail, setAddressDetail] = useState('');
   const [courierNote, setCourierNote] = useState('');
-  const [latitude, setLatitude] = useState<number | null>(null);
-  const [longitude, setLongitude] = useState<number | null>(null);
-  const [pinConfirmed, setPinConfirmed] = useState(false);
   const [codAgreed, setCodAgreed] = useState(false);
 
-  // Quote disimpan bersama key-nya, sehingga quote lama otomatis dianggap
-  // tidak berlaku saat koordinat atau isi keranjang berubah.
-  const cartSignature = cart
-    .map((c) => `${c.product.id}:${c.variant?.id ?? ''}:${c.quantity}`)
-    .join('|');
-  const quoteKey = `${latitude ?? ''},${longitude ?? ''}|${cartSignature}`;
-
-  const [quoteState, setQuote] = useState<{
-    key: string;
-    data: CheckoutQuoteResponse;
-  } | null>(null);
-  const quote =
-    quoteState && quoteState.key === quoteKey ? quoteState.data : null;
-
-  const [quoteLoading, setQuoteLoading] = useState(false);
-  const [quoteError, setQuoteError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const submittingRef = useRef(false);
 
   const [gpsFilling, setGpsFilling] = useState(false);
   const [gpsFillMsg, setGpsFillMsg] = useState<string | null>(null);
-  const [gpsFillStatus, setGpsFillStatus] = useState<'success' | 'warning' | null>(null);
-  const [gpsAlertInfo, setGpsAlertInfo] = useState<GeolocationErrorInfo | null>(null);
-  const [gpsModalInfo, setGpsModalInfo] = useState<GeolocationErrorInfo | null>(null);
+  const [gpsFillStatus, setGpsFillStatus] = useState<'success' | 'warning' | null>(
+    null
+  );
+  const [gpsAlertInfo, setGpsAlertInfo] = useState<GeolocationErrorInfo | null>(
+    null
+  );
+  const [gpsModalInfo, setGpsModalInfo] = useState<GeolocationErrorInfo | null>(
+    null
+  );
   const [gpsRetryNote, setGpsRetryNote] = useState<string | null>(null);
   const hasAppliedDetectedRef = useRef(false);
   const lastAutoRetryRef = useRef(0);
 
-  const activeAddress = useMemo(
-    () => addresses.find((a) => a.is_primary) || addresses[0] || null,
-    [addresses]
-  );
+  const applySavedAddress = (addr: Address) => {
+    hasAppliedDetectedRef.current = true;
+    setRecipientName(addr.recipient_name ?? '');
+    setPhone(addr.phone ?? '');
+    setProvince(addr.province ?? '');
+    setCity(addr.city ?? addr.regency ?? '');
+    setDistrict(addr.district ?? '');
+    setPostalCode(addr.postal_code ?? '');
+    setAddressDetail(addr.address_detail ?? addr.street_address ?? '');
+    setGpsFillMsg(null);
+    setGpsFillStatus(null);
+    setGpsAlertInfo(null);
+    setGpsModalInfo(null);
+    setGpsRetryNote(null);
+  };
 
-  // Sinkronkan hanya nama & nomor HP dari akun Google apabila masih kosong
-  const hasSyncedProfileRef = useRef(false);
+  // Sinkronkan pilihan alamat tersimpan saat daftar alamat dimuat/berubah
   useEffect(() => {
-    if (hasSyncedProfileRef.current || !profile) return;
-    hasSyncedProfileRef.current = true;
+    if (addresses.length === 0) {
+      setSelectedAddressId('new');
+      return;
+    }
+    if (selectedAddressId === 'new') return;
+    const found = addresses.find((a) => a.id === selectedAddressId) || addresses[0];
+    if (found) {
+      if (found.id !== selectedAddressId) {
+        setSelectedAddressId(found.id);
+      }
+      applySavedAddress(found);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [addresses, selectedAddressId]);
+
+  // Isi nama & nomor HP dari profil saat masuk mode alamat baru
+  useEffect(() => {
+    if (!profile) return;
     if (!recipientName && profile.full_name) {
       setRecipientName(profile.full_name);
     }
@@ -153,98 +178,61 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
     }
   }, [profile, recipientName, phone]);
 
-  // ---------------------------------------------------------------------------
-  // Alamat & GPS (Kunci ke alamat aktif saat checkout)
-  // ---------------------------------------------------------------------------
-  const applySavedAddress = (addr: Address) => {
-    hasAppliedDetectedRef.current = true;
-    setRecipientName(addr.recipient_name ?? '');
-    setPhone(addr.phone ?? '');
-    setProvince(addr.province ?? '');
-    setRegency(addr.regency ?? '');
-    setDistrict(addr.district ?? '');
-    setVillage(addr.village ?? '');
-    setStreetAddress(addr.street_address ?? '');
-    setLandmark(addr.landmark ?? '');
-    setLatitude(addr.latitude ?? null);
-    setLongitude(addr.longitude ?? null);
-    setPinConfirmed(addr.latitude != null && addr.longitude != null);
-    setGpsFillMsg(null);
-    setGpsFillStatus(null);
-    setGpsAlertInfo(null);
-    setGpsModalInfo(null);
-    setGpsRetryNote(null);
-    setQuote(null);
-    setQuoteError(null);
-  };
-
-  useEffect(() => {
-    if (mode !== 'checkout' || !activeAddress) return;
-    applySavedAddress(activeAddress);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    mode,
-    activeAddress?.id,
-    activeAddress?.recipient_name,
-    activeAddress?.phone,
-    activeAddress?.street_address,
-    activeAddress?.village,
-    activeAddress?.district,
-    activeAddress?.regency,
-    activeAddress?.province,
-    activeAddress?.landmark,
-    activeAddress?.latitude,
-    activeAddress?.longitude,
-  ]);
-
   const applyResolvedGpsAddress = (resolved: ResolvedIndonesiaAddress) => {
-    const regencyChanged =
-      Boolean(resolved.regency) &&
-      Boolean(regency.trim()) &&
-      normalizeRegionText(resolved.regency) !== normalizeRegionText(regency);
-
     if (resolved.province) setProvince(resolved.province);
-    if (resolved.regency) setRegency(resolved.regency);
-    if (regencyChanged) {
-      setDistrict(resolved.district || '');
-      setVillage(resolved.village || '');
-    } else {
-      if (resolved.district) setDistrict(resolved.district);
-      if (resolved.village) setVillage(resolved.village);
-    }
-    if (resolved.streetAddress) setStreetAddress(resolved.streetAddress);
-    const hint = resolved.landmarkHint;
-    if (hint) {
-      setLandmark((prev) =>
-        !prev.trim() || prev.trim().startsWith('Dekat ') ? hint : prev
-      );
-    }
+    if (resolved.regency) setCity(resolved.regency);
+    if (resolved.district) setDistrict(resolved.district);
+    const combined = [
+      resolved.streetAddress,
+      resolved.village,
+      resolved.landmarkHint,
+    ]
+      .filter((s) => Boolean(s && s.trim()))
+      .join(', ');
+    if (combined) setAddressDetail(combined);
   };
 
   useEffect(() => {
     if (
       mode !== 'checkout' ||
-      activeAddress ||
+      addresses.length > 0 ||
       hasAppliedDetectedRef.current ||
-      !detectedLocation ||
-      latitude !== null ||
-      longitude !== null
+      !detectedLocation?.address
     ) {
       return;
     }
     hasAppliedDetectedRef.current = true;
-    setLatitude(detectedLocation.lat);
-    setLongitude(detectedLocation.lng);
-    setPinConfirmed(true);
-    if (detectedLocation.address) {
-      applyResolvedGpsAddress(detectedLocation.address);
-      setGpsFillStatus('success');
-      setGpsFillMsg(
-        'Alamat dan titik peta terisi otomatis dari izin lokasi GPS Anda.'
-      );
-    }
+    applyResolvedGpsAddress(detectedLocation.address);
+    setGpsFillStatus('success');
+    setGpsFillMsg(
+      'Wilayah alamat terisi otomatis dari lokasi perangkat. Silakan lengkapi kode pos dan detail alamat.'
+    );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, activeAddress, detectedLocation]);
+  }, [mode, addresses.length, detectedLocation]);
+
+  const handleSelectSavedAddress = (addr: Address) => {
+    setSelectedAddressId(addr.id);
+    applySavedAddress(addr);
+    setSubmitError(null);
+  };
+
+  const handleUseNewAddress = () => {
+    setSelectedAddressId('new');
+    hasAppliedDetectedRef.current = true;
+    setRecipientName(profile?.full_name || '');
+    setPhone(profile?.phone || '');
+    setProvince('');
+    setCity('');
+    setDistrict('');
+    setPostalCode('');
+    setAddressDetail('');
+    setGpsFillMsg(null);
+    setGpsFillStatus(null);
+    setGpsAlertInfo(null);
+    setGpsModalInfo(null);
+    setGpsRetryNote(null);
+    setSubmitError(null);
+  };
 
   const handleQuickGpsFill = async (fromActivation = false) => {
     if (gpsFilling) return;
@@ -284,14 +272,9 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
         allowNetworkFallback: fromActivation,
       });
 
-      setLatitude(result.lat);
-      setLongitude(result.lng);
-      setPinConfirmed(true);
       setGpsAlertInfo(null);
       setGpsModalInfo(null);
       setGpsRetryNote(null);
-      setQuote(null);
-      setQuoteError(null);
 
       let resolved: ResolvedIndonesiaAddress | null =
         result.preResolvedAddress ?? null;
@@ -309,18 +292,18 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
         }
         setGpsFillStatus('warning');
         setGpsFillMsg(
-          'Lokasi wilayah terdeteksi otomatis via jaringan karena izin GPS presisi browser sedang dibatasi. Pastikan detail jalan & geser pin peta ke titik rumah Anda.'
+          'Lokasi wilayah terdeteksi via jaringan. Pastikan kecamatan, kode pos, dan detail rumah Anda sudah sesuai.'
         );
       } else if (resolved) {
         applyResolvedGpsAddress(resolved);
         setGpsFillStatus('success');
         setGpsFillMsg(
-          'Semua baris alamat & titik peta berhasil diisi otomatis dari GPS.'
+          'Provinsi, kota/kabupaten, kecamatan, dan detail jalan terisi dari GPS. Lengkapi kode pos bila diperlukan.'
         );
       } else {
-        setGpsFillStatus('success');
+        setGpsFillStatus('warning');
         setGpsFillMsg(
-          'Titik GPS ditemukan. Silakan lengkapi baris alamat secara manual.'
+          'Titik GPS ditemukan, tetapi detail wilayah belum terbaca. Silakan lengkapi alamat secara manual.'
         );
       }
     } catch (err) {
@@ -337,7 +320,7 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
       setGpsModalInfo(info);
       if (fromActivation) {
         setGpsRetryNote(
-          'Browser/perangkat masih menolak akses GPS dan deteksi jaringan belum merespons. Pastikan GPS & internet aktif, izinkan Lokasi di setelan browser, atau ketuk Isi Manual.'
+          'Browser/perangkat masih menolak akses GPS dan deteksi jaringan belum merespons. Pastikan GPS & internet aktif, izinkan Lokasi di setelan browser, atau isi secara manual.'
         );
       } else {
         setGpsRetryNote(null);
@@ -347,10 +330,10 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
     }
   };
 
-  // Deteksi otomatis saat pengguna kembali dari menyalakan GPS di setelan HP
   useEffect(() => {
     if (
       mode !== 'checkout' ||
+      selectedAddressId !== 'new' ||
       gpsFilling ||
       !gpsAlertInfo ||
       (gpsAlertInfo.kind !== 'gps_off' &&
@@ -375,163 +358,93 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
       window.removeEventListener('focus', handleReturnToApp);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, gpsFilling, gpsAlertInfo]);
+  }, [mode, selectedAddressId, gpsFilling, gpsAlertInfo]);
 
   const clearAddressForm = () => {
-    hasAppliedDetectedRef.current = true; // jangan diisi ulang otomatis
+    hasAppliedDetectedRef.current = true;
     setProvince('');
-    setRegency('');
+    setCity('');
     setDistrict('');
-    setVillage('');
-    setStreetAddress('');
-    setLandmark('');
-    setCourierNote('');
-    setLatitude(null);
-    setLongitude(null);
-    setPinConfirmed(false);
+    setPostalCode('');
+    setAddressDetail('');
     setGpsFillMsg(null);
     setGpsFillStatus(null);
     setGpsAlertInfo(null);
     setGpsModalInfo(null);
     setGpsRetryNote(null);
-    setQuote(null);
-    setQuoteError(null);
-  };
-  
-  // ---------------------------------------------------------------------------
-  // Quote ongkir
-  // ---------------------------------------------------------------------------
-  const quoteRequestIdRef = useRef(0);
-  const hasProfile = Boolean(profile);
-
-  const fetchQuote = async () => {
-    if (latitude === null || longitude === null || cart.length === 0) return;
-    const requestId = ++quoteRequestIdRef.current;
-    const key = quoteKey; // key saat request dikirim
-    setQuoteLoading(true);
-    setQuoteError(null);
-    try {
-      const q = await apiClient.getCheckoutQuote(
-        {
-          items: cart.map((c) => ({
-            product_id: c.product.id,
-            variant_id: c.variant?.id,
-            quantity: c.quantity,
-          })),
-          latitude,
-          longitude,
-        },
-        accessToken
-      );
-      if (requestId !== quoteRequestIdRef.current) return;
-      setQuote({ key, data: q });
-    } catch (err) {
-      if (requestId !== quoteRequestIdRef.current) return;
-      setQuote(null);
-      setQuoteError(
-        err instanceof ApiError
-          ? err.message
-          : 'Gagal menghitung estimasi ongkir.'
-      );
-    } finally {
-      if (requestId === quoteRequestIdRef.current) setQuoteLoading(false);
-    }
   };
 
-  useEffect(() => {
-    if (
-      mode === 'checkout' &&
-      pinConfirmed &&
-      latitude !== null &&
-      longitude !== null &&
-      cart.length > 0 &&
-      hasProfile
-    ) {
-      fetchQuote();
-    } else {
-      setQuoteLoading(false);
-      setQuote(null);
-      setQuoteError(null);
-    }
-    return () => {
-      // batalkan hasil request lama agar tidak menimpa data terbaru
-      quoteRequestIdRef.current += 1;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    mode,
-    pinConfirmed,
-    latitude,
-    longitude,
-    cartSignature,
-    hasProfile,
-    accessToken,
-  ]);
-
+  const hasStockError = cart.some(
+    (c) => c.quantity > getEffectiveCartStock(c)
+  );
   const canSubmit =
     !submitting &&
-    pinConfirmed &&
-    !quoteLoading &&
-    !quoteError &&
-    !!quote &&
+    !hasStockError &&
+    !hasMultipleSellers &&
+    !hasMissingSeller &&
     codAgreed;
-    
+
   // ---------------------------------------------------------------------------
-  // Submit pesanan
+  // Submit pesanan via Supabase RPC create_order
   // ---------------------------------------------------------------------------
   const handleSubmitOrder = async (e: React.FormEvent) => {
     e.preventDefault();
     if (submittingRef.current) return;
     setSubmitError(null);
 
-    if (!profile || (!IS_DEMO_MODE && !accessToken)) {
+    if (!profile) {
       onRequireLogin();
       return;
     }
-    if (cart.some((c) => c.quantity > getEffectiveCartStock(c))) {
+    if (hasMultipleSellers) {
+      setSubmitError(
+        'Satu pesanan COD hanya berlaku untuk produk dari satu penjual. Hapus produk dari penjual lain terlebih dahulu.'
+      );
+      return;
+    }
+    if (!singleSellerId) {
+      setSubmitError(
+        'Data penjual pada produk tidak tersedia. Muat ulang katalog lalu coba lagi.'
+      );
+      return;
+    }
+    if (hasStockError) {
       setSubmitError(
         'Ada barang yang melebihi stok. Kembali ke keranjang untuk menyesuaikan jumlah.'
       );
       return;
     }
-    if (recipientName.trim().length < 2) {
+
+    const cleanRecipient = recipientName.trim();
+    const cleanPhone = normalizePhone(phone);
+    const cleanProvince = province.trim();
+    const cleanCity = city.trim();
+    const cleanDistrict = district.trim();
+    const cleanPostalCode = postalCode.trim();
+    const cleanAddressDetail = addressDetail.trim();
+
+    if (cleanRecipient.length < 2) {
       setSubmitError('Nama penerima minimal 2 karakter.');
       return;
     }
-    if (!pinConfirmed || latitude === null || longitude === null) {
-      setSubmitError(
-        'Silakan pilih dan konfirmasi pin lokasi pada peta terlebih dahulu.'
-      );
-      return;
-    }
-    if (
-      !province.trim() ||
-      !regency.trim() ||
-      !district.trim() ||
-      !village.trim() ||
-      !streetAddress.trim()
-    ) {
-      setSubmitError(
-        'Lengkapi provinsi, kabupaten/kota, kecamatan, desa/kelurahan, dan alamat jalan.'
-      );
-      return;
-    }
-    if (landmark.trim().length < 3) {
-      setSubmitError('Patokan lokasi wajib diisi (minimal 3 karakter).');
-      return;
-    }
-    const normalizedPhone = normalizePhone(phone);
-    if (!PHONE_REGEX.test(normalizedPhone)) {
+    if (!PHONE_REGEX.test(cleanPhone)) {
       setSubmitError('Nomor telepon tidak valid. Contoh: 081234567890.');
       return;
     }
-    // Urutan diperbaiki: error dicek lebih dulu agar pesan aslinya tampil
-    if (quoteError) {
-      setSubmitError(quoteError);
+    if (
+      !cleanProvince ||
+      !cleanCity ||
+      !cleanDistrict ||
+      !cleanPostalCode ||
+      !cleanAddressDetail
+    ) {
+      setSubmitError(
+        'Lengkapi provinsi, kota/kabupaten, kecamatan, kode pos, dan detail alamat pengiriman.'
+      );
       return;
     }
-    if (quoteLoading || !quote) {
-      setSubmitError('Ongkir belum selesai dihitung. Mohon tunggu sebentar.');
+    if (!/^\d{5}$/.test(cleanPostalCode)) {
+      setSubmitError('Kode pos harus terdiri dari 5 digit angka.');
       return;
     }
     if (!codAgreed) {
@@ -544,70 +457,54 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
     submittingRef.current = true;
     setSubmitting(true);
     try {
-      const created = await apiClient.createOrder(
-        {
-          items: cart.map((c) => ({
-            product_id: c.product.id,
-            variant_id: c.variant?.id,
-            quantity: c.quantity,
-          })),
-          recipient_name: recipientName.trim(),
-          phone: normalizedPhone,
-          province: province.trim(),
-          regency: regency.trim(),
-          district: district.trim(),
-          village: village.trim(),
-          street_address: streetAddress.trim(),
-          house_number: '',
-          landmark: landmark.trim(),
-          latitude,
-          longitude,
-          courier_note: courierNote.trim(),
-          cod_confirmed: codAgreed,
-        },
-        accessToken
-      );
+      const addressPayload = {
+        recipient_name: cleanRecipient,
+        phone: cleanPhone,
+        province: cleanProvince,
+        city: cleanCity,
+        district: cleanDistrict,
+        postal_code: cleanPostalCode,
+        address_detail: cleanAddressDetail,
+      };
 
-      // Jika pembeli belum memiliki alamat tersimpan sama sekali, simpan otomatis sebagai Alamat Aktif
-      if (!activeAddress) {
+      const created = await apiClient.createOrder({
+        seller_id: singleSellerId,
+        items: cart.map((c) => ({
+          product_id: c.product.id,
+          variant_id: c.variant?.id,
+          quantity: c.quantity,
+        })),
+        address: addressPayload,
+        courier_note: courierNote.trim(),
+      });
+
+      // Jika pembeli belum memiliki alamat tersimpan sama sekali, simpan otomatis
+      if (addresses.length === 0) {
         try {
-          await apiClient.createAddress(
-            {
-              label: 'Rumah',
-              recipient_name: recipientName.trim(),
-              phone: normalizedPhone,
-              province: province.trim(),
-              regency: regency.trim(),
-              district: district.trim(),
-              village: village.trim(),
-              street_address: streetAddress.trim(),
-              house_number: '',
-              landmark: landmark.trim(),
-              latitude,
-              longitude,
-              is_primary: true,
-            },
-            accessToken
-          );
+          await apiClient.createAddress(addressPayload);
           await onAddressesChanged?.();
         } catch {
-          // Pesanan sudah dibuat; abaikan jika penyimpanan alamat sekunder gagal
+          // Pesanan sudah dibuat; abaikan jika penyimpanan alamat otomatis gagal
         }
       }
 
       onOrderCreated(created);
     } catch (err) {
+      // Tampilkan pesan error server apa adanya (stok tidak cukup, dsb.)
       setSubmitError(
-        err instanceof ApiError
+        err instanceof Error && err.message
           ? err.message
-          : 'Gagal membuat pesanan COD. Periksa kembali data Anda.'
+          : translateSupabaseError(err, {
+              preserveBusinessMessage: true,
+              fallback: 'Gagal membuat pesanan COD. Periksa kembali data Anda.',
+            })
       );
     } finally {
       submittingRef.current = false;
       setSubmitting(false);
     }
   };
-  
+
   // ---------------------------------------------------------------------------
   // KERANJANG KOSONG
   // ---------------------------------------------------------------------------
@@ -657,6 +554,23 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
             Keranjang ({cart.reduce((s, i) => s + i.quantity, 0)} item)
           </h1>
         </div>
+
+        {hasMultipleSellers && (
+          <div
+            role="alert"
+            className="rounded-2xl border border-rose-200 bg-rose-50 p-4 flex items-start gap-3 text-rose-900"
+          >
+            <AlertTriangle className="w-5 h-5 text-rose-700 shrink-0 mt-0.5" />
+            <div className="space-y-1 text-[13px]">
+              <p className="font-bold">
+                Produk Berasal dari Lebih dari Satu Penjual
+              </p>
+              <p className="leading-relaxed">
+                Satu pesanan COD hanya berlaku untuk produk dari satu penjual. Silakan hapus produk dari penjual lain sebelum melanjutkan ke checkout.
+              </p>
+            </div>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 md:grid-cols-12 gap-4 lg:gap-6 items-start">
           <div className="md:col-span-7 lg:col-span-8 space-y-3 min-w-0">
@@ -763,11 +677,11 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
               </span>
             </div>
             <p className="text-[12px] text-zinc-500 leading-relaxed">
-              Ongkir COD dihitung sesuai alamat pengantaran pada langkah berikutnya.
+              Harga final, stok terbaru, dan ongkos kirim COD dihitung langsung oleh server saat pesanan dibuat.
             </p>
             <button
               type="button"
-              disabled={cart.some((c) => c.quantity > getEffectiveCartStock(c))}
+              disabled={hasStockError || hasMultipleSellers || hasMissingSeller}
               onClick={() => {
                 if (!profile) {
                   onRequireLogin();
@@ -784,7 +698,7 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
       </div>
     );
   }
-  
+
   // ---------------------------------------------------------------------------
   // MODE CHECKOUT
   // ---------------------------------------------------------------------------
@@ -804,20 +718,45 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
         </h1>
       </div>
 
+      {hasMultipleSellers && (
+        <div
+          role="alert"
+          className="mt-4 rounded-2xl border border-rose-200 bg-rose-50 p-4 flex items-start gap-3 text-rose-900"
+        >
+          <AlertTriangle className="w-5 h-5 text-rose-700 shrink-0 mt-0.5" />
+          <div className="space-y-1.5 text-[13px]">
+            <p className="font-bold">
+              Satu Pesanan COD Hanya Berlaku untuk Satu Penjual
+            </p>
+            <p className="leading-relaxed">
+              Keranjang Anda berisi produk dari beberapa penjual berbeda. Kembali ke keranjang dan sisakan produk dari satu penjual saja.
+            </p>
+            <button
+              type="button"
+              onClick={onBackToCart}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-rose-700 hover:bg-rose-800 px-3.5 text-[12px] font-semibold text-white min-h-[40px]"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Atur Ulang Keranjang</span>
+            </button>
+          </div>
+        </div>
+      )}
+
       {!profile ? (
         <div className="mt-4 rounded-2xl bg-amber-50 border border-amber-200 p-5 space-y-3">
           <p className="text-[15px] font-semibold text-amber-950">
             Masuk Akun Diperlukan Sebelum Checkout
           </p>
           <p className="text-[13px] text-amber-900 leading-relaxed">
-            Daftar atau masuk terlebih dahulu agar riwayat pesanan dan alamat pengantaran Anda tersimpan aman.
+            Masuk dengan Google atau kode email agar alamat pengantaran dan riwayat pesanan COD Anda tersimpan aman.
           </p>
           <button
             type="button"
             onClick={onRequireLogin}
             className="btn-brand w-full sm:w-auto rounded-xl px-5 text-[14px] font-semibold min-h-[48px] transition duration-150 active:scale-[0.99]"
           >
-            Daftar / Masuk Sekarang
+            Masuk Sekarang
           </button>
         </div>
       ) : (
@@ -826,81 +765,91 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
           className="mt-4 grid grid-cols-1 md:grid-cols-12 gap-4 lg:gap-6 items-start"
         >
           <div className="md:col-span-7 lg:col-span-8 space-y-4 min-w-0">
-            {activeAddress ? (
-              <div className="rounded-2xl bg-white border border-zinc-200/90 p-3.5 sm:p-5 space-y-3.5 shadow-card">
-                <div className="flex flex-wrap items-center justify-between gap-2.5">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <MapPin className="w-5 h-5 text-brand-deep shrink-0" />
-                    <h2 className="font-display text-[16px] font-semibold text-zinc-900">
-                      Alamat Pengiriman
-                    </h2>
-                  </div>
-                  {onOpenAddressSettings && (
+            <div className="rounded-2xl bg-white border border-zinc-200/90 p-3.5 sm:p-5 space-y-4 shadow-card">
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex items-center gap-2 min-w-0">
+                  <MapPin className="w-5 h-5 text-brand-deep shrink-0" />
+                  <h2 className="font-display text-[16px] font-semibold text-zinc-900">
+                    Alamat Pengiriman COD
+                  </h2>
+                </div>
+                {onOpenAddressSettings && (
+                  <button
+                    type="button"
+                    onClick={onOpenAddressSettings}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[var(--brand)]/25 bg-brand-soft hover:brightness-95 px-3 text-[12px] font-semibold text-brand-deep min-h-[44px] transition duration-150 active:scale-[0.98] shrink-0"
+                  >
+                    <Settings className="w-3.5 h-3.5" />
+                    <span>Kelola Alamat</span>
+                  </button>
+                )}
+              </div>
+
+              {/* Pilihan Alamat Tersimpan */}
+              {addresses.length > 0 && (
+                <div className="space-y-2.5">
+                  <p className="text-[12px] font-semibold text-zinc-600">
+                    Pilih alamat tersimpan atau isi alamat baru:
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {addresses.map((addr, idx) => {
+                      const isSelected = selectedAddressId === addr.id;
+                      return (
+                        <button
+                          key={addr.id}
+                          type="button"
+                          onClick={() => handleSelectSavedAddress(addr)}
+                          className={`text-left rounded-xl p-3.5 transition-colors space-y-1 ${
+                            isSelected
+                              ? 'border-2 border-[var(--brand)] bg-brand-soft/60'
+                              : 'border border-zinc-200 bg-white hover:bg-stone-50'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold text-[13px] text-zinc-900 truncate">
+                              {addr.recipient_name}
+                            </span>
+                            {idx === 0 && (
+                              <span className="rounded-md bg-[var(--brand)] px-2 py-0.5 text-[10px] font-semibold text-white shrink-0">
+                                Utama
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[12px] text-zinc-700 font-medium">
+                            {addr.phone}
+                          </p>
+                          <p className="text-[12px] text-zinc-600 line-clamp-2 leading-snug">
+                            {addr.address_detail}, Kec. {addr.district},{' '}
+                            {addr.city}, {addr.province} {addr.postal_code}
+                          </p>
+                        </button>
+                      );
+                    })}
+
                     <button
                       type="button"
-                      onClick={onOpenAddressSettings}
-                      className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[var(--brand)]/25 bg-brand-soft hover:brightness-95 px-3 text-[12px] font-semibold text-brand-deep min-h-[44px] transition duration-150 active:scale-[0.98] shrink-0"
+                      onClick={handleUseNewAddress}
+                      className={`flex items-center justify-center gap-2 rounded-xl p-3.5 min-h-[76px] text-[13px] font-semibold transition-colors ${
+                        selectedAddressId === 'new'
+                          ? 'border-2 border-[var(--brand)] bg-brand-soft/60 text-brand-deep'
+                          : 'border border-dashed border-zinc-300 bg-stone-50 text-zinc-700 hover:bg-stone-100'
+                      }`}
                     >
-                      <Settings className="w-3.5 h-3.5" />
-                      <span>Ganti / Tambah Alamat</span>
+                      <Plus className="w-4 h-4 shrink-0" />
+                      <span>Gunakan Alamat Baru</span>
                     </button>
-                  )}
-                </div>
-
-                <div className="rounded-xl border border-[var(--brand)]/35 bg-brand-soft/60 p-3.5 space-y-1">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-semibold text-[14px] text-zinc-900">
-                        {activeAddress.label}
-                      </span>
-                      <span className="inline-flex items-center gap-1 rounded-md bg-[var(--brand)] px-2 py-0.5 text-[11px] font-semibold text-white">
-                        <CheckCircle2 className="w-3 h-3" />
-                        <span>Aktif</span>
-                      </span>
-                    </div>
-                    {addresses.length > 1 && (
-                      <span className="text-[11px] font-medium text-brand-deep">
-                        {addresses.length} alamat tersimpan
-                      </span>
-                    )}
                   </div>
-
-                  <p className="text-[13px] font-semibold text-zinc-900">
-                    {activeAddress.recipient_name} · {activeAddress.phone}
-                  </p>
-                  <p className="text-[13px] text-zinc-700 leading-snug line-clamp-2">
-                    {activeAddress.street_address}, {activeAddress.village},{' '}
-                    {activeAddress.district}, {activeAddress.regency},{' '}
-                    {activeAddress.province}
-                  </p>
                 </div>
+              )}
 
-                <div>
-                  <label className="block text-[12px] font-semibold text-zinc-700 mb-1">
-                    Catatan untuk Kurir (Opsional)
-                  </label>
-                  <input
-                    maxLength={300}
-                    value={courierNote}
-                    onChange={(e) => setCourierNote(e.target.value)}
-                    placeholder="Contoh: Titip di pos satpam atau hubungi di pagar"
-                    className="w-full h-11 rounded-xl border border-zinc-300 bg-white px-3.5 text-[14px] text-zinc-900 placeholder:text-zinc-400 focus:border-[var(--brand)] focus:outline-none"
-                  />
-                </div>
-              </div>
-            ) : (
-              <>
-                {/* Form Alamat Pertama Kali (Jika akun belum punya alamat) */}
-                <div className="rounded-2xl bg-white border border-zinc-200/90 p-3.5 sm:p-5 space-y-4 shadow-card">
-                  <div className="rounded-xl border border-[var(--brand)]/25 bg-brand-soft px-3.5 py-2.5 text-[12px] text-brand-deep leading-relaxed">
-                    Isi alamat COD Anda sekali saja. Setelah pesanan dibuat, alamat ini otomatis menjadi <strong>Alamat Aktif</strong>.
-                  </div>
-
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                    <h2 className="font-display text-[16px] font-semibold text-zinc-900">
-                      1. Data Penerima &amp; Alamat Lengkap
-                    </h2>
-                    <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full sm:w-auto">
+              {/* Form Alamat (tampil bila memilih Alamat Baru atau belum ada alamat tersimpan) */}
+              {(selectedAddressId === 'new' || addresses.length === 0) && (
+                <div className="space-y-3.5 rounded-xl border border-zinc-200 bg-stone-50/70 p-3.5 sm:p-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <p className="text-[13px] font-semibold text-zinc-900">
+                      Isi Detail Alamat Pengantaran
+                    </p>
+                    <div className="grid grid-cols-2 sm:flex items-center gap-2">
                       <button
                         type="button"
                         onClick={() => void handleQuickGpsFill(false)}
@@ -912,17 +861,15 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
                         ) : (
                           <LocateFixed className="w-3.5 h-3.5 shrink-0" />
                         )}
-                        <span className="truncate">
-                          {gpsFilling ? 'Mendeteksi...' : 'Isi via GPS'}
-                        </span>
+                        <span>{gpsFilling ? 'Mendeteksi...' : 'Isi via GPS'}</span>
                       </button>
                       <button
                         type="button"
                         onClick={clearAddressForm}
-                        className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-zinc-200 bg-stone-50 hover:bg-stone-100 px-3 text-[12px] font-semibold text-zinc-700 min-h-[44px] whitespace-nowrap transition duration-150"
+                        className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-zinc-200 bg-white hover:bg-stone-100 px-3 text-[12px] font-semibold text-zinc-700 min-h-[44px] whitespace-nowrap transition duration-150"
                       >
                         <Trash2 className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
-                        <span className="truncate">Kosongkan</span>
+                        <span>Kosongkan</span>
                       </button>
                     </div>
                   </div>
@@ -930,7 +877,7 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
                   {gpsFillMsg && (
                     <div
                       role={gpsFillStatus === 'warning' ? 'alert' : 'status'}
-                      className={`rounded-xl border px-3.5 py-3 text-[12px] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
+                      className={`rounded-xl border px-3.5 py-2.5 text-[12px] flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
                         gpsFillStatus === 'warning'
                           ? 'border-amber-200 bg-amber-50 text-amber-950'
                           : 'border-emerald-200 bg-emerald-50 text-emerald-900'
@@ -942,14 +889,9 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
                         ) : (
                           <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
                         )}
-                        <div className="min-w-0 space-y-0.5">
-                          {gpsFillStatus === 'warning' && gpsAlertInfo?.title && (
-                            <p className="font-bold text-amber-950">
-                              {gpsAlertInfo.title}
-                            </p>
-                          )}
-                          <p className="leading-relaxed break-words">{gpsFillMsg}</p>
-                        </div>
+                        <span className="leading-relaxed break-words">
+                          {gpsFillMsg}
+                        </span>
                       </div>
                       {gpsFillStatus === 'warning' && gpsAlertInfo?.canRetry && (
                         <button
@@ -984,7 +926,7 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
                     </div>
                     <div>
                       <label className="block text-[12px] font-semibold text-zinc-700 mb-1">
-                        Nomor Telepon / WhatsApp *
+                        Nomor WhatsApp *
                       </label>
                       <input
                         required
@@ -997,90 +939,104 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
                         className="w-full h-11 rounded-xl border border-zinc-300 bg-white px-3.5 text-[14px] text-zinc-900 focus:border-[var(--brand)] focus:outline-none"
                       />
                     </div>
+                    <div>
+                      <label className="block text-[12px] font-semibold text-zinc-700 mb-1">
+                        Provinsi *
+                      </label>
+                      <input
+                        required
+                        value={province}
+                        onChange={(e) => setProvince(e.target.value)}
+                        placeholder="Contoh: Jawa Barat"
+                        className="w-full h-11 rounded-xl border border-zinc-300 bg-white px-3.5 text-[14px] text-zinc-900 focus:border-[var(--brand)] focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[12px] font-semibold text-zinc-700 mb-1">
+                        Kota / Kabupaten *
+                      </label>
+                      <input
+                        required
+                        value={city}
+                        onChange={(e) => setCity(e.target.value)}
+                        placeholder="Contoh: Kabupaten Garut"
+                        className="w-full h-11 rounded-xl border border-zinc-300 bg-white px-3.5 text-[14px] text-zinc-900 focus:border-[var(--brand)] focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[12px] font-semibold text-zinc-700 mb-1">
+                        Kecamatan *
+                      </label>
+                      <input
+                        required
+                        value={district}
+                        onChange={(e) => setDistrict(e.target.value)}
+                        placeholder="Contoh: Tarogong Kidul"
+                        className="w-full h-11 rounded-xl border border-zinc-300 bg-white px-3.5 text-[14px] text-zinc-900 focus:border-[var(--brand)] focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[12px] font-semibold text-zinc-700 mb-1">
+                        Kode Pos *
+                      </label>
+                      <input
+                        required
+                        inputMode="numeric"
+                        maxLength={10}
+                        value={postalCode}
+                        onChange={(e) =>
+                          setPostalCode(e.target.value.replace(/[^\d]/g, ''))
+                        }
+                        placeholder="Contoh: 44151"
+                        className="w-full h-11 rounded-xl border border-zinc-300 bg-white px-3.5 text-[14px] text-zinc-900 tabular-nums focus:border-[var(--brand)] focus:outline-none"
+                      />
+                    </div>
                   </div>
-
-                  <IndonesiaAddressFields
-                    province={province}
-                    regency={regency}
-                    district={district}
-                    village={village}
-                    streetAddress={streetAddress}
-                    storeRegencyHint={storeConfig.regency_name}
-                    onChange={(patch) => {
-                      if (patch.province !== undefined) setProvince(patch.province);
-                      if (patch.regency !== undefined) setRegency(patch.regency);
-                      if (patch.district !== undefined) setDistrict(patch.district);
-                      if (patch.village !== undefined) setVillage(patch.village);
-                      if (patch.streetAddress !== undefined)
-                        setStreetAddress(patch.streetAddress);
-                    }}
-                  />
 
                   <div>
                     <label className="block text-[12px] font-semibold text-zinc-700 mb-1">
-                      Patokan Lokasi * (Wajib diisi)
+                      Detail Alamat Lengkap *
                     </label>
-                    <input
+                    <textarea
                       required
-                      minLength={3}
-                      value={landmark}
-                      onChange={(e) => setLandmark(e.target.value)}
-                      placeholder="Contoh: Rumah pagar hijau sebelah masjid"
-                      className="w-full h-11 rounded-xl border border-zinc-300 bg-white px-3.5 text-[14px] text-zinc-900 focus:border-[var(--brand)] focus:outline-none"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-[12px] font-semibold text-zinc-700 mb-1">
-                      Catatan untuk Kurir (Opsional)
-                    </label>
-                    <input
-                      maxLength={300}
-                      value={courierNote}
-                      onChange={(e) => setCourierNote(e.target.value)}
-                      placeholder="Contoh: Titip di pos satpam jika rumah sepi"
-                      className="w-full h-11 rounded-xl border border-zinc-300 bg-white px-3.5 text-[14px] text-zinc-900 focus:border-[var(--brand)] focus:outline-none"
+                      rows={3}
+                      value={addressDetail}
+                      onChange={(e) => setAddressDetail(e.target.value)}
+                      placeholder="Nama jalan, nomor rumah, RT/RW, desa/kelurahan, dan patokan lokasi..."
+                      className="w-full rounded-xl border border-zinc-300 bg-white p-3 text-[14px] text-zinc-900 focus:border-[var(--brand)] focus:outline-none"
                     />
                   </div>
                 </div>
+              )}
 
-                {/* Pin Lokasi Pada Peta */}
-                <div className="rounded-2xl bg-white border border-zinc-200/90 p-3.5 sm:p-5 space-y-3.5 shadow-card">
-                  <div className="flex items-center gap-2">
-                    <MapPin className="w-5 h-5 text-brand-deep" />
-                    <h2 className="font-display text-[16px] font-semibold text-zinc-900">
-                      2. Pin Lokasi Pengantaran di Peta
-                    </h2>
-                  </div>
-
-                  <MapPinPicker
-                    latitude={latitude}
-                    longitude={longitude}
-                    storeLat={storeConfig.latitude}
-                    storeLng={storeConfig.longitude}
-                    confirmed={pinConfirmed}
-                    autoDetectGps={false}
-                    autoConfirmOnGps
-                    onChangeCoords={(lat, lng) => {
-                      setLatitude(lat);
-                      setLongitude(lng);
-                      setPinConfirmed(false);
-                      setQuote(null);
-                      setQuoteError(null);
-                    }}
-                    onConfirmCoords={() => setPinConfirmed(true)}
-                    onAutoFillAddress={applyResolvedGpsAddress}
-                  />
-                </div>
-              </>
-            )}
+              <div>
+                <label className="block text-[12px] font-semibold text-zinc-700 mb-1">
+                  Catatan untuk Penjual / Kurir (Opsional)
+                </label>
+                <input
+                  maxLength={300}
+                  value={courierNote}
+                  onChange={(e) => setCourierNote(e.target.value)}
+                  placeholder="Contoh: Titip di pos satpam atau hubungi lewat WhatsApp saat tiba"
+                  className="w-full h-11 rounded-xl border border-zinc-300 bg-white px-3.5 text-[14px] text-zinc-900 placeholder:text-zinc-400 focus:border-[var(--brand)] focus:outline-none"
+                />
+              </div>
+            </div>
           </div>
-          
-          {/* Ringkasan & Total COD */}
+
+          {/* Ringkasan & Konfirmasi COD */}
           <div className="md:col-span-5 lg:col-span-4 rounded-2xl bg-white border border-zinc-200/90 p-4 space-y-3.5 shadow-card md:sticky md:top-20">
-            <h2 className="font-display text-[16px] font-semibold text-zinc-900">
-              Ringkasan Biaya COD
-            </h2>
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display text-[16px] font-semibold text-zinc-900">
+                Ringkasan Pesanan COD
+              </h2>
+              {singleSellerId && (
+                <span className="inline-flex items-center gap-1 rounded-md bg-stone-100 px-2 py-0.5 text-[11px] font-medium text-zinc-600">
+                  <Store className="w-3 h-3" />
+                  <span>1 Penjual</span>
+                </span>
+              )}
+            </div>
 
             <div className="space-y-2 text-[13px] text-zinc-600 border-b border-zinc-100 pb-3">
               {cart.map((c) => (
@@ -1099,77 +1055,23 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
               ))}
             </div>
 
-            {!pinConfirmed ? (
-              <div className="rounded-xl bg-stone-50 border border-zinc-200 p-3.5 text-[12px] text-zinc-600">
-                Ketuk peta dan klik <strong>Konfirmasi Titik Lokasi</strong>{' '}
-                untuk menghitung estimasi ongkir pengantaran.
+            <div className="space-y-2 text-[13px]">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-zinc-600">Subtotal Barang</span>
+                <span className="font-semibold tabular-nums text-zinc-900">
+                  {formatRupiah(subtotal)}
+                </span>
               </div>
-            ) : quoteLoading ? (
-              <div className="space-y-2 rounded-xl bg-stone-50 p-3.5" aria-busy="true">
-                <div className="h-4 w-3/4 rounded skeleton" />
-                <div className="h-4 w-1/2 rounded skeleton" />
-              </div>
-            ) : quoteError ? (
-              <div className="rounded-xl bg-rose-50 border border-rose-200 p-3.5 text-[12px] text-rose-800 flex items-start gap-2">
-                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-                <div className="space-y-1.5">
-                  <span>{quoteError}</span>
-                  <button
-                    type="button"
-                    onClick={fetchQuote}
-                    className="block font-semibold underline min-h-[36px]"
-                  >
-                    Coba lagi
-                  </button>
+              <div className="rounded-xl bg-stone-50 border border-zinc-200 p-3 text-[12px] text-zinc-600 space-y-1">
+                <div className="flex items-center gap-1.5 font-semibold text-zinc-900">
+                  <Truck className="w-4 h-4 text-brand-deep shrink-0" />
+                  <span>Verifikasi Harga &amp; Ongkir Server</span>
                 </div>
+                <p className="leading-relaxed">
+                  Ketersediaan stok, harga satuan, serta ongkos kirim COD final diverifikasi dan dihitung otomatis oleh server saat pesanan dibuat.
+                </p>
               </div>
-            ) : quote ? (
-              <div className="space-y-3">
-                <div className="rounded-xl bg-stone-50 border border-zinc-200 p-3 text-[12px] space-y-1">
-                  <div className="flex items-center gap-1.5 font-semibold text-zinc-900">
-                    <Truck className="w-4 h-4 text-brand-deep shrink-0" />
-                    <span>
-                      {quote.shipping_status === 'pending_confirmation'
-                        ? 'Ongkir Perlu Konfirmasi Admin'
-                        : 'Estimasi Ongkos Kirim COD'}
-                    </span>
-                  </div>
-                  <p className="text-zinc-600 leading-relaxed">
-                    {quote.formula_explanation}
-                  </p>
-                  {quote.shipping_status === 'pending_confirmation' && (
-                    <p className="font-semibold text-amber-800">
-                      {quote.message}
-                    </p>
-                  )}
-                </div>
-
-                <div className="space-y-2 text-[13px]">
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="text-zinc-600">Subtotal Barang</span>
-                    <span className="font-semibold tabular-nums text-zinc-900">
-                      {formatRupiah(quote.subtotal_idr)}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="text-zinc-600">
-                      {quote.shipping_status === 'pending_confirmation'
-                        ? 'Ongkir Sementara'
-                        : 'Ongkos Kirim'}
-                    </span>
-                    <span className="font-semibold tabular-nums text-zinc-900">
-                      {formatRupiah(quote.shipping_fee_idr)}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between gap-3 rounded-xl bg-brand-soft/80 border border-[var(--brand)]/25 px-3.5 py-3 mt-1">
-                    <span className="text-[14px] font-bold text-zinc-900">Total COD</span>
-                    <span className="text-[18px] font-bold tabular-nums text-brand-deep">
-                      {formatRupiah(quote.total_cod_idr)}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            ) : null}
+            </div>
 
             <label className="flex items-start gap-2.5 rounded-xl border border-zinc-200 p-3 cursor-pointer hover:bg-stone-50 min-h-[44px] transition duration-150">
               <input
@@ -1184,7 +1086,10 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
             </label>
 
             {submitError && (
-              <div className="rounded-xl bg-rose-50 border border-rose-200 p-3 text-[12px] font-medium text-rose-800">
+              <div
+                role="alert"
+                className="rounded-xl bg-rose-50 border border-rose-200 p-3 text-[12px] font-medium text-rose-800"
+              >
                 {submitError}
               </div>
             )}
@@ -1198,8 +1103,12 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
                   : 'bg-zinc-200 text-zinc-500 cursor-not-allowed'
               }`}
             >
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
-              <span>{submitting ? 'Memproses Pesanan...' : 'Buat Pesanan'}</span>
+              {submitting ? (
+                <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+              ) : (
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+              )}
+              <span>{submitting ? 'Memproses Pesanan...' : 'Buat Pesanan COD'}</span>
             </button>
           </div>
         </form>

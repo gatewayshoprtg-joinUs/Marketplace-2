@@ -34,72 +34,22 @@ export interface TransactionSyncEvent {
   timestamp: number;
 }
 
-const PREF_ENABLED_KEY = 'pasar_lokal_ext_notif_enabled_v1';
-const PREF_SOUND_KEY = 'pasar_lokal_ext_notif_sound_v1';
-const AUTO_PROMPTED_KEY = 'pasar_lokal_auto_notif_prompted_v1';
-const BUYER_NOTIFIED_MAP_KEY = 'pasar_lokal_notified_buyer_orders_v1';
-const ADMIN_NOTIFIED_MAP_KEY = 'pasar_lokal_notified_admin_orders_v1';
-const CHAT_NOTIFIED_MAP_KEY = 'pasar_lokal_notified_chats_v1';
-const TX_SYNC_STORAGE_KEY = 'pasar_lokal_tx_sync_ping_v1';
 const TX_SYNC_CHANNEL_NAME = 'pasar_lokal_tx_sync_v1';
 const TX_SYNC_LOCAL_EVENT = 'pasar_lokal_tx_sync_local';
 const NOTIF_PREF_EVENT = 'pasar_lokal_notif_pref_changed';
 export const NOTIFICATION_CLICK_EVENT = 'pasar_lokal_notification_click_action';
 
-// Order demo bawaan agar tidak memicu spam notifikasi saat pertama kali buka aplikasi
-const SEEDED_DEMO_ORDER_SIGNATURES: Record<string, string> = {
-  'ord-demo-1': 'menunggu_konfirmasi|pending_confirmation|2026-11-28T01:30:00Z',
-  'ord-demo-selesai': 'selesai|calculated|2026-11-24T07:20:00Z',
-};
-
+// State memori (tanpa localStorage)
+let prefEnabledMemory = true;
+let prefSoundMemory = true;
+const autoPromptedScopesMemory = new Set<string>();
+const buyerNotifiedMap = new Map<string, string>();
+const adminNotifiedMap = new Map<string, string>();
+const chatNotifiedMap = new Map<string, string>();
 let lastChimeAt = 0;
 
-function readBoolStorage(key: string, defaultValue: boolean): boolean {
-  if (typeof window === 'undefined') return defaultValue;
-  try {
-    const raw = window.localStorage.getItem(key);
-    if (raw === null) return defaultValue;
-    return raw === '1' || raw === 'true';
-  } catch {
-    return defaultValue;
-  }
-}
-
-function writeBoolStorage(key: string, val: boolean): void {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(key, val ? '1' : '0');
-  } catch {
-    // Abaikan jika penyimpanan penuh
-  }
-}
-
-function readJsonMap<T extends Record<string, string>>(key: string): T {
-  if (typeof window === 'undefined') return {} as T;
-  try {
-    const raw = window.localStorage.getItem(key);
-    if (!raw) return {} as T;
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' ? (parsed as T) : ({} as T);
-  } catch {
-    return {} as T;
-  }
-}
-
-function writeJsonMap(key: string, map: Record<string, string>): void {
-  if (typeof window === 'undefined') return;
-  try {
-    const entries = Object.entries(map);
-    const trimmed =
-      entries.length > 200 ? Object.fromEntries(entries.slice(-200)) : map;
-    window.localStorage.setItem(key, JSON.stringify(trimmed));
-  } catch {
-    // Abaikan jika penyimpanan penuh
-  }
-}
-
 export function getOrderSignature(order: Order): string {
-  return `${order.status}|${order.shipping_status}|${order.updated_at || order.created_at}`;
+  return `${order.status}|${order.tracking_number || ''}|${order.updated_at || order.created_at}`;
 }
 
 export function hasNativeAndroidNotificationBridge(): boolean {
@@ -131,22 +81,22 @@ export function getNotificationPermissionState(): NotificationPermissionState {
 }
 
 export function isExternalNotificationEnabled(): boolean {
-  return readBoolStorage(PREF_ENABLED_KEY, true);
+  return prefEnabledMemory;
 }
 
 export function setExternalNotificationEnabled(enabled: boolean): void {
-  writeBoolStorage(PREF_ENABLED_KEY, enabled);
+  prefEnabledMemory = enabled;
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent(NOTIF_PREF_EVENT));
   }
 }
 
 export function isExternalNotificationSoundEnabled(): boolean {
-  return readBoolStorage(PREF_SOUND_KEY, true);
+  return prefSoundMemory;
 }
 
 export function setExternalNotificationSoundEnabled(enabled: boolean): void {
-  writeBoolStorage(PREF_SOUND_KEY, enabled);
+  prefSoundMemory = enabled;
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent(NOTIF_PREF_EVENT));
   }
@@ -154,16 +104,9 @@ export function setExternalNotificationSoundEnabled(enabled: boolean): void {
 
 export function subscribeNotificationPreferences(cb: () => void): () => void {
   if (typeof window === 'undefined') return () => {};
-  const handleStorage = (e: StorageEvent) => {
-    if (e.key === PREF_ENABLED_KEY || e.key === PREF_SOUND_KEY) {
-      cb();
-    }
-  };
   window.addEventListener(NOTIF_PREF_EVENT, cb);
-  window.addEventListener('storage', handleStorage);
   return () => {
     window.removeEventListener(NOTIF_PREF_EVENT, cb);
-    window.removeEventListener('storage', handleStorage);
   };
 }
 
@@ -214,8 +157,8 @@ export function setupAutoNotificationPrompt(): () => void {
     window.matchMedia('(display-mode: standalone)').matches ||
     (window.navigator as unknown as { standalone?: boolean }).standalone === true;
 
-  const scopeKey = `${AUTO_PROMPTED_KEY}_${isStandalone ? 'pwa' : 'web'}`;
-  if (readBoolStorage(scopeKey, false)) {
+  const scopeKey = isStandalone ? 'pwa' : 'web';
+  if (autoPromptedScopesMemory.has(scopeKey)) {
     return () => {};
   }
 
@@ -235,13 +178,13 @@ export function setupAutoNotificationPrompt(): () => void {
     if (fromInteraction) {
       finished = true;
       cleanup();
-      writeBoolStorage(scopeKey, true);
+      autoPromptedScopesMemory.add(scopeKey);
     }
     const perm = await requestExternalNotificationPermission();
     if (perm !== 'default') {
       finished = true;
       cleanup();
-      writeBoolStorage(scopeKey, true);
+      autoPromptedScopesMemory.add(scopeKey);
     }
   };
 
@@ -249,8 +192,6 @@ export function setupAutoNotificationPrompt(): () => void {
     void attemptAutoRequest(true);
   };
 
-  // Di mode aplikasi terpasang (PWA/APK), coba langsung saat dibuka;
-  // jika browser mewajibkan sentuhan pertama, otomatis minta izin saat sentuhan pertama.
   if (isStandalone || hasNativeAndroidNotificationBridge()) {
     const timer = window.setTimeout(() => {
       if (getNotificationPermissionState() === 'default') {
@@ -338,7 +279,7 @@ export function playTransactionChime(tone: 'buyer' | 'seller' | 'chat' = 'buyer'
       ctx.close().catch(() => undefined);
     }, 900);
   } catch {
-    // Abaikan jika browser memblokir AudioContext sebelum interaksi pengguna
+    // Abaikan jika browser memblokir AudioContext
   }
 }
 
@@ -559,12 +500,6 @@ export function emitTransactionSyncEvent(
   } catch {
     // Abaikan jika BroadcastChannel dibatasi
   }
-
-  try {
-    window.localStorage.setItem(TX_SYNC_STORAGE_KEY, JSON.stringify(fullEvent));
-  } catch {
-    // Abaikan jika storage penuh
-  }
 }
 
 export function subscribeTransactionSync(
@@ -577,21 +512,7 @@ export function subscribeTransactionSync(
     if (ce.detail) callback(ce.detail);
   };
 
-  const handleStorage = (e: StorageEvent) => {
-    if (e.key === TX_SYNC_STORAGE_KEY && e.newValue) {
-      try {
-        const parsed = JSON.parse(e.newValue) as TransactionSyncEvent;
-        callback(parsed);
-      } catch {
-        callback({ type: 'orders_changed', timestamp: Date.now() });
-      }
-    } else if (e.key === 'pasar_lokal_orders_v1') {
-      callback({ type: 'orders_changed', timestamp: Date.now() });
-    }
-  };
-
   window.addEventListener(TX_SYNC_LOCAL_EVENT, handleLocal);
-  window.addEventListener('storage', handleStorage);
 
   let channel: BroadcastChannel | null = null;
   try {
@@ -609,7 +530,6 @@ export function subscribeTransactionSync(
 
   return () => {
     window.removeEventListener(TX_SYNC_LOCAL_EVENT, handleLocal);
-    window.removeEventListener('storage', handleStorage);
     try {
       channel?.close();
     } catch {
@@ -620,11 +540,9 @@ export function subscribeTransactionSync(
 
 export async function notifyBuyerOrderCreated(order: Order): Promise<void> {
   const sig = getOrderSignature(order);
-  const map = readJsonMap(BUYER_NOTIFIED_MAP_KEY);
   const key = `${order.user_id || 'buyer'}::${order.id}`;
-  if (map[key] === sig) return;
-  map[key] = sig;
-  writeJsonMap(BUYER_NOTIFIED_MAP_KEY, map);
+  if (buyerNotifiedMap.get(key) === sig) return;
+  buyerNotifiedMap.set(key, sig);
 
   await showExternalNotification({
     title: `Pesanan COD Terkirim · ${order.order_number}`,
@@ -637,57 +555,42 @@ export async function notifyBuyerOrderCreated(order: Order): Promise<void> {
   });
 }
 
+let buyerInitialSynced = false;
+
 export async function syncAndNotifyBuyerOrders(
   buyerId: string,
   orders: Order[],
   storeName = 'Pasar Lokal'
 ): Promise<void> {
   if (!buyerId || !Array.isArray(orders)) return;
-  const map = readJsonMap(BUYER_NOTIFIED_MAP_KEY);
-  let changed = false;
+
+  const isFirstHydration = !buyerInitialSynced;
+  buyerInitialSynced = true;
 
   const toNotify: Order[] = [];
 
   for (const ord of orders) {
     const key = `${buyerId}::${ord.id}`;
     const sig = getOrderSignature(ord);
-    const prevSig = map[key];
+    const prevSig = buyerNotifiedMap.get(key);
 
     if (prevSig === sig) continue;
+    buyerNotifiedMap.set(key, sig);
 
-    // Jangan spam demo fixture statis selama belum pernah berubah dari bawaan
-    const seededSig = SEEDED_DEMO_ORDER_SIGNATURES[ord.id];
-    if (!prevSig && seededSig && seededSig === sig) {
-      map[key] = sig;
-      changed = true;
-      continue;
+    if (!isFirstHydration) {
+      toNotify.push(ord);
     }
-
-    map[key] = sig;
-    changed = true;
-    toNotify.push(ord);
   }
 
-  if (changed) {
-    writeJsonMap(BUYER_NOTIFIED_MAP_KEY, map);
-  }
-
-  // Batasi maksimal 2 pop-up sekaligus agar tray notifikasi HP tetap rapi
   for (const ord of toNotify.slice(0, 2)) {
     const meta = ORDER_STATUS_META[ord.status];
     const label = meta?.label || ord.status;
-    const latestNote =
-      ord.history && ord.history.length > 0
-        ? ord.history[ord.history.length - 1].note
-        : '';
-
     const title =
-      ord.status === 'menunggu_konfirmasi'
+      ord.status === 'baru'
         ? `Pesanan ${ord.order_number} Terkirim`
         : `${storeName}: Pesanan ${ord.order_number} · ${label}`;
 
     const body =
-      latestNote ||
       meta?.description ||
       `Total COD ${formatRupiah(ord.total_cod_idr)}.`;
 
@@ -698,43 +601,31 @@ export async function syncAndNotifyBuyerOrders(
       role: 'buyer',
       route: 'orders',
       orderId: ord.id,
-      requireInteraction: ord.status === 'dalam_pengantaran',
+      requireInteraction: ord.status === 'diantar',
       soundTone: 'buyer',
     });
   }
 }
 
+let adminInitialSynced = false;
+
 export async function syncAndNotifyAdminOrders(orders: Order[]): Promise<void> {
   if (!Array.isArray(orders)) return;
-  const map = readJsonMap(ADMIN_NOTIFIED_MAP_KEY);
-  let changed = false;
+
+  const isFirstHydration = !adminInitialSynced;
+  adminInitialSynced = true;
 
   const toNotify: { order: Order; kind: 'new' | 'cancelled_by_buyer' }[] = [];
 
   for (const ord of orders) {
     const sig = getOrderSignature(ord);
-    const prevSig = map[ord.id];
+    const prevSig = adminNotifiedMap.get(ord.id);
     if (prevSig === sig) continue;
 
-    // Abaikan fixture demo awal jika belum ada perubahan baru
-    const seededSig = SEEDED_DEMO_ORDER_SIGNATURES[ord.id];
-    if (!prevSig && seededSig && seededSig === sig) {
-      map[ord.id] = sig;
-      changed = true;
-      continue;
-    }
+    adminNotifiedMap.set(ord.id, sig);
 
-    const lastHist =
-      ord.history && ord.history.length > 0
-        ? ord.history[ord.history.length - 1]
-        : undefined;
-    const isAdminUpdate = lastHist?.actor_role === 'admin';
-
-    map[ord.id] = sig;
-    changed = true;
-
-    if (!isAdminUpdate) {
-      if (!prevSig && ord.status === 'menunggu_konfirmasi') {
+    if (!isFirstHydration) {
+      if (!prevSig && ord.status === 'baru') {
         toNotify.push({ order: ord, kind: 'new' });
       } else if (ord.status === 'dibatalkan') {
         toNotify.push({ order: ord, kind: 'cancelled_by_buyer' });
@@ -742,19 +633,14 @@ export async function syncAndNotifyAdminOrders(orders: Order[]): Promise<void> {
     }
   }
 
-  if (changed) {
-    writeJsonMap(ADMIN_NOTIFIED_MAP_KEY, map);
-  }
-
-  const pendingCount = orders.filter(
-    (o) => o.status === 'menunggu_konfirmasi'
-  ).length;
+  const pendingCount = orders.filter((o) => o.status === 'baru').length;
   updateAppNotificationBadge(pendingCount);
 
   for (const entry of toNotify.slice(0, 2)) {
     const ord = entry.order;
-    const firstItem = ord.items?.[0]?.product_name_snapshot;
-    const itemCount = ord.items?.reduce((s, it) => s + it.quantity, 0) || 0;
+    const items = ord.items || ord.order_items || [];
+    const firstItem = items[0]?.product_name_snapshot;
+    const itemCount = items.reduce((s, it) => s + it.quantity, 0);
     const itemSummary = firstItem
       ? `${firstItem}${itemCount > 1 ? ` (+${itemCount - 1} item)` : ''}`
       : `${itemCount} item`;
@@ -762,7 +648,7 @@ export async function syncAndNotifyAdminOrders(orders: Order[]): Promise<void> {
     if (entry.kind === 'cancelled_by_buyer') {
       await showExternalNotification({
         title: `Pesanan Dibatalkan · ${ord.order_number}`,
-        body: `${ord.recipient_name} membatalkan pesanan (${ord.cancel_reason || 'tanpa alasan'}).`,
+        body: `${ord.recipient_name} membatalkan pesanan.`,
         tag: `admin-order-cancel-${ord.id}`,
         role: 'admin',
         route: 'admin',
@@ -794,11 +680,9 @@ export async function notifyIncomingChatOutside(
 ): Promise<void> {
   const targetRole: NotificationTargetRole =
     message.sender_role === 'buyer' ? 'admin' : 'buyer';
-  const map = readJsonMap(CHAT_NOTIFIED_MAP_KEY);
   const key = `${targetRole}::${message.id}`;
-  if (map[key]) return;
-  map[key] = message.created_at;
-  writeJsonMap(CHAT_NOTIFIED_MAP_KEY, map);
+  if (chatNotifiedMap.has(key)) return;
+  chatNotifiedMap.set(key, message.created_at);
 
   const title =
     targetRole === 'admin'
@@ -824,8 +708,6 @@ export async function syncAndNotifyUnreadChats(
   threads: ChatThread[],
   storeName = 'Pasar Lokal'
 ): Promise<void> {
-  const map = readJsonMap(CHAT_NOTIFIED_MAP_KEY);
-  let changed = false;
   const toNotify: { thread: ChatThread; message: ChatMessage }[] = [];
 
   for (const thread of threads) {
@@ -837,19 +719,11 @@ export async function syncAndNotifyUnreadChats(
     const expectedSender = viewerRole === 'admin' ? 'buyer' : 'admin';
     if (lastMsg.sender_role !== expectedSender) continue;
 
-    // Abaikan chat demo bawaan tanggal 2026-11-28
-    if (lastMsg.id.startsWith('msg-demo-')) continue;
-
     const key = `${viewerRole}::${lastMsg.id}`;
-    if (map[key]) continue;
+    if (chatNotifiedMap.has(key)) continue;
 
-    map[key] = lastMsg.created_at;
-    changed = true;
+    chatNotifiedMap.set(key, lastMsg.created_at);
     toNotify.push({ thread, message: lastMsg });
-  }
-
-  if (changed) {
-    writeJsonMap(CHAT_NOTIFIED_MAP_KEY, map);
   }
 
   for (const item of toNotify.slice(0, 2)) {

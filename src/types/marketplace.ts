@@ -1,8 +1,7 @@
 export type OrderStatus =
-  | 'menunggu_konfirmasi'
+  | 'baru'
   | 'dikonfirmasi'
-  | 'disiapkan'
-  | 'dalam_pengantaran'
+  | 'diantar'
   | 'selesai'
   | 'dibatalkan';
 
@@ -94,6 +93,7 @@ export interface ProductVariant {
 
 export interface Product {
   id: string;
+  seller_id?: string;
   category_id: string | null;
   category_name?: string;
   venue_slug?: string;
@@ -103,7 +103,9 @@ export interface Product {
   price_idr: number;
   cost_price_idr?: number;
   stock: number;
+  weight_gram?: number;
   unit: string;
+  image_paths?: string[];
   image_url: string;
   estimated_delivery_text?: string;
   variant_group_name?: string;
@@ -131,19 +133,23 @@ export interface Profile {
 export interface Address {
   id: string;
   user_id?: string;
-  label: string;
   recipient_name: string;
   phone: string;
   province: string;
-  regency: string;
+  city: string;
   district: string;
-  village: string;
-  street_address: string;
-  house_number: string;
-  landmark: string;
-  latitude: number;
-  longitude: number;
-  is_primary: boolean;
+  postal_code: string;
+  address_detail: string;
+  // Alias opsional kompatibel UI lama
+  regency?: string;
+  label?: string;
+  village?: string;
+  street_address?: string;
+  house_number?: string;
+  landmark?: string;
+  latitude?: number;
+  longitude?: number;
+  is_primary?: boolean;
 }
 
 export interface CartItem {
@@ -169,6 +175,7 @@ export interface OrderItem {
   id: string;
   order_id: string;
   product_id: string;
+  qty?: number;
   variant_id?: string;
   variant_name_snapshot?: string;
   product_name_snapshot: string;
@@ -195,19 +202,25 @@ export interface Order {
   id: string;
   order_number: string;
   user_id: string;
+  seller_id?: string;
   status: OrderStatus;
+  tracking_number?: string | null;
   recipient_name: string;
   recipient_phone: string;
   province: string;
   regency: string;
+  city?: string;
   district: string;
   village: string;
+  postal_code?: string;
   street_address: string;
+  address_detail?: string;
   house_number: string;
   landmark: string;
-  latitude: number;
-  longitude: number;
+  latitude: number | null;
+  longitude: number | null;
   courier_note: string;
+  notes?: string;
   route_distance_km: number | null;
   shipping_status: ShippingStatus;
   shipping_note: string;
@@ -219,6 +232,7 @@ export interface Order {
   created_at: string;
   updated_at: string;
   items?: OrderItem[];
+  order_items?: OrderItem[];
   history?: OrderStatusHistory[];
 }
 
@@ -234,9 +248,11 @@ export interface ProductReview {
   id: string;
   product_id: string;
   order_id?: string;
+  user_id?: string;
   reviewer_name: string;
   rating: number;
   comment: string;
+  image_paths?: string[];
   photos?: string[];
   verified_purchase: boolean;
   created_at: string;
@@ -257,6 +273,7 @@ export interface ProductReviewListResponse {
 export interface ReviewEligibilityResponse {
   can_review: boolean;
   has_completed_order: boolean;
+  eligible_order_id?: string;
   already_reviewed?: boolean;
   remaining_review_quota?: number;
   existing_review?: ProductReview;

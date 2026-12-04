@@ -35,10 +35,9 @@ interface AdminOverviewViewProps {
 }
 
 const PIPELINE_STAGES: { status: OrderStatus; label: string; barColor: string }[] = [
-  { status: 'menunggu_konfirmasi', label: 'Menunggu', barColor: '#C27A22' },
+  { status: 'baru', label: 'Baru', barColor: '#C27A22' },
   { status: 'dikonfirmasi', label: 'Dikonfirmasi', barColor: '#356B65' },
-  { status: 'disiapkan', label: 'Disiapkan', barColor: '#5E629C' },
-  { status: 'dalam_pengantaran', label: 'Diantar Kurir', barColor: '#3F7499' },
+  { status: 'diantar', label: 'Diantar Kurir', barColor: '#3F7499' },
   { status: 'selesai', label: 'Selesai COD', barColor: '#467D5C' },
   { status: 'dibatalkan', label: 'Dibatalkan', barColor: '#A64D5E' },
 ];
@@ -165,18 +164,14 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
       ...dailyBuckets.map((b) => Math.max(b.revenue, Math.max(0, b.profit)))
     );
 
-    const pendingOrders = orders.filter(
-      (o) =>
-        o.status === 'menunggu_konfirmasi' ||
-        o.shipping_status === 'pending_confirmation'
-    );
+    const pendingOrders = orders.filter((o) => o.status === 'baru');
     const pendingValue = pendingOrders.reduce(
       (acc, o) => acc + o.total_cod_idr,
       0
     );
 
     const activeDeliveries = orders.filter((o) =>
-      ['dikonfirmasi', 'disiapkan', 'dalam_pengantaran'].includes(o.status)
+      ['dikonfirmasi', 'diantar'].includes(o.status)
     );
 
     const activeProducts = products.filter((p) => p.is_active);

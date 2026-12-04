@@ -39,7 +39,6 @@ interface ProductDetailPageProps {
   cart?: CartItem[];
   currentCartQty: number;
   profile: Profile | null;
-  accessToken: string | null;
   onBack: () => void;
   onAddQty: (product: Product, qty: number, variant?: ProductVariant | null) => void;
   onBuyNowDirect?: (product: Product, qty: number, variant?: ProductVariant | null) => void;
@@ -57,6 +56,11 @@ const RATING_LABELS: Record<number, string> = {
   5: 'Sangat Puas',
 };
 
+interface UploadedReviewPhoto {
+  path: string;
+  previewUrl: string;
+}
+
 export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   product,
   venueName,
@@ -64,7 +68,6 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   cart = [],
   currentCartQty,
   profile,
-  accessToken,
   onBack,
   onAddQty,
   onBuyNowDirect,
@@ -93,7 +96,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   const [ratingInput, setRatingInput] = useState<number>(5);
   const [hoverRating, setHoverRating] = useState<number>(0);
   const [commentInput, setCommentInput] = useState('');
-  const [reviewPhotos, setReviewPhotos] = useState<string[]>([]);
+  const [reviewPhotos, setReviewPhotos] = useState<UploadedReviewPhoto[]>([]);
   const [compressingPhoto, setCompressingPhoto] = useState(false);
   const [submittingReview, setSubmittingReview] = useState(false);
   const [reviewError, setReviewError] = useState<string | null>(null);
@@ -139,10 +142,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
       const listRes = await apiClient.listProductReviews(product.id);
       setReviewsData(listRes);
       if (profile) {
-        const elig = await apiClient.getProductReviewEligibility(
-          product.id,
-          accessToken
-        );
+        const elig = await apiClient.getProductReviewEligibility(product.id);
         setEligibility(elig);
         setRatingInput(5);
         setHoverRating(0);
@@ -156,7 +156,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     } finally {
       setReviewsLoading(false);
     }
-  }, [product.id, profile, accessToken]);
+  }, [product.id, profile]);
 
   useEffect(() => {
     setImgError(false);
@@ -211,15 +211,12 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
 
     setSubmittingReview(true);
     try {
-      await apiClient.submitProductReview(
-        product.id,
-        {
-          rating: ratingInput,
-          comment: trimmed,
-          photos: reviewPhotos.length > 0 ? reviewPhotos : undefined,
-        },
-        accessToken
-      );
+      await apiClient.submitProductReview(product.id, {
+        rating: ratingInput,
+        comment: trimmed,
+        image_paths:
+          reviewPhotos.length > 0 ? reviewPhotos.map((p) => p.path) : undefined,
+      });
       setReviewSuccess(
         'Terima kasih! Rating dan testimoni Anda telah dikirim dan disimpan permanen.'
       );
@@ -629,7 +626,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
               {!profile ? (
                 <div className="space-y-3">
                   <p className="text-[13px] text-zinc-600 leading-relaxed">
-                    Masuk dengan akun Google untuk memberikan ulasan setelah pesanan diterima.
+                    Masuk ke akun Anda untuk memberikan ulasan setelah pesanan berstatus selesai.
                   </p>
                   <button
                     type="button"
@@ -637,7 +634,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                     style={{ backgroundColor: accent }}
                     className="w-full rounded-xl px-4 py-2.5 text-[14px] font-semibold text-white min-h-[48px]"
                   >
-                    Masuk dengan Google
+                    Masuk Akun
                   </button>
                 </div>
               ) : reviewsLoading || !eligibility ? (
@@ -762,13 +759,13 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                       </span>
                     </div>
                     <div className="flex flex-wrap items-center gap-2.5">
-                      {reviewPhotos.map((photoUrl, idx) => (
+                      {reviewPhotos.map((photo, idx) => (
                         <div
-                          key={idx}
+                          key={photo.path}
                           className="relative h-16 w-16 rounded-xl border border-zinc-200 overflow-hidden bg-stone-100"
                         >
                           <img
-                            src={photoUrl}
+                            src={photo.previewUrl}
                             alt={`Lampiran ulasan ${idx + 1}`}
                             className="h-full w-full object-cover"
                           />
@@ -808,15 +805,12 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                               setCompressingPhoto(true);
                               setReviewError(null);
                               try {
-                                const existingPendingBytes = reviewPhotos.reduce(
-                                  (sum, url) => sum + url.length,
-                                  0
-                                );
-                                const uploaded = await uploadReviewImage(file, {
-                                  existingPendingBytes,
-                                });
+                                const uploaded = await uploadReviewImage(file);
                                 setReviewPhotos((prev) =>
-                                  [...prev, uploaded.url].slice(0, 3)
+                                  [
+                                    ...prev,
+                                    { path: uploaded.path, previewUrl: uploaded.url },
+                                  ].slice(0, 3)
                                 );
                               } catch (err) {
                                 setReviewError(

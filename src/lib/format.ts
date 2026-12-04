@@ -24,24 +24,19 @@ export const ORDER_STATUS_META: Record<
   OrderStatus,
   { label: string; description: string; colorClass: string }
 > = {
-  menunggu_konfirmasi: {
-    label: 'Menunggu Konfirmasi',
-    description: 'Pesanan diterima dan menunggu konfirmasi toko.',
+  baru: {
+    label: 'Baru',
+    description: 'Pesanan COD diterima dan menunggu konfirmasi penjual.',
     colorClass: 'text-amber-800 bg-amber-50/90 border-amber-200/80',
   },
   dikonfirmasi: {
     label: 'Dikonfirmasi',
-    description: 'Pesanan & total COD telah dikonfirmasi admin.',
+    description: 'Pesanan telah dikonfirmasi dan sedang disiapkan oleh penjual.',
     colorClass: 'text-teal-800 bg-teal-50/90 border-teal-200/80',
   },
-  disiapkan: {
-    label: 'Disiapkan',
-    description: 'Barang sedang dikemas oleh toko dan tidak bisa dibatalkan.',
-    colorClass: 'text-indigo-800 bg-indigo-50/90 border-indigo-200/80',
-  },
-  dalam_pengantaran: {
-    label: 'Dalam Pengantaran',
-    description: 'Kurir sedang menuju alamat Anda. Siapkan uang tunai pas.',
+  diantar: {
+    label: 'Diantar',
+    description: 'Pesanan sedang dikirim menuju alamat Anda. Siapkan pembayaran tunai COD.',
     colorClass: 'text-sky-800 bg-sky-50/90 border-sky-200/80',
   },
   selesai: {
@@ -79,7 +74,7 @@ const DEFAULT_ORDER_CARD_THEME: OrderStatusCardTheme = {
 };
 
 export const ORDER_STATUS_CARD_THEMES: Record<OrderStatus, OrderStatusCardTheme> = {
-  menunggu_konfirmasi: {
+  baru: {
     cardClass:
       'bg-gradient-to-br from-amber-50/55 via-white to-white border-amber-200/70 hover:border-amber-300/80',
     activeCardClass:
@@ -101,18 +96,7 @@ export const ORDER_STATUS_CARD_THEMES: Record<OrderStatus, OrderStatusCardTheme>
     borderClass: 'border-teal-200/75',
     chevronActiveClass: 'text-teal-700',
   },
-  disiapkan: {
-    cardClass:
-      'bg-gradient-to-br from-indigo-50/50 via-white to-white border-indigo-200/70 hover:border-indigo-300/80',
-    activeCardClass:
-      'bg-indigo-50/55 border-indigo-400/80 ring-1 ring-indigo-300/50 shadow-card',
-    accentBarClass: 'bg-indigo-400/85',
-    bannerClass: 'bg-indigo-50/65 border-indigo-200/70',
-    headerBgClass: 'bg-indigo-50/50 border-indigo-200/60',
-    borderClass: 'border-indigo-200/75',
-    chevronActiveClass: 'text-indigo-700',
-  },
-  dalam_pengantaran: {
+  diantar: {
     cardClass:
       'bg-gradient-to-br from-sky-50/55 via-white to-white border-sky-200/70 hover:border-sky-300/80',
     activeCardClass:
@@ -154,17 +138,16 @@ export function getOrderStatusCardTheme(status: string): OrderStatusCardTheme {
   );
 }
 
-
 export const SHIPPING_STATUS_META: Record<
   string,
   { label: string; colorClass: string }
 > = {
   calculated: {
-    label: 'Dihitung Rute Jalan',
+    label: 'COD Sesuai Rute',
     colorClass: 'text-teal-800 bg-teal-50 border-teal-200',
   },
   pending_confirmation: {
-    label: 'Perlu Konfirmasi Ongkir',
+    label: 'Menunggu Konfirmasi',
     colorClass: 'text-amber-700 bg-amber-50 border-amber-200',
   },
   confirmed_by_admin: {
@@ -217,7 +200,6 @@ export function formatOperatingDaysSummary(days?: string[]): string {
   const ordered = STORE_DAYS_ORDER.filter((d) => validSet.has(d));
   const indices = ordered.map((d) => STORE_DAYS_ORDER.indexOf(d));
 
-  // Group consecutive days into ranges (e.g., Senin – Sabtu)
   const ranges: string[] = [];
   let start = indices[0];
   let end = indices[0];
@@ -301,7 +283,7 @@ export function getStoreOperatingStatus(
 
   let withinHours = false;
   if (openMin === closeMin) {
-    withinHours = true; // 24 jam
+    withinHours = true;
   } else if (closeMin > openMin) {
     withinHours = currentMin >= openMin && currentMin < closeMin;
   } else {
@@ -317,4 +299,3 @@ export function getStoreOperatingStatus(
     scheduleLabel,
   };
 }
-

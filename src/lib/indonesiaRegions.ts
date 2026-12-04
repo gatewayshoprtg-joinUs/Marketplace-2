@@ -9,7 +9,6 @@ export interface RegencyWithProvince extends RegionItem {
 }
 
 const EMSIFA_BASE = 'https://www.emsifa.com/api-wilayah-indonesia/api';
-const CACHE_PREFIX = 'pasar_lokal_wilayah_v1_';
 
 const memoryCache = new Map<string, unknown>();
 
@@ -59,24 +58,11 @@ function readCache<T>(key: string): T | null {
   if (memoryCache.has(key)) {
     return memoryCache.get(key) as T;
   }
-  try {
-    const raw = window.localStorage.getItem(CACHE_PREFIX + key);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as T;
-    memoryCache.set(key, parsed);
-    return parsed;
-  } catch {
-    return null;
-  }
+  return null;
 }
 
 function writeCache<T>(key: string, value: T): void {
   memoryCache.set(key, value);
-  try {
-    window.localStorage.setItem(CACHE_PREFIX + key, JSON.stringify(value));
-  } catch {
-    // Abaikan apabila penyimpanan penuh atau mode privat
-  }
 }
 
 // Fallback wilayah lokal agar pengisian otomatis tetap responsif meski offline

@@ -1,11 +1,10 @@
 import imageCompression, { Options as CompressionOptions } from 'browser-image-compression';
+import { registerTempImagePreview, resolveImageUrl } from '../config/storeConfig';
 
 export type ImageUploadErrorCode =
   | 'INVALID_FILE'
   | 'FILE_TOO_LARGE'
-  | 'COMPRESSION_FAILED'
-  | 'STORAGE_NEARLY_FULL'
-  | 'STORAGE_QUOTA_EXCEEDED';
+  | 'COMPRESSION_FAILED';
 
 export class ImageUploadError extends Error {
   code: ImageUploadErrorCode;
@@ -17,140 +16,47 @@ export class ImageUploadError extends Error {
   }
 }
 
-export interface UploadedReviewImageResult {
-  /** Base64 Data URL pada mode demo (localStorage), atau HTTPS CDN URL saat memakai Cloudinary / R2 */
-  url: string;
-  mimeType: string;
-  originalSizeBytes: number;
-  compressedSizeBytes: number;
-  provider: 'local-storage-demo' | 'cloudinary' | 'cloudflare-r2';
-}
-
-export interface UploadReviewImageOptions {
-  /** Batas maksimal file mentah sebelum kompresi (default: 15 MB untuk foto kamera HP) */
+export interface UploadImageOptions {
+  /** Batas maksimal file mentah sebelum kompresi (default: 15 MB) */
   maxRawFileSizeBytes?: number;
-  /** Target ukuran maksimal hasil kompresi dalam KB (default: 110 KB, rentang 80-120 KB) */
+  /** Target ukuran maksimal hasil kompresi dalam KB (default: 260 KB) */
   targetMaxKB?: number;
-  /** Batas keras maksimal ukuran hasil kompresi dalam KB (default: 120 KB) */
+  /** Batas keras maksimal ukuran hasil kompresi dalam KB (maks 300 KB) */
   hardMaxKB?: number;
-  /** Resolusi sisi terpanjang maksimal dalam px (default: 1080px, rasio aspek asli dipertahankan) */
+  /** Resolusi sisi terpanjang maksimal dalam px (default: 1200px) */
   maxDimension?: number;
-  /** Kualitas awal kompresi 0..1 (default: 0.80) */
+  /** Kualitas awal kompresi 0..1 (default: 0.82) */
   initialQuality?: number;
-  /** Total panjang string Base64 foto lain yang sudah antre di form ulasan saat ini */
-  existingPendingBytes?: number;
+  /** Prefix folder path relatif (default: 'uploads') */
+  folder?: string;
   /** Callback progres kompresi 0..100 */
   onProgress?: (percent: number) => void;
 }
 
-export interface LocalStorageUsageInfo {
-  available: boolean;
-  usedChars: number;
-  safeLimitChars: number;
-  remainingChars: number;
-  usageRatio: number;
+export interface UploadedImageDetail {
+  /** Path relatif saja untuk disimpan di database Supabase (`image_paths`), misal `uploads/173...-abcd.webp` */
+  path: string;
+  /** URL pratinjau utuh hasil resolve (blob lokal sementara atau IMAGE_BASE_URL + path) */
+  url: string;
+  mimeType: string;
+  originalSizeBytes: number;
+  compressedSizeBytes: number;
 }
 
-// Batas aman penyimpanan localStorage browser (~5 MB = 5.242.880 karakter; sisakan ruang aman ~4,5 MB)
-const SAFE_LOCAL_STORAGE_LIMIT_CHARS = 4_500_000;
-const SAFETY_HEADROOM_CHARS = 120_000;
-const QUOTA_PROBE_KEY = '__pasar_lokal_storage_probe__';
+const MAX_HARD_LIMIT_KB = 300;
+const DEFAULT_TARGET_KB = 260;
 const ALLOWED_IMAGE_EXTENSIONS = /\.(jpe?g|png|webp|gif|bmp|heic|heif|avif)$/i;
 
-export function isQuotaExceededError(err: unknown): boolean {
-  if (!(err instanceof DOMException) && !(err instanceof Error)) return false;
-  const domErr = err as DOMException;
-  return (
-    domErr.name === 'QuotaExceededError' ||
-    domErr.name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
-    domErr.code === 22 ||
-    domErr.code === 1014
-  );
-}
-
-export function getLocalStorageUsageInfo(): LocalStorageUsageInfo {
-  if (typeof window === 'undefined' || !window.localStorage) {
-    return {
-      available: false,
-      usedChars: 0,
-      safeLimitChars: SAFE_LOCAL_STORAGE_LIMIT_CHARS,
-      remainingChars: 0,
-      usageRatio: 1,
-    };
-  }
-
+function getPreferredOutputMime(): 'image/webp' | 'image/jpeg' {
+  if (typeof document === 'undefined') return 'image/jpeg';
   try {
-    let usedChars = 0;
-    for (let i = 0; i < window.localStorage.length; i++) {
-      const k = window.localStorage.key(i);
-      if (!k || k === QUOTA_PROBE_KEY) continue;
-      const v = window.localStorage.getItem(k) || '';
-      usedChars += k.length + v.length;
-    }
-    const remainingChars = Math.max(0, SAFE_LOCAL_STORAGE_LIMIT_CHARS - usedChars);
-    return {
-      available: true,
-      usedChars,
-      safeLimitChars: SAFE_LOCAL_STORAGE_LIMIT_CHARS,
-      remainingChars,
-      usageRatio: Math.min(1, usedChars / SAFE_LOCAL_STORAGE_LIMIT_CHARS),
-    };
+    const probe = document.createElement('canvas');
+    probe.width = 2;
+    probe.height = 2;
+    const url = probe.toDataURL('image/webp', 0.8);
+    return url.startsWith('data:image/webp') ? 'image/webp' : 'image/jpeg';
   } catch {
-    return {
-      available: false,
-      usedChars: 0,
-      safeLimitChars: SAFE_LOCAL_STORAGE_LIMIT_CHARS,
-      remainingChars: 0,
-      usageRatio: 1,
-    };
-  }
-}
-
-/**
- * Validasi pra-simpan agar aplikasi tidak crash ketika kuota localStorage hampir penuh.
- * Melakukan pengecekan rasio kapasitas sekaligus probe tulis-hapus cepat ke browser storage.
- */
-export function assertLocalStorageCapacity(
-  incomingChars: number,
-  pendingDraftChars = 0
-): void {
-  const usage = getLocalStorageUsageInfo();
-  if (!usage.available) {
-    throw new ImageUploadError(
-      'STORAGE_QUOTA_EXCEEDED',
-      'Penyimpanan lokal browser tidak tersedia atau diblokir oleh pengaturan privasi.'
-    );
-  }
-
-  const totalNeeded = incomingChars + pendingDraftChars + SAFETY_HEADROOM_CHARS;
-  if (usage.usedChars + totalNeeded > usage.safeLimitChars) {
-    throw new ImageUploadError(
-      'STORAGE_NEARLY_FULL',
-      'Kapasitas penyimpanan lokal (localStorage) hampir penuh. Kurangi jumlah foto ulasan atau hapus data lama agar aplikasi tetap lancar.'
-    );
-  }
-
-  // Probe aktual ke localStorage untuk memastikan kuota fisik browser masih mencukupi
-  try {
-    const probeLen = Math.max(1024, incomingChars + pendingDraftChars);
-    window.localStorage.setItem(QUOTA_PROBE_KEY, '0'.repeat(probeLen));
-  } catch (err) {
-    if (isQuotaExceededError(err)) {
-      throw new ImageUploadError(
-        'STORAGE_QUOTA_EXCEEDED',
-        'Memori penyimpanan browser sudah penuh (QuotaExceeded). Hapus sebagian foto atau kirim ulasan tanpa foto tambahan.'
-      );
-    }
-    throw new ImageUploadError(
-      'STORAGE_QUOTA_EXCEEDED',
-      'Gagal mengakses penyimpanan lokal browser.'
-    );
-  } finally {
-    try {
-      window.localStorage.removeItem(QUOTA_PROBE_KEY);
-    } catch {
-      // Abaikan kegagalan cleanup probe
-    }
+    return 'image/jpeg';
   }
 }
 
@@ -185,7 +91,6 @@ async function runBrowserCompression(
       useWebWorker: true,
     });
   } catch {
-    // Fallback otomatis ke main-thread jika Web Worker terblokir kebijakan CSP/offline
     return await imageCompression(file, {
       ...opts,
       useWebWorker: false,
@@ -193,127 +98,183 @@ async function runBrowserCompression(
   }
 }
 
-/**
- * Kompresi gambar di browser menggunakan `browser-image-compression`:
- * - Target ukuran 80 KB - 120 KB (WebP)
- * - Resolusi maksimal 1080px dengan rasio aspek asli tetap terjaga
- * - Kualitas awal 0.80 & format output WebP (image/webp)
- */
-export async function compressImageToWebPBase64(
+async function canvasFallbackCompressFile(
   file: File,
-  options: UploadReviewImageOptions = {}
-): Promise<{
-  dataUrl: string;
-  compressedFile: File;
-  originalSizeBytes: number;
-  compressedSizeBytes: number;
-}> {
+  maxDimension: number,
+  quality: number,
+  mimeType: 'image/webp' | 'image/jpeg'
+): Promise<File> {
+  return new Promise((resolve, reject) => {
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error('Format gambar tidak valid.'));
+    };
+    img.onload = () => {
+      URL.revokeObjectURL(objectUrl);
+      let width = img.naturalWidth || img.width;
+      let height = img.naturalHeight || img.height;
+      if (width > maxDimension || height > maxDimension) {
+        if (width >= height) {
+          height = Math.max(1, Math.round((height * maxDimension) / width));
+          width = maxDimension;
+        } else {
+          width = Math.max(1, Math.round((width * maxDimension) / height));
+          height = maxDimension;
+        }
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        reject(new Error('Canvas tidak tersedia.'));
+        return;
+      }
+      if (mimeType === 'image/jpeg') {
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, width, height);
+      }
+      ctx.drawImage(img, 0, 0, width, height);
+      canvas.toBlob(
+        (blob) => {
+          if (!blob) {
+            reject(new Error('Gagal mengompresi gambar.'));
+            return;
+          }
+          const ext = mimeType === 'image/webp' ? 'webp' : 'jpg';
+          resolve(new File([blob], `compressed.${ext}`, { type: mimeType }));
+        },
+        mimeType,
+        quality
+      );
+    };
+    img.src = objectUrl;
+  });
+}
+
+/**
+ * Mengompresi foto pada perangkat pengguna maksimal 300 KB.
+ */
+export async function compressImageMax300KB(
+  file: File,
+  options: UploadImageOptions = {}
+): Promise<File> {
   const maxRawBytes = options.maxRawFileSizeBytes ?? 15 * 1024 * 1024;
-  const targetMaxKB = options.targetMaxKB ?? 110;
-  const hardMaxKB = options.hardMaxKB ?? 120;
-  const maxDimension = options.maxDimension ?? 1080;
-  const initialQuality = options.initialQuality ?? 0.8;
+  const hardMaxKB = Math.min(MAX_HARD_LIMIT_KB, options.hardMaxKB ?? MAX_HARD_LIMIT_KB);
+  const targetMaxKB = Math.min(hardMaxKB, options.targetMaxKB ?? DEFAULT_TARGET_KB);
+  const maxDimension = options.maxDimension ?? 1200;
+  const initialQuality = options.initialQuality ?? 0.82;
+  const outputMime = getPreferredOutputMime();
 
   validateImageFile(file, maxRawBytes);
 
   try {
-    // Tahap 1: Kompres sesuai konfigurasi utama (<= 110 KB, max 1080px, kualitas 0.80, WebP)
     let compressed = await runBrowserCompression(file, {
       maxSizeMB: targetMaxKB / 1024,
       maxWidthOrHeight: maxDimension,
       initialQuality,
-      fileType: 'image/webp',
+      fileType: outputMime,
       preserveExif: false,
       maxIteration: 12,
       onProgress: options.onProgress,
     });
 
-    // Tahap 2 (pengaman): Jika foto kamera sangat detail masih > 120 KB, tekan ke target ~90 KB
+    // Pastikan tidak pernah melebihi batas keras 300 KB
     if (compressed.size > hardMaxKB * 1024) {
       compressed = await runBrowserCompression(compressed, {
-        maxSizeMB: 90 / 1024,
+        maxSizeMB: Math.min(220, hardMaxKB - 20) / 1024,
         maxWidthOrHeight: Math.min(maxDimension, 960),
         initialQuality: 0.72,
-        fileType: 'image/webp',
+        fileType: outputMime,
         preserveExif: false,
         maxIteration: 12,
       });
     }
 
-    const dataUrl = await imageCompression.getDataUrlFromFile(compressed);
-    if (!dataUrl || !dataUrl.startsWith('data:image/')) {
-      throw new Error('Hasil konversi Base64 gambar tidak valid.');
+    if (compressed.size > MAX_HARD_LIMIT_KB * 1024) {
+      compressed = await canvasFallbackCompressFile(compressed, 800, 0.65, outputMime);
     }
 
-    return {
-      dataUrl,
-      compressedFile: compressed,
-      originalSizeBytes: file.size,
-      compressedSizeBytes: compressed.size,
-    };
+    if (compressed.size > MAX_HARD_LIMIT_KB * 1024) {
+      throw new ImageUploadError(
+        'COMPRESSION_FAILED',
+        'Ukuran foto masih di atas 300 KB setelah kompresi. Coba pilih foto lain yang lebih ringan.'
+      );
+    }
+
+    return compressed;
   } catch (err) {
     if (err instanceof ImageUploadError) throw err;
+    try {
+      const fallback = await canvasFallbackCompressFile(
+        file,
+        Math.min(maxDimension, 960),
+        0.7,
+        outputMime
+      );
+      if (fallback.size <= MAX_HARD_LIMIT_KB * 1024) {
+        return fallback;
+      }
+    } catch {
+      // Lanjut lempar error kompresi
+    }
     throw new ImageUploadError(
       'COMPRESSION_FAILED',
-      'Gagal mengompresi foto di browser. Pastikan file berupa gambar yang valid.'
+      'Gagal mengompresi foto di perangkat. Pastikan file berupa gambar yang valid.'
     );
   }
 }
 
 /**
- * Provider saat ini: Mode Demo (kompres WebP -> Base64 Data URL + validasi kuota localStorage).
+ * Mengompresi foto di perangkat ke maksimal 300 KB lalu mengembalikan PATH relatif sementara
+ * (pengunggahan nyata ke Cloudflare R2 akan dihubungkan kemudian).
  */
-async function uploadToLocalStorageDemo(
+export async function uploadImage(
   file: File,
-  options: UploadReviewImageOptions
-): Promise<UploadedReviewImageResult> {
-  const { dataUrl, compressedFile, originalSizeBytes, compressedSizeBytes } =
-    await compressImageToWebPBase64(file, options);
+  options: UploadImageOptions = {}
+): Promise<string> {
+  const detail = await uploadImageDetailed(file, options);
+  return detail.path;
+}
 
-  // Pastikan Base64 Data URL muat dengan aman di localStorage tanpa memicu crash
-  assertLocalStorageCapacity(dataUrl.length, options.existingPendingBytes ?? 0);
+export async function uploadImageDetailed(
+  file: File,
+  options: UploadImageOptions = {}
+): Promise<UploadedImageDetail> {
+  const compressedFile = await compressImageMax300KB(file, options);
+  const ext = compressedFile.type === 'image/webp' ? 'webp' : 'jpg';
+  const cleanFolder = (options.folder || 'uploads').replace(/^\/+|\/+$/g, '');
+  const randomSuffix = Math.random().toString(36).slice(2, 8);
+  const relativePath = `${cleanFolder}/${Date.now()}-${randomSuffix}.${ext}`;
+
+  if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+    const objectUrl = URL.createObjectURL(compressedFile);
+    registerTempImagePreview(relativePath, objectUrl);
+  }
 
   return {
-    url: dataUrl,
+    path: relativePath,
+    url: resolveImageUrl(relativePath),
     mimeType: compressedFile.type || 'image/webp',
-    originalSizeBytes,
-    compressedSizeBytes,
-    provider: 'local-storage-demo',
+    originalSizeBytes: file.size,
+    compressedSizeBytes: compressedFile.size,
   };
 }
 
-/*
- * Panduan migrasi produksi ke Cloudinary / Cloudflare R2 (tanpa mengubah kode UI):
- *
- * async function uploadToCloudObjectStorage(
- *   compressedFile: File
- * ): Promise<UploadedReviewImageResult> {
- *   const formData = new FormData();
- *   formData.append('file', compressedFile, `review-${Date.now()}.webp`);
- *   // Contoh Cloudinary unsigned preset atau endpoint presigned URL Cloudflare R2:
- *   const res = await fetch('https://api.example.com/api/uploads/review-image', {
- *     method: 'POST',
- *     body: formData,
- *   });
- *   const json = await res.json();
- *   return {
- *     url: json.secure_url,
- *     mimeType: 'image/webp',
- *     originalSizeBytes: compressedFile.size,
- *     compressedSizeBytes: compressedFile.size,
- *     provider: 'cloudflare-r2',
- *   };
- * }
- */
-
 /**
- * Entry point modular upload foto ulasan.
- * Komponen UI hanya memanggil fungsi ini sehingga perpindahan dari localStorage ke
- * Cloudflare R2 / Cloudinary di masa depan cukup dilakukan di file ini.
+ * Wrapper khusus upload foto ulasan (mengembalikan relative path + preview url).
  */
 export async function uploadReviewImage(
   file: File,
-  options: UploadReviewImageOptions = {}
-): Promise<UploadedReviewImageResult> {
-  return uploadToLocalStorageDemo(file, options);
+  options: UploadImageOptions = {}
+): Promise<UploadedImageDetail> {
+  return uploadImageDetailed(file, {
+    maxDimension: 1080,
+    targetMaxKB: 220,
+    hardMaxKB: 300,
+    folder: 'reviews',
+    ...options,
+  });
 }

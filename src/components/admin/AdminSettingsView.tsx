@@ -16,8 +16,6 @@ import {
   Upload,
 } from 'lucide-react';
 import { Product, StoreSettingsAdmin } from '../../types/marketplace';
-import { IS_DEMO_MODE } from '../../config/storeConfig';
-import { getDemoAdminEmail, setDemoAdminEmail } from '../../lib/apiClient';
 import { MapPinPicker } from '../MapPinPicker';
 import { StoreLogo } from '../StoreLogo';
 import { ProductCard } from '../ProductCard';
@@ -34,10 +32,7 @@ import {
   getAccurateGpsCoordinates,
   reverseGeocodeIndonesia,
 } from '../../lib/indonesiaRegions';
-import {
-  MAX_RAW_IMAGE_BYTES,
-  compressProductImage,
-} from '../../lib/imageCompression';
+import { uploadImageDetailed } from '../../services/imageUploadService';
 import {
   DEFAULT_CLOSE_TIME,
   DEFAULT_OPEN_TIME,
@@ -57,6 +52,7 @@ interface AdminSettingsViewProps {
 }
 
 const DEFAULT_PRIMARY_HEX = '#356B65';
+const MAX_RAW_IMAGE_BYTES = 15 * 1024 * 1024;
 const COLOR_PRESETS = [
   '#356B65',
   '#467358',
@@ -103,9 +99,6 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
   const [quickGpsBusy, setQuickGpsBusy] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const [localSuccess, setLocalSuccess] = useState<string | null>(null);
-  const [adminEmailInput, setAdminEmailInput] = useState(() =>
-    IS_DEMO_MODE ? getDemoAdminEmail() : ''
-  );
   const [gridPreviewDevice, setGridPreviewDevice] = useState<'mobile' | 'desktop'>('mobile');
 
   const mobileGridCols = normalizeMobileGridColumns(
@@ -255,15 +248,6 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
       setStorePinConfirmed(true);
     }
 
-    if (IS_DEMO_MODE) {
-      const cleanAdminEmail = adminEmailInput.trim().toLowerCase();
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanAdminEmail)) {
-        failValidation('Masukkan format Email Akses Penjual yang valid.');
-        return;
-      }
-      setDemoAdminEmail(cleanAdminEmail);
-    }
-
     setSaving(true);
     try {
       const ok = await onSaveSettings(e);
@@ -368,16 +352,19 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
                       }
                       setCompressingLogo(true);
                       try {
-                        const res = await compressProductImage(file, {
+                        const res = await uploadImageDetailed(file, {
                           maxDimension: 400,
-                          targetMaxKB: 45,
-                          hardMaxKB: 65,
+                          targetMaxKB: 120,
+                          hardMaxKB: 300,
                           initialQuality: 0.85,
+                          folder: 'store-logo',
                         });
-                        updateField('logo_url', res.dataUrl);
+                        updateField('logo_url', res.url);
                         onNotifySuccess('Logo berhasil dimuat. Klik Simpan untuk menerapkan.');
-                      } catch {
-                        onNotifyError('Gagal memproses gambar logo.');
+                      } catch (err) {
+                        onNotifyError(
+                          err instanceof Error ? err.message : 'Gagal memproses gambar logo.'
+                        );
                       } finally {
                         setCompressingLogo(false);
                         e.target.value = '';
@@ -520,25 +507,6 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
                 })}
               </div>
             </div>
-
-            {IS_DEMO_MODE && (
-              <div className="sm:col-span-2 pt-2 border-t border-slate-100">
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Email Akses Penjual (Mode Pratinjau) *
-                </label>
-                <input
-                  type="email"
-                  required
-                  value={adminEmailInput}
-                  onChange={(e) => setAdminEmailInput(e.target.value)}
-                  placeholder="admin@pasarlokal.id"
-                  className="w-full sm:max-w-md h-10 rounded-lg border border-slate-300 px-3 text-sm"
-                />
-                <p className="mt-1 text-[11px] text-slate-500">
-                  Masukkan email ini di halaman Daftar/Masuk untuk langsung membuka Dashboard Penjual tanpa menu rahasia yang terlihat pembeli. Saat memakai server produksi, hak akses admin diverifikasi di backend lewat variabel <span className="font-mono">ADMIN_EMAIL</span>.
-                </p>
-              </div>
-            )}
           </div>
         </div>
       </section>

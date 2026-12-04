@@ -10,7 +10,7 @@ export interface LivePresenceState {
   updatedAt: string | null;
 }
 
-const TAB_CLIENT_ID_KEY = 'pasar_lokal_presence_tab_id_v1';
+let cachedTabClientId: string | null = null;
 const PRESENCE_CHANNEL_NAME = 'pasar-lokal-storefront-presence-v1';
 
 // Interval heartbeat hemat kuota & baterai (30s + jitter acak 0-4s untuk mencegah lonjakan serentak)
@@ -26,19 +26,13 @@ const PAGE_INSTANCE_SUFFIX =
 
 function getOrCreateTabClientId(): string {
   if (typeof window === 'undefined') return 'ssr';
-  try {
-    let base = window.sessionStorage.getItem(TAB_CLIENT_ID_KEY);
-    if (!base) {
-      base =
-        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-          ? `tab-${crypto.randomUUID().slice(0, 18)}`
-          : `tab-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-      window.sessionStorage.setItem(TAB_CLIENT_ID_KEY, base);
-    }
-    return `${base}:${PAGE_INSTANCE_SUFFIX}`;
-  } catch {
-    return `tab-${PAGE_INSTANCE_SUFFIX}`;
+  if (!cachedTabClientId) {
+    cachedTabClientId =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? `tab-${crypto.randomUUID().slice(0, 18)}`
+        : `tab-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   }
+  return `${cachedTabClientId}:${PAGE_INSTANCE_SUFFIX}`;
 }
 
 function getPresenceWsUrl(): string | null {

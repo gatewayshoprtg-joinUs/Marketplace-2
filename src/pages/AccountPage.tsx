@@ -1,11 +1,11 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
   Bell,
-  Check,
   CheckCircle2,
   ChevronRight,
+  Edit3,
   Loader2,
   LocateFixed,
   LogIn,
@@ -13,36 +13,31 @@ import {
   MapPin,
   Plus,
   Settings,
-  ShieldAlert,
+  ShieldCheck,
   Trash2,
   User,
 } from 'lucide-react';
-import { IS_DEMO_MODE } from '../config/storeConfig';
+import { Address, Profile, PublicStoreConfig } from '../types/marketplace';
+import { ApiError, apiClient } from '../lib/apiClient';
 import {
-  Address,
-  Profile,
-  PublicStoreConfig,
-} from '../types/marketplace';
-import { ApiError, apiClient, setDemoRole } from '../lib/apiClient';
-import { isSupabaseConfigured, supabase } from '../lib/supabase';
+  isSupabaseConfigured,
+  supabase,
+  translateSupabaseError,
+} from '../lib/supabase';
 import {
   DetectedGpsLocation,
   GeolocationErrorInfo,
   ResolvedIndonesiaAddress,
   analyzeGeolocationError,
-  normalizeRegionText,
   requestLocationSmart,
   reverseGeocodeIndonesia,
   tryTriggerNativeGpsBridge,
 } from '../lib/indonesiaRegions';
-import { MapPinPicker } from '../components/MapPinPicker';
-import { IndonesiaAddressFields } from '../components/IndonesiaAddressFields';
 import { GpsActivationModal } from '../components/GpsActivationModal';
 import { NotificationPermissionControl } from '../components/NotificationPermissionControl';
 
 interface AccountPageProps {
   profile: Profile | null;
-  accessToken: string | null;
   storeConfig: PublicStoreConfig;
   addresses: Address[];
   detectedLocation?: DetectedGpsLocation | null;
@@ -53,9 +48,11 @@ interface AccountPageProps {
   onLoggedOut: () => void;
 }
 
+const PHONE_REGEX = /^(\+62|62|0)8\d{7,12}$/;
+const normalizePhone = (raw: string) => raw.replace(/[\s().-]/g, '');
+
 export const AccountPage: React.FC<AccountPageProps> = ({
   profile,
-  accessToken,
   storeConfig,
   addresses,
   detectedLocation,
@@ -69,39 +66,44 @@ export const AccountPage: React.FC<AccountPageProps> = ({
   const [fullName, setFullName] = useState(profile?.full_name || '');
   const [phone, setPhone] = useState(profile?.phone || '');
   const [savingProfile, setSavingProfile] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [errMsg, setErrMsg] = useState<string | null>(null);
 
   const [showAddAddr, setShowAddAddr] = useState(false);
   const [editingAddrId, setEditingAddrId] = useState<string | null>(null);
-  const [addrLabel, setAddrLabel] = useState('Rumah');
   const [addrRecipient, setAddrRecipient] = useState('');
   const [addrPhone, setAddrPhone] = useState('');
   const [addrProvince, setAddrProvince] = useState('');
-  const [addrRegency, setAddrRegency] = useState('');
+  const [addrCity, setAddrCity] = useState('');
   const [addrDistrict, setAddrDistrict] = useState('');
-  const [addrVillage, setAddrVillage] = useState('');
-  const [addrStreet, setAddrStreet] = useState('');
-  const [addrLandmark, setAddrLandmark] = useState('');
-  const [addrLat, setAddrLat] = useState<number | null>(null);
-  const [addrLng, setAddrLng] = useState<number | null>(null);
-  const [addrPinConfirmed, setAddrPinConfirmed] = useState(false);
-  const [addrMakeActive, setAddrMakeActive] = useState(true);
+  const [addrPostalCode, setAddrPostalCode] = useState('');
+  const [addrDetail, setAddrDetail] = useState('');
   const [savingAddress, setSavingAddress] = useState(false);
-  const [settingActiveId, setSettingActiveId] = useState<string | null>(null);
+  const [deletingAddressId, setDeletingAddressId] = useState<string | null>(null);
+
   const [gpsFilling, setGpsFilling] = useState(false);
   const [gpsFillMsg, setGpsFillMsg] = useState<string | null>(null);
-  const [gpsFillStatus, setGpsFillStatus] = useState<'success' | 'warning' | null>(null);
-  const [gpsAlertInfo, setGpsAlertInfo] = useState<GeolocationErrorInfo | null>(null);
-  const [gpsModalInfo, setGpsModalInfo] = useState<GeolocationErrorInfo | null>(null);
+  const [gpsFillStatus, setGpsFillStatus] = useState<'success' | 'warning' | null>(
+    null
+  );
+  const [gpsAlertInfo, setGpsAlertInfo] = useState<GeolocationErrorInfo | null>(
+    null
+  );
+  const [gpsModalInfo, setGpsModalInfo] = useState<GeolocationErrorInfo | null>(
+    null
+  );
   const [gpsRetryNote, setGpsRetryNote] = useState<string | null>(null);
   const lastAutoRetryRef = useRef(0);
-
-  const [confirmDeleteAccount, setConfirmDeleteAccount] = useState(false);
 
   useEffect(() => {
     setView(initialView);
   }, [initialView]);
+
+  useEffect(() => {
+    setFullName(profile?.full_name || '');
+    setPhone(profile?.phone || '');
+  }, [profile?.id, profile?.full_name, profile?.phone]);
 
   const changeView = (next: 'overview' | 'settings') => {
     setView(next);
@@ -109,36 +111,13 @@ export const AccountPage: React.FC<AccountPageProps> = ({
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const activeAddress = useMemo(
-    () => addresses.find((a) => a.is_primary) || addresses[0] || null,
-    [addresses]
-  );
-
-  const sortedAddresses = useMemo(
-    () =>
-      [...addresses].sort((a, b) => {
-        const aIsActive = activeAddress ? a.id === activeAddress.id : a.is_primary;
-        const bIsActive = activeAddress ? b.id === activeAddress.id : b.is_primary;
-        return Number(bIsActive) - Number(aIsActive);
-      }),
-    [addresses, activeAddress]
-  );
-
-  useEffect(() => {
-    setFullName(profile?.full_name || '');
-    setPhone(profile?.phone || '');
-  }, [profile?.id, profile?.full_name, profile?.phone]);
+  const primaryAddress = addresses[0] || null;
 
   const handleGoogleLogin = async () => {
     setErrMsg(null);
-    if (IS_DEMO_MODE) {
-      setDemoRole('buyer');
-      await onRefreshAuthAndData();
-      return;
-    }
-    if (!supabase || !isSupabaseConfigured) {
+    if (!isSupabaseConfigured) {
       setErrMsg(
-        'VITE_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY belum dikonfigurasi.'
+        'Konfigurasi Supabase belum tersedia. Periksa VITE_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY.'
       );
       return;
     }
@@ -147,39 +126,60 @@ export const AccountPage: React.FC<AccountPageProps> = ({
       options: { redirectTo: window.location.origin },
     });
     if (error) {
-      setErrMsg(error.message);
+      setErrMsg(translateSupabaseError(error));
     }
   };
 
   const handleLogout = async () => {
-    if (IS_DEMO_MODE) {
-      setDemoRole('guest');
+    if (loggingOut) return;
+    setLoggingOut(true);
+    setErrMsg(null);
+    try {
+      if (isSupabaseConfigured) {
+        const { error } = await supabase.auth.signOut();
+        if (error) {
+          setErrMsg(translateSupabaseError(error));
+          return;
+        }
+      }
       await onRefreshAuthAndData();
       onLoggedOut();
-      return;
+    } catch (err) {
+      setErrMsg(translateSupabaseError(err, { fallback: 'Gagal keluar dari akun.' }));
+    } finally {
+      setLoggingOut(false);
     }
-    if (supabase) {
-      await supabase.auth.signOut();
-    }
-    await onRefreshAuthAndData();
-    onLoggedOut();
   };
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSavingProfile(true);
     setMsg(null);
     setErrMsg(null);
+
+    const cleanName = fullName.trim();
+    if (cleanName.length < 2) {
+      setErrMsg('Nama lengkap minimal 2 karakter.');
+      return;
+    }
+    const cleanPhone = phone.trim() ? normalizePhone(phone) : '';
+    if (cleanPhone && !PHONE_REGEX.test(cleanPhone)) {
+      setErrMsg('Format nomor WhatsApp tidak valid. Contoh: 081234567890.');
+      return;
+    }
+
+    setSavingProfile(true);
     try {
-      await apiClient.updateMe(
-        { full_name: fullName.trim(), phone: phone.trim() },
-        accessToken
-      );
+      await apiClient.updateMe({
+        full_name: cleanName,
+        phone: cleanPhone,
+      });
       setMsg('Profil berhasil disimpan.');
       await onRefreshAuthAndData();
     } catch (err) {
       setErrMsg(
-        err instanceof ApiError ? err.message : 'Gagal menyimpan profil.'
+        err instanceof ApiError
+          ? err.message
+          : translateSupabaseError(err, { fallback: 'Gagal menyimpan profil.' })
       );
     } finally {
       setSavingProfile(false);
@@ -187,27 +187,18 @@ export const AccountPage: React.FC<AccountPageProps> = ({
   };
 
   const applyResolvedAddress = (resolved: ResolvedIndonesiaAddress) => {
-    const regencyChanged =
-      Boolean(resolved.regency) &&
-      Boolean(addrRegency.trim()) &&
-      normalizeRegionText(resolved.regency) !== normalizeRegionText(addrRegency);
-
     if (resolved.province) setAddrProvince(resolved.province);
-    if (resolved.regency) setAddrRegency(resolved.regency);
-    if (regencyChanged) {
-      setAddrDistrict(resolved.district || '');
-      setAddrVillage(resolved.village || '');
-    } else {
-      if (resolved.district) setAddrDistrict(resolved.district);
-      if (resolved.village) setAddrVillage(resolved.village);
-    }
-    if (resolved.streetAddress) setAddrStreet(resolved.streetAddress);
-    if (resolved.landmarkHint) {
-      setAddrLandmark((prev) =>
-        !prev.trim() || prev.trim().startsWith('Dekat ')
-          ? resolved.landmarkHint
-          : prev
-      );
+    if (resolved.regency) setAddrCity(resolved.regency);
+    if (resolved.district) setAddrDistrict(resolved.district);
+    const combinedDetail = [
+      resolved.streetAddress,
+      resolved.village,
+      resolved.landmarkHint,
+    ]
+      .filter((s) => Boolean(s && s.trim()))
+      .join(', ');
+    if (combinedDetail) {
+      setAddrDetail(combinedDetail);
     }
   };
 
@@ -248,9 +239,6 @@ export const AccountPage: React.FC<AccountPageProps> = ({
         allowNetworkFallback: fromActivation,
       });
 
-      setAddrLat(result.lat);
-      setAddrLng(result.lng);
-      setAddrPinConfirmed(true);
       setGpsAlertInfo(null);
       setGpsModalInfo(null);
       setGpsRetryNote(null);
@@ -271,15 +259,19 @@ export const AccountPage: React.FC<AccountPageProps> = ({
         }
         setGpsFillStatus('warning');
         setGpsFillMsg(
-          'Lokasi wilayah terdeteksi otomatis via jaringan karena izin GPS presisi browser sedang dibatasi. Pastikan detail jalan & geser pin peta ke titik rumah Anda.'
+          'Lokasi wilayah terdeteksi via jaringan. Pastikan kecamatan, kode pos, dan detail alamat sesuai rumah Anda.'
         );
       } else if (resolved) {
         applyResolvedAddress(resolved);
         setGpsFillStatus('success');
-        setGpsFillMsg('Alamat dan titik peta berhasil diisi otomatis dari GPS.');
+        setGpsFillMsg(
+          'Provinsi, kota/kabupaten, kecamatan, dan detail jalan terisi dari GPS. Lengkapi kode pos bila diperlukan.'
+        );
       } else {
-        setGpsFillStatus('success');
-        setGpsFillMsg('Titik GPS ditemukan. Silakan lengkapi baris alamat secara manual.');
+        setGpsFillStatus('warning');
+        setGpsFillMsg(
+          'Titik GPS ditemukan, tetapi detail wilayah belum terbaca. Silakan isi alamat secara manual.'
+        );
       }
     } catch (err) {
       const info = analyzeGeolocationError(err);
@@ -295,7 +287,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
       setGpsModalInfo(info);
       if (fromActivation) {
         setGpsRetryNote(
-          'Browser/perangkat masih menolak akses GPS dan deteksi jaringan belum merespons. Pastikan GPS & internet aktif, izinkan Lokasi di setelan browser, atau ketuk Isi Manual.'
+          'Browser/perangkat masih menolak akses GPS dan deteksi jaringan belum merespons. Pastikan GPS & internet aktif, izinkan Lokasi di setelan browser, atau isi secara manual.'
         );
       } else {
         setGpsRetryNote(null);
@@ -336,46 +328,46 @@ export const AccountPage: React.FC<AccountPageProps> = ({
 
   const openNewAddressForm = () => {
     setEditingAddrId(null);
-    setAddrLabel(addresses.length === 0 ? 'Rumah' : 'Alamat Baru');
     setAddrRecipient(profile?.full_name || '');
     setAddrPhone(profile?.phone || '');
     setAddrProvince(detectedLocation?.address?.province || '');
-    setAddrRegency(detectedLocation?.address?.regency || '');
+    setAddrCity(detectedLocation?.address?.regency || '');
     setAddrDistrict(detectedLocation?.address?.district || '');
-    setAddrVillage(detectedLocation?.address?.village || '');
-    setAddrStreet(detectedLocation?.address?.streetAddress || '');
-    setAddrLandmark(detectedLocation?.address?.landmarkHint || '');
-    setAddrLat(detectedLocation ? detectedLocation.lat : null);
-    setAddrLng(detectedLocation ? detectedLocation.lng : null);
-    setAddrPinConfirmed(Boolean(detectedLocation));
-    setAddrMakeActive(addresses.length === 0);
+    setAddrPostalCode('');
+    const detectedDetail = detectedLocation?.address
+      ? [
+          detectedLocation.address.streetAddress,
+          detectedLocation.address.village,
+          detectedLocation.address.landmarkHint,
+        ]
+          .filter((s) => Boolean(s && s.trim()))
+          .join(', ')
+      : '';
+    setAddrDetail(detectedDetail);
     setGpsFillMsg(null);
     setGpsFillStatus(null);
     setGpsAlertInfo(null);
     setGpsModalInfo(null);
     setGpsRetryNote(null);
+    setErrMsg(null);
     setShowAddAddr(true);
   };
 
   const openEditAddress = (a: Address) => {
     setEditingAddrId(a.id);
-    setAddrLabel(a.label);
-    setAddrRecipient(a.recipient_name);
-    setAddrPhone(a.phone);
-    setAddrProvince(a.province);
-    setAddrRegency(a.regency);
-    setAddrDistrict(a.district);
-    setAddrVillage(a.village);
-    setAddrStreet(a.street_address);
-    setAddrLandmark(a.landmark);
-    setAddrLat(a.latitude);
-    setAddrLng(a.longitude);
-    setAddrPinConfirmed(true);
-    setAddrMakeActive(a.is_primary || addresses.length <= 1);
+    setAddrRecipient(a.recipient_name || '');
+    setAddrPhone(a.phone || '');
+    setAddrProvince(a.province || '');
+    setAddrCity(a.city || a.regency || '');
+    setAddrDistrict(a.district || '');
+    setAddrPostalCode(a.postal_code || '');
+    setAddrDetail(a.address_detail || a.street_address || '');
     setGpsFillMsg(null);
     setGpsFillStatus(null);
     setGpsAlertInfo(null);
     setGpsModalInfo(null);
+    setGpsRetryNote(null);
+    setErrMsg(null);
     setShowAddAddr(true);
   };
 
@@ -383,115 +375,94 @@ export const AccountPage: React.FC<AccountPageProps> = ({
     e.preventDefault();
     setErrMsg(null);
     setMsg(null);
-    if (!addrPinConfirmed || addrLat === null || addrLng === null) {
-      setErrMsg('Harap konfirmasi titik pin lokasi pada peta.');
+
+    const recipient_name = addrRecipient.trim();
+    const cleanPhone = normalizePhone(addrPhone);
+    const province = addrProvince.trim();
+    const city = addrCity.trim();
+    const district = addrDistrict.trim();
+    const postal_code = addrPostalCode.trim();
+    const address_detail = addrDetail.trim();
+
+    if (recipient_name.length < 2) {
+      setErrMsg('Nama penerima minimal 2 karakter.');
       return;
     }
-    const mustBeActive =
-      addresses.length === 0 ||
-      (editingAddrId !== null && addresses.length === 1) ||
-      addrMakeActive;
+    if (!PHONE_REGEX.test(cleanPhone)) {
+      setErrMsg('Nomor WhatsApp penerima tidak valid. Contoh: 081234567890.');
+      return;
+    }
+    if (!province || !city || !district || !postal_code || !address_detail) {
+      setErrMsg(
+        'Lengkapi provinsi, kota/kabupaten, kecamatan, kode pos, dan detail alamat.'
+      );
+      return;
+    }
+    if (!/^\d{5}$/.test(postal_code)) {
+      setErrMsg('Kode pos harus terdiri dari 5 digit angka.');
+      return;
+    }
 
-    const payload = {
-      label: addrLabel.trim() || 'Rumah',
-      recipient_name: addrRecipient.trim(),
-      phone: addrPhone.trim(),
-      province: addrProvince.trim(),
-      regency: addrRegency.trim(),
-      district: addrDistrict.trim(),
-      village: addrVillage.trim(),
-      street_address: addrStreet.trim(),
-      house_number: '',
-      landmark: addrLandmark.trim(),
-      latitude: addrLat,
-      longitude: addrLng,
-      is_primary: mustBeActive,
+    const payload: Omit<Address, 'id'> = {
+      recipient_name,
+      phone: cleanPhone,
+      province,
+      city,
+      district,
+      postal_code,
+      address_detail,
     };
+
     setSavingAddress(true);
     try {
       if (editingAddrId) {
-        await apiClient.updateAddress(editingAddrId, payload, accessToken);
+        await apiClient.updateAddress(editingAddrId, payload);
         setMsg('Alamat pengiriman berhasil diperbarui.');
       } else {
-        await apiClient.createAddress(payload, accessToken);
-        setMsg(
-          mustBeActive
-            ? 'Alamat baru ditambahkan dan langsung dijadikan alamat COD aktif.'
-            : 'Alamat cadangan baru berhasil ditambahkan.'
-        );
+        await apiClient.createAddress(payload);
+        setMsg('Alamat pengiriman baru berhasil disimpan.');
       }
       setShowAddAddr(false);
       setEditingAddrId(null);
       await onRefreshAuthAndData();
     } catch (err) {
       setErrMsg(
-        err instanceof ApiError ? err.message : 'Gagal menyimpan alamat.'
+        err instanceof ApiError
+          ? err.message
+          : translateSupabaseError(err, { fallback: 'Gagal menyimpan alamat.' })
       );
     } finally {
       setSavingAddress(false);
     }
   };
 
-  const handleSetActiveAddress = async (id: string) => {
-    if (settingActiveId) return;
+  const handleDeleteAddress = async (id: string) => {
+    if (deletingAddressId) return;
     setErrMsg(null);
     setMsg(null);
-    setSettingActiveId(id);
+    setDeletingAddressId(id);
     try {
-      const updated = await apiClient.setActiveAddress(id, addresses, accessToken);
+      await apiClient.deleteAddress(id);
+      setMsg('Alamat berhasil dihapus.');
+      if (editingAddrId === id) {
+        setShowAddAddr(false);
+        setEditingAddrId(null);
+      }
       await onRefreshAuthAndData();
-      setMsg(
-        `Alamat "${updated.label}" sekarang aktif dan akan digunakan otomatis saat checkout COD.`
-      );
     } catch (err) {
       setErrMsg(
-        err instanceof ApiError ? err.message : 'Gagal mengganti alamat aktif.'
+        err instanceof ApiError
+          ? err.message
+          : translateSupabaseError(err, { fallback: 'Gagal menghapus alamat.' })
       );
     } finally {
-      setSettingActiveId(null);
+      setDeletingAddressId(null);
     }
   };
-
-  const handleDeleteAddress = async (id: string) => {
-    setErrMsg(null);
-    setMsg(null);
-    try {
-      await apiClient.deleteAddress(id, accessToken);
-      setMsg('Alamat berhasil dihapus.');
-      await onRefreshAuthAndData();
-    } catch (err) {
-      setErrMsg(
-        err instanceof ApiError ? err.message : 'Gagal menghapus alamat.'
-      );
-    }
-  };
-
-  const handleDeleteAccount = async () => {
-    try {
-      await apiClient.deleteMe(accessToken);
-      if (IS_DEMO_MODE) {
-        setDemoRole('guest');
-      }
-      if (supabase) await supabase.auth.signOut();
-      setConfirmDeleteAccount(false);
-      await onRefreshAuthAndData();
-      onLoggedOut();
-    } catch (err) {
-      setErrMsg(
-        err instanceof ApiError ? err.message : 'Gagal menghapus akun.'
-      );
-    }
-  };
-
-  const isEditingLastPrimary =
-    editingAddrId !== null &&
-    addresses.length === 1 &&
-    addresses[0].id === editingAddrId;
-  const forcePrimaryCheckbox = addresses.length === 0 || isEditingLastPrimary;
 
   return (
     <div className="mx-auto max-w-5xl px-4 md:px-6 pt-[max(1rem,env(safe-area-inset-top))] md:pt-7 pb-[calc(78px+env(safe-area-inset-bottom,0px)+20px)] md:pb-12 space-y-4 sm:space-y-5">
-      {/* Header Profil Pembeli + Ikon Pengaturan */}
+      {/* Header Profil Pembeli + Pengaturan */}
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
           {profile && view === 'settings' && (
@@ -506,11 +477,11 @@ export const AccountPage: React.FC<AccountPageProps> = ({
           )}
           <div className="min-w-0">
             <h1 className="font-display text-[20px] font-bold text-zinc-900 leading-tight truncate">
-              {profile && view === 'settings' ? 'Pengaturan' : 'Profil Pembeli'}
+              {profile && view === 'settings' ? 'Pengaturan' : 'Akun Saya'}
             </h1>
             {profile && view === 'settings' && (
               <p className="text-[13px] text-zinc-500">
-                Kelola alamat pengiriman, notifikasi, dan privasi akun.
+                Kelola alamat pengiriman COD, notifikasi, dan keamanan akun.
               </p>
             )}
           </div>
@@ -557,10 +528,10 @@ export const AccountPage: React.FC<AccountPageProps> = ({
           </div>
           <div className="space-y-1.5">
             <h2 className="font-display text-[18px] font-bold text-zinc-900">
-              Daftar atau Masuk sebagai Pembeli
+              Masuk untuk Melanjutkan Belanja COD
             </h2>
             <p className="text-[13px] text-zinc-600 max-w-md mx-auto leading-relaxed">
-              Simpan alamat pengiriman Anda sekali saja agar checkout COD berikutnya lebih cepat.
+              Simpan alamat pengiriman Anda sekali saja agar checkout COD berikutnya lebih cepat dan riwayat pesanan tercatat aman.
             </p>
           </div>
           <button
@@ -575,7 +546,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
             className="btn-brand w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl px-6 text-[14px] font-semibold min-h-[48px] transition duration-150 active:scale-[0.99]"
           >
             <LogIn className="w-4 h-4" />
-            <span>Daftar / Masuk Akun</span>
+            <span>Masuk dengan Google / Email</span>
           </button>
         </div>
       ) : view === 'overview' ? (
@@ -585,14 +556,19 @@ export const AccountPage: React.FC<AccountPageProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-100 pb-4">
               <div className="flex items-center gap-3 min-w-0">
                 <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[var(--brand)] text-white font-display font-bold text-[16px]">
-                  {(profile.full_name || 'P').trim().charAt(0).toUpperCase()}
+                  {(profile.full_name || profile.email || 'P')
+                    .trim()
+                    .charAt(0)
+                    .toUpperCase()}
                 </div>
                 <div className="min-w-0">
-                  <p className="text-[12px] font-medium text-zinc-500 break-words">
-                    {profile.email}
-                  </p>
+                  {profile.email && (
+                    <p className="text-[12px] font-medium text-zinc-500 break-words">
+                      {profile.email}
+                    </p>
+                  )}
                   <h2 className="font-display text-[16px] font-bold text-zinc-900 mt-0.5 break-words">
-                    {profile.full_name || 'Profil Pembeli'}
+                    {profile.full_name || 'Pengguna Pasar Lokal'}
                   </h2>
                 </div>
               </div>
@@ -600,10 +576,15 @@ export const AccountPage: React.FC<AccountPageProps> = ({
               <button
                 type="button"
                 onClick={handleLogout}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-300 bg-white px-4 text-[13px] font-semibold text-zinc-700 hover:bg-stone-50 min-h-[44px] transition duration-150"
+                disabled={loggingOut}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-300 bg-white px-4 text-[13px] font-semibold text-zinc-700 hover:bg-stone-50 min-h-[44px] transition duration-150 disabled:opacity-60"
               >
-                <LogOut className="w-4 h-4" />
-                <span>Keluar</span>
+                {loggingOut ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <LogOut className="w-4 h-4" />
+                )}
+                <span>{loggingOut ? 'Keluar...' : 'Keluar'}</span>
               </button>
             </div>
 
@@ -613,13 +594,15 @@ export const AccountPage: React.FC<AccountPageProps> = ({
             >
               <div>
                 <label className="block text-[12px] font-semibold text-zinc-700 mb-1.5">
-                  Nama Lengkap
+                  Nama Lengkap *
                 </label>
                 <input
                   required
                   minLength={2}
+                  maxLength={100}
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
+                  placeholder="Nama lengkap Anda"
                   className="w-full h-11 rounded-xl border border-zinc-300 bg-white px-3.5 text-[14px] text-zinc-900 focus:border-[var(--brand)] focus:outline-none"
                 />
               </div>
@@ -628,9 +611,12 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                   Nomor WhatsApp
                 </label>
                 <input
+                  type="tel"
+                  inputMode="tel"
+                  maxLength={20}
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
-                  placeholder="0812..."
+                  placeholder="Contoh: 081234567890"
                   className="w-full h-11 rounded-xl border border-zinc-300 bg-white px-3.5 text-[14px] text-zinc-900 focus:border-[var(--brand)] focus:outline-none"
                 />
               </div>
@@ -638,21 +624,22 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                 <button
                   type="submit"
                   disabled={savingProfile}
-                  className="btn-brand w-full sm:w-auto rounded-xl px-6 text-[14px] font-semibold min-h-[48px] transition duration-150 active:scale-[0.99]"
+                  className="btn-brand w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl px-6 text-[14px] font-semibold min-h-[48px] transition duration-150 active:scale-[0.99] disabled:opacity-70"
                 >
-                  {savingProfile ? 'Menyimpan...' : 'Simpan Profil'}
+                  {savingProfile && <Loader2 className="w-4 h-4 animate-spin" />}
+                  <span>{savingProfile ? 'Menyimpan...' : 'Simpan Profil'}</span>
                 </button>
               </div>
             </form>
           </div>
 
-          {/* Ringkasan Alamat COD Aktif */}
+          {/* Ringkasan Alamat Pengiriman COD */}
           <div className="rounded-2xl bg-white border border-zinc-200/90 p-4 sm:p-5 space-y-3 shadow-card">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <MapPin className="w-4 h-4 text-brand-deep shrink-0" />
                 <h2 className="font-display text-[16px] font-semibold text-zinc-900">
-                  Alamat COD Aktif
+                  Alamat Pengiriman COD
                 </h2>
               </div>
               <button
@@ -661,22 +648,17 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                 className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--brand)]/25 bg-brand-soft hover:brightness-95 px-3 text-[12px] font-semibold text-brand-deep min-h-[44px] transition duration-150"
               >
                 <Settings className="w-3.5 h-3.5" />
-                <span>Ganti / Atur Alamat</span>
+                <span>Kelola Alamat</span>
               </button>
             </div>
 
-            {activeAddress ? (
+            {primaryAddress ? (
               <div className="rounded-xl border border-[var(--brand)]/35 bg-brand-soft/60 p-3.5 space-y-1">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-semibold text-[14px] text-zinc-900">
-                      {activeAddress.label}
-                    </span>
-                    <span className="inline-flex items-center gap-1 rounded-md bg-[var(--brand)] px-2 py-0.5 text-[11px] font-semibold text-white">
-                      <CheckCircle2 className="w-3 h-3" />
-                      <span>Aktif</span>
-                    </span>
-                  </div>
+                  <span className="inline-flex items-center gap-1 rounded-md bg-[var(--brand)] px-2 py-0.5 text-[11px] font-semibold text-white">
+                    <CheckCircle2 className="w-3 h-3" />
+                    <span>Alamat Utama</span>
+                  </span>
                   {addresses.length > 1 && (
                     <span className="text-[11px] font-medium text-brand-deep">
                       {addresses.length} alamat tersimpan
@@ -684,21 +666,21 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                   )}
                 </div>
 
-                <p className="text-[13px] font-semibold text-zinc-800">
-                  {activeAddress.recipient_name} · {activeAddress.phone}
+                <p className="text-[13px] font-semibold text-zinc-800 pt-0.5">
+                  {primaryAddress.recipient_name} · {primaryAddress.phone}
                 </p>
                 <p className="text-[13px] text-zinc-700 leading-snug line-clamp-2">
-                  {activeAddress.street_address}, {activeAddress.village},{' '}
-                  {activeAddress.district}, {activeAddress.regency},{' '}
-                  {activeAddress.province}
+                  {primaryAddress.address_detail}, Kec. {primaryAddress.district},{' '}
+                  {primaryAddress.city}, {primaryAddress.province}{' '}
+                  {primaryAddress.postal_code}
                 </p>
               </div>
             ) : (
               <div className="rounded-xl border border-amber-200 bg-amber-50 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="text-[13px] text-amber-950 space-y-0.5">
-                  <p className="font-semibold">Belum ada alamat COD tersimpan</p>
+                  <p className="font-semibold">Belum ada alamat tersimpan</p>
                   <p className="text-[12px] text-amber-800">
-                    Tambahkan alamat pengantaran di menu Pengaturan.
+                    Tambahkan alamat pengantaran agar checkout COD lebih cepat.
                   </p>
                 </div>
                 <button
@@ -710,7 +692,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                   className="btn-brand inline-flex items-center justify-center gap-1.5 rounded-xl px-4 text-[13px] font-semibold min-h-[48px] shrink-0"
                 >
                   <Plus className="w-4 h-4" />
-                  <span>Atur Alamat</span>
+                  <span>Tambah Alamat</span>
                 </button>
               </div>
             )}
@@ -736,12 +718,12 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                   </div>
                   <div className="min-w-0">
                     <p className="text-[14px] font-semibold text-zinc-900">
-                      Alamat Pengiriman COD
+                      Daftar Alamat Pengiriman
                     </p>
                     <p className="text-[12px] text-zinc-500 truncate">
                       {addresses.length > 0
-                        ? `${addresses.length} alamat · Aktif: ${activeAddress?.label || '-'}`
-                        : 'Tambah alamat utama untuk pengantaran COD'}
+                        ? `${addresses.length} alamat tersimpan (${primaryAddress?.city || '-'})`
+                        : 'Tambah alamat untuk pengantaran COD'}
                     </p>
                   </div>
                 </div>
@@ -762,7 +744,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                       Notifikasi Pesanan &amp; Obrolan
                     </p>
                     <p className="text-[12px] text-zinc-500 truncate">
-                      Atur izin pemberitahuan status kurir &amp; balasan penjual
+                      Atur izin pemberitahuan status kurir &amp; balasan admin
                     </p>
                   </div>
                 </div>
@@ -776,14 +758,14 @@ export const AccountPage: React.FC<AccountPageProps> = ({
               >
                 <div className="flex items-center gap-3.5 min-w-0">
                   <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-stone-100 text-zinc-700">
-                    <ShieldAlert className="w-4 h-4" />
+                    <ShieldCheck className="w-4 h-4" />
                   </div>
                   <div className="min-w-0">
                     <p className="text-[14px] font-semibold text-zinc-900">
-                      Privasi Lokasi &amp; Keamanan Akun
+                      Privasi &amp; Keamanan Akun
                     </p>
                     <p className="text-[12px] text-zinc-500 truncate">
-                      Kebijakan GPS dan opsi penghapusan akun
+                      Informasi perlindungan data pribadi dan sesi masuk
                     </p>
                   </div>
                 </div>
@@ -800,15 +782,17 @@ export const AccountPage: React.FC<AccountPageProps> = ({
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="space-y-1 min-w-0">
                 <h2 className="font-display text-[16px] font-semibold text-zinc-900">
-                  Alamat Pengiriman COD
+                  Daftar Alamat Pengiriman COD
                 </h2>
                 <p className="text-[13px] text-zinc-500 leading-relaxed">
-                  Alamat berlabel <strong className="text-brand-deep">Aktif</strong> otomatis digunakan saat checkout COD.
+                  Simpan alamat rumah, kantor, atau keluarga untuk mempercepat checkout COD.
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => (showAddAddr ? setShowAddAddr(false) : openNewAddressForm())}
+                onClick={() =>
+                  showAddAddr ? setShowAddAddr(false) : openNewAddressForm()
+                }
                 className="btn-brand inline-flex items-center gap-1.5 rounded-xl px-4 text-[13px] font-semibold min-h-[48px] transition duration-150 shrink-0"
               >
                 <Plus className="w-4 h-4" />
@@ -823,7 +807,9 @@ export const AccountPage: React.FC<AccountPageProps> = ({
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-1">
                   <p className="text-[14px] font-semibold text-zinc-900">
-                    {editingAddrId ? 'Ubah Alamat Tersimpan' : 'Tambah Alamat Pengiriman Baru'}
+                    {editingAddrId
+                      ? 'Ubah Alamat Tersimpan'
+                      : 'Tambah Alamat Pengiriman Baru'}
                   </p>
                   <button
                     type="button"
@@ -855,7 +841,9 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                       ) : (
                         <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
                       )}
-                      <span className="leading-relaxed break-words">{gpsFillMsg}</span>
+                      <span className="leading-relaxed break-words">
+                        {gpsFillMsg}
+                      </span>
                     </div>
                     {gpsFillStatus === 'warning' && gpsAlertInfo?.canRetry && (
                       <button
@@ -873,25 +861,15 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                   </div>
                 )}
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-                  <div>
-                    <label className="block text-[12px] font-semibold text-zinc-700 mb-1">
-                      Label Alamat *
-                    </label>
-                    <input
-                      required
-                      value={addrLabel}
-                      onChange={(e) => setAddrLabel(e.target.value)}
-                      placeholder="Rumah / Kantor"
-                      className="w-full h-11 rounded-xl border border-zinc-300 bg-white px-3 text-[14px] text-zinc-900 focus:border-[var(--brand)] focus:outline-none"
-                    />
-                  </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <div>
                     <label className="block text-[12px] font-semibold text-zinc-700 mb-1">
                       Nama Penerima *
                     </label>
                     <input
                       required
+                      minLength={2}
+                      maxLength={100}
                       value={addrRecipient}
                       onChange={(e) => setAddrRecipient(e.target.value)}
                       placeholder="Nama lengkap penerima"
@@ -904,94 +882,100 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                     </label>
                     <input
                       required
+                      type="tel"
+                      inputMode="tel"
+                      maxLength={20}
                       value={addrPhone}
                       onChange={(e) => setAddrPhone(e.target.value)}
-                      placeholder="0812..."
+                      placeholder="Contoh: 081234567890"
                       className="w-full h-11 rounded-xl border border-zinc-300 bg-white px-3 text-[14px] text-zinc-900 focus:border-[var(--brand)] focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[12px] font-semibold text-zinc-700 mb-1">
+                      Provinsi *
+                    </label>
+                    <input
+                      required
+                      value={addrProvince}
+                      onChange={(e) => setAddrProvince(e.target.value)}
+                      placeholder="Contoh: Jawa Barat"
+                      className="w-full h-11 rounded-xl border border-zinc-300 bg-white px-3 text-[14px] text-zinc-900 focus:border-[var(--brand)] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[12px] font-semibold text-zinc-700 mb-1">
+                      Kota / Kabupaten *
+                    </label>
+                    <input
+                      required
+                      value={addrCity}
+                      onChange={(e) => setAddrCity(e.target.value)}
+                      placeholder="Contoh: Kabupaten Garut"
+                      className="w-full h-11 rounded-xl border border-zinc-300 bg-white px-3 text-[14px] text-zinc-900 focus:border-[var(--brand)] focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[12px] font-semibold text-zinc-700 mb-1">
+                      Kecamatan *
+                    </label>
+                    <input
+                      required
+                      value={addrDistrict}
+                      onChange={(e) => setAddrDistrict(e.target.value)}
+                      placeholder="Contoh: Tarogong Kidul"
+                      className="w-full h-11 rounded-xl border border-zinc-300 bg-white px-3 text-[14px] text-zinc-900 focus:border-[var(--brand)] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[12px] font-semibold text-zinc-700 mb-1">
+                      Kode Pos *
+                    </label>
+                    <input
+                      required
+                      inputMode="numeric"
+                      maxLength={10}
+                      value={addrPostalCode}
+                      onChange={(e) =>
+                        setAddrPostalCode(e.target.value.replace(/[^\d]/g, ''))
+                      }
+                      placeholder="Contoh: 44151"
+                      className="w-full h-11 rounded-xl border border-zinc-300 bg-white px-3 text-[14px] text-zinc-900 tabular-nums focus:border-[var(--brand)] focus:outline-none"
                     />
                   </div>
                 </div>
 
-                <IndonesiaAddressFields
-                  compact
-                  province={addrProvince}
-                  regency={addrRegency}
-                  district={addrDistrict}
-                  village={addrVillage}
-                  streetAddress={addrStreet}
-                  storeRegencyHint={storeConfig.regency_name}
-                  onChange={(patch) => {
-                    if (patch.province !== undefined) setAddrProvince(patch.province);
-                    if (patch.regency !== undefined) setAddrRegency(patch.regency);
-                    if (patch.district !== undefined) setAddrDistrict(patch.district);
-                    if (patch.village !== undefined) setAddrVillage(patch.village);
-                    if (patch.streetAddress !== undefined)
-                      setAddrStreet(patch.streetAddress);
-                  }}
-                />
-                <input
-                  required
-                  value={addrLandmark}
-                  onChange={(e) => setAddrLandmark(e.target.value)}
-                  placeholder="Patokan Alamat * (misal: Sebelah apotek)"
-                  className="w-full h-11 rounded-xl border border-zinc-300 bg-white px-3 text-[14px] text-zinc-900 focus:border-[var(--brand)] focus:outline-none"
-                />
-
-                <MapPinPicker
-                  latitude={addrLat}
-                  longitude={addrLng}
-                  storeLat={storeConfig.latitude}
-                  storeLng={storeConfig.longitude}
-                  confirmed={addrPinConfirmed}
-                  autoDetectGps={false}
-                  autoConfirmOnGps
-                  onChangeCoords={(lat, lng) => {
-                    setAddrLat(lat);
-                    setAddrLng(lng);
-                    setAddrPinConfirmed(false);
-                  }}
-                  onConfirmCoords={() => setAddrPinConfirmed(true)}
-                  onAutoFillAddress={(resolved) => {
-                    if (resolved.province) setAddrProvince(resolved.province);
-                    if (resolved.regency) setAddrRegency(resolved.regency);
-                    if (resolved.district) setAddrDistrict(resolved.district);
-                    if (resolved.village) setAddrVillage(resolved.village);
-                    if (resolved.streetAddress) setAddrStreet(resolved.streetAddress);
-                    if (resolved.landmarkHint) {
-                      setAddrLandmark((prev) =>
-                        !prev.trim() || prev.trim().startsWith('Dekat ')
-                          ? resolved.landmarkHint
-                          : prev
-                      );
-                    }
-                  }}
-                />
-
-                <label className="flex items-start gap-2.5 rounded-xl border border-zinc-200 bg-white p-3 cursor-pointer min-h-[44px]">
-                  <input
-                    type="checkbox"
-                    checked={forcePrimaryCheckbox || addrMakeActive}
-                    disabled={forcePrimaryCheckbox}
-                    onChange={(e) => setAddrMakeActive(e.target.checked)}
-                    className="mt-0.5 h-5 w-5 rounded border-zinc-300 accent-[var(--brand)]"
+                <div>
+                  <label className="block text-[12px] font-semibold text-zinc-700 mb-1">
+                    Detail Alamat Lengkap *
+                  </label>
+                  <textarea
+                    required
+                    rows={3}
+                    value={addrDetail}
+                    onChange={(e) => setAddrDetail(e.target.value)}
+                    placeholder="Nama jalan, nomor rumah, RT/RW, kelurahan/desa, serta patokan rumah..."
+                    className="w-full rounded-xl border border-zinc-300 bg-white p-3 text-[14px] text-zinc-900 focus:border-[var(--brand)] focus:outline-none"
                   />
-                  <span className="text-[12px] text-zinc-700 leading-relaxed">
-                    <strong>Jadikan sebagai alamat aktif untuk checkout COD</strong>
-                    {forcePrimaryCheckbox && ' (otomatis aktif karena ini satu-satunya alamat)'}
-                  </span>
-                </label>
+                </div>
 
                 <div className="grid grid-cols-2 sm:flex gap-2.5 pt-1">
                   <button
                     type="submit"
                     disabled={savingAddress}
-                    className="btn-brand rounded-xl px-5 text-[14px] font-semibold min-h-[48px] disabled:opacity-70 transition duration-150"
+                    className="btn-brand inline-flex items-center justify-center gap-2 rounded-xl px-5 text-[14px] font-semibold min-h-[48px] disabled:opacity-70 transition duration-150"
                   >
-                    {savingAddress ? 'Menyimpan...' : 'Simpan Alamat'}
+                    {savingAddress && <Loader2 className="w-4 h-4 animate-spin" />}
+                    <span>{savingAddress ? 'Menyimpan...' : 'Simpan Alamat'}</span>
                   </button>
                   <button
                     type="button"
-                    onClick={() => setShowAddAddr(false)}
+                    onClick={() => {
+                      setShowAddAddr(false);
+                      setEditingAddrId(null);
+                    }}
                     className="rounded-xl border border-zinc-300 bg-white px-5 text-[14px] font-semibold text-zinc-700 hover:bg-stone-50 min-h-[48px]"
                   >
                     Batal
@@ -1000,21 +984,21 @@ export const AccountPage: React.FC<AccountPageProps> = ({
               </form>
             )}
 
-            {sortedAddresses.length === 0 ? (
+            {addresses.length === 0 ? (
               <p className="text-[13px] text-zinc-500">
-                Belum ada alamat tersimpan. Klik <strong>Tambah Alamat Baru</strong> untuk mengatur alamat COD.
+                Belum ada alamat tersimpan. Klik <strong>Tambah Alamat Baru</strong>{' '}
+                untuk mengatur alamat pengantaran COD Anda.
               </p>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                {sortedAddresses.map((a) => {
-                  const isActive = activeAddress ? a.id === activeAddress.id : a.is_primary;
-                  const isSwitchingThis = settingActiveId === a.id;
-
+                {addresses.map((a, idx) => {
+                  const isFirst = idx === 0;
+                  const isDeletingThis = deletingAddressId === a.id;
                   return (
                     <div
                       key={a.id}
                       className={`flex flex-col justify-between gap-3 rounded-2xl p-4 text-[13px] transition-colors ${
-                        isActive
+                        isFirst
                           ? 'border-2 border-[var(--brand)] bg-brand-soft/60'
                           : 'border border-zinc-200 bg-white'
                       }`}
@@ -1024,73 +1008,51 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                           <div className="flex items-center gap-1.5 font-semibold text-[14px] text-zinc-900">
                             <MapPin
                               className={`w-4 h-4 shrink-0 ${
-                                isActive ? 'text-brand-deep' : 'text-zinc-500'
+                                isFirst ? 'text-brand-deep' : 'text-zinc-500'
                               }`}
                             />
-                            <span>{a.label}</span>
+                            <span className="truncate">{a.recipient_name}</span>
                           </div>
-                          {isActive ? (
+                          {isFirst && (
                             <span className="inline-flex items-center gap-1 rounded-md bg-[var(--brand)] px-2 py-0.5 text-[11px] font-semibold text-white">
                               <CheckCircle2 className="w-3 h-3" />
-                              <span>Aktif</span>
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center rounded-md bg-stone-100 border border-zinc-200 px-2 py-0.5 text-[11px] font-semibold text-zinc-600">
-                              Cadangan
+                              <span>Alamat Utama</span>
                             </span>
                           )}
                         </div>
 
-                        <p className="text-zinc-800 font-semibold">
-                          {a.recipient_name} · {a.phone}
-                        </p>
+                        <p className="text-zinc-800 font-semibold">{a.phone}</p>
                         <p className="text-zinc-600 leading-relaxed">
-                          {a.street_address}, {a.village}, {a.district},{' '}
-                          {a.regency}, {a.province}
+                          {a.address_detail}
                         </p>
-                        {a.landmark && (
-                          <p className="text-[12px] text-zinc-500">Patokan: {a.landmark}</p>
-                        )}
+                        <p className="text-[12px] text-zinc-500">
+                          Kec. {a.district}, {a.city}, {a.province} {a.postal_code}
+                        </p>
                       </div>
 
-                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-zinc-200/70">
-                        <div>
-                          {!isActive && (
-                            <button
-                              type="button"
-                              disabled={Boolean(settingActiveId)}
-                              onClick={() => void handleSetActiveAddress(a.id)}
-                              className="btn-brand inline-flex items-center gap-1.5 rounded-xl px-3.5 text-[12px] font-semibold min-h-[44px] disabled:opacity-60 transition duration-150"
-                            >
-                              {isSwitchingThis ? (
-                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                              ) : (
-                                <Check className="w-3.5 h-3.5" />
-                              )}
-                              <span>
-                                {isSwitchingThis ? 'Mengaktifkan...' : 'Jadikan Aktif'}
-                              </span>
-                            </button>
+                      <div className="flex items-center justify-end gap-2 pt-2.5 border-t border-zinc-200/70">
+                        <button
+                          type="button"
+                          onClick={() => openEditAddress(a)}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-300 bg-white px-3.5 text-[12px] font-semibold text-zinc-700 hover:bg-stone-50 min-h-[44px]"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                          <span>Ubah</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isDeletingThis}
+                          onClick={() => void handleDeleteAddress(a.id)}
+                          aria-label={`Hapus alamat ${a.recipient_name}`}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 text-[12px] font-semibold text-rose-700 hover:bg-rose-100 min-h-[44px] disabled:opacity-60"
+                        >
+                          {isDeletingThis ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Trash2 className="w-3.5 h-3.5" />
                           )}
-                        </div>
-
-                        <div className="flex items-center gap-2 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => openEditAddress(a)}
-                            className="rounded-xl border border-zinc-300 bg-white px-3.5 text-[12px] font-semibold text-zinc-700 hover:bg-stone-50 min-h-[44px]"
-                          >
-                            Ubah
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteAddress(a.id)}
-                            aria-label={`Hapus alamat ${a.label}`}
-                            className="flex h-11 w-11 items-center justify-center rounded-xl text-rose-700 hover:bg-rose-50"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </div>
+                          <span>{isDeletingThis ? 'Menghapus...' : 'Hapus'}</span>
+                        </button>
                       </div>
                     </div>
                   );
@@ -1099,7 +1061,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
             )}
           </div>
 
-          {/* 2. Pengaturan Notifikasi & Privasi Lokasi */}
+          {/* 2. Pengaturan Notifikasi & Privasi Keamanan Akun */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
             <NotificationPermissionControl
               role="buyer"
@@ -1110,44 +1072,15 @@ export const AccountPage: React.FC<AccountPageProps> = ({
 
             <div className="rounded-2xl bg-white border border-zinc-200/90 p-4 sm:p-5 space-y-3.5 shadow-card">
               <div className="flex items-center gap-2 text-[15px] font-semibold text-zinc-900">
-                <ShieldAlert className="w-4 h-4 text-zinc-700 shrink-0" />
-                <span>Privasi Lokasi &amp; Hapus Akun</span>
+                <ShieldCheck className="w-4 h-4 text-brand-deep shrink-0" />
+                <span>Privasi &amp; Keamanan Akun</span>
               </div>
               <p className="text-[13px] text-zinc-600 leading-relaxed">
-                GPS hanya digunakan untuk mendeteksi alamat pengantaran dan menghitung ongkir COD. Anda dapat menghapus profil serta semua alamat kapan saja.
+                Akun Anda terlindungi oleh autentikasi tanpa kata sandi dan aturan akses data tingkat baris di server. Data alamat dan profil hanya dapat dilihat serta diubah oleh akun Anda sendiri.
               </p>
-
-              {!confirmDeleteAccount ? (
-                <button
-                  type="button"
-                  onClick={() => setConfirmDeleteAccount(true)}
-                  className="w-full sm:w-auto rounded-xl border border-rose-200 bg-rose-50 px-5 text-[13px] font-semibold text-rose-700 hover:bg-rose-100 min-h-[48px] transition duration-150"
-                >
-                  Hapus Profil &amp; Semua Alamat
-                </button>
-              ) : (
-                <div className="rounded-xl bg-rose-50 border border-rose-200 p-4 space-y-3">
-                  <p className="text-[13px] font-bold text-rose-900">
-                    Yakin menghapus semua alamat tersimpan dan menganonimkan profil akun Anda?
-                  </p>
-                  <div className="flex flex-wrap gap-2.5">
-                    <button
-                      type="button"
-                      onClick={handleDeleteAccount}
-                      className="rounded-xl bg-rose-700 hover:bg-rose-800 px-4 text-[13px] font-semibold text-white min-h-[48px]"
-                    >
-                      Ya, Hapus Data
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setConfirmDeleteAccount(false)}
-                      className="rounded-xl bg-white border border-zinc-300 px-4 text-[13px] font-semibold text-zinc-700 min-h-[48px]"
-                    >
-                      Batal
-                    </button>
-                  </div>
-                </div>
-              )}
+              <p className="text-[12px] text-zinc-500 leading-relaxed">
+                Izin GPS hanya dipakai atas permintaan Anda untuk mengisi provinsi, kota/kabupaten, dan kecamatan secara cepat.
+              </p>
             </div>
           </div>
         </div>
