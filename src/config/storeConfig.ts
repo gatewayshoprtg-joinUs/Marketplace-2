@@ -1,3 +1,5 @@
+import { isSupabaseConfigured, supabase } from '../lib/supabase';
+
 // Konfigurasi default tampilan toko dan basis URL foto produk/ulasan.
 
 export interface StoreAppearanceConfig {
@@ -24,24 +26,21 @@ export const defaultStoreConfig: StoreAppearanceConfig = {
     'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
 };
 
+const SUPABASE_URL_CLEAN = (import.meta.env.VITE_SUPABASE_URL || '')
+  .trim()
+  .replace(/\/+$/, '');
+const ENV_IMAGE_BASE_URL = (import.meta.env.VITE_IMAGE_BASE_URL || '')
+  .trim()
+  .replace(/\/+$/, '');
+
 /**
- * Satu variabel basis URL gambar untuk menggabungkan kolom path (`image_paths`) dari Supabase
- * menjadi URL foto utuh (Cloudflare R2 / CDN akan diarahkan ke variabel ini).
+ * Basis URL publik bucket `images` di Supabase Storage (atau CDN custom via VITE_IMAGE_BASE_URL).
  */
-export const IMAGE_BASE_URL = (
-  import.meta.env.VITE_IMAGE_BASE_URL ||
-  'https://cymrdsmgbzvvajfsnjcc.supabase.co/storage/v1/object/public/images'
-).replace(/\/+$/, '');
-
-// Cache preview sementara di memori untuk file yang baru diunggah via uploadImage(file) sebelum R2 terhubung
-const tempImagePreviewMap = new Map<string, string>();
-
-export function registerTempImagePreview(relativePath: string, previewUrl: string): void {
-  const clean = normalizeRelativePath(relativePath);
-  if (clean && previewUrl) {
-    tempImagePreviewMap.set(clean, previewUrl);
-  }
-}
+export const IMAGE_BASE_URL =
+  ENV_IMAGE_BASE_URL ||
+  (SUPABASE_URL_CLEAN
+    ? `${SUPABASE_URL_CLEAN}/storage/v1/object/public/images`
+    : '');
 
 export function normalizeRelativePath(rawPath?: string | null): string {
   const trimmed = (rawPath || '').trim();
@@ -50,49 +49,45 @@ export function normalizeRelativePath(rawPath?: string | null): string {
 }
 
 /**
- * Mengubah URL foto (jika berasal dari IMAGE_BASE_URL) atau blob preview menjadi PATH relatif saja
- * untuk disimpan di database Supabase (`image_paths`).
+ * Mengubah URL foto dari Supabase Storage / IMAGE_BASE_URL menjadi PATH relatif
+ * untuk disimpan di database (`image_paths`).
  */
 export function toRelativeImagePath(input?: string | null): string {
   const trimmed = (input || '').trim();
   if (!trimmed) return '';
-  if (
-    /^(javascript|vbscript|data):/i.test(trimmed) ||
-    trimmed.startsWith('blob:')
-  ) {
-    for (const [relPath, previewUrl] of tempImagePreviewMap.entries()) {
-      if (previewUrl === trimmed) return relPath;
-    }
+  if (/^(javascript|vbscript|data|blob):/i.test(trimmed)) {
     return '';
   }
   if (IMAGE_BASE_URL && trimmed.startsWith(`${IMAGE_BASE_URL}/`)) {
     return trimmed.slice(IMAGE_BASE_URL.length + 1).replace(/^\/+/, '');
   }
+  const storageMarker = '/storage/v1/object/public/images/';
+  const markerIdx = trimmed.indexOf(storageMarker);
+  if (markerIdx !== -1) {
+    return trimmed.slice(markerIdx + storageMarker.length).replace(/^\/+/, '');
+  }
   return trimmed.replace(/^\/+/, '');
 }
 
 /**
- * Menggabungkan PATH relatif dari database dengan IMAGE_BASE_URL menjadi URL foto aman untuk tag <img>.
+ * Menggabungkan PATH relatif dari database dengan Supabase Storage `getPublicUrl`
+ * (atau `VITE_IMAGE_BASE_URL` bila disetel) menjadi URL foto permanen untuk tag <img>.
  */
 export function resolveImageUrl(pathOrUrl?: string | null): string {
   const trimmed = (pathOrUrl || '').trim();
   if (!trimmed) return '';
 
-  // Tolak protokol berbahaya selain gambar standar
-  if (/^(javascript|vbscript):/i.test(trimmed)) return '';
-  if (trimmed.startsWith('data:') && !/^data:image\/(png|jpeg|jpg|webp|gif);/i.test(trimmed)) {
+  // Tolak protokol berbahaya dan URL blob lokal sementara
+  if (/^(javascript|vbscript|blob):/i.test(trimmed)) return '';
+  if (
+    trimmed.startsWith('data:') &&
+    !/^data:image\/(png|jpeg|jpg|webp|gif);/i.test(trimmed)
+  ) {
     return '';
-  }
-
-  const normalizedRel = normalizeRelativePath(trimmed);
-  const inMemoryPreview = tempImagePreviewMap.get(normalizedRel);
-  if (inMemoryPreview) {
-    return inMemoryPreview;
   }
 
   if (
     /^https?:\/\//i.test(trimmed) ||
-    trimmed.startsWith('blob:') ||
     trimmed.startsWith('data:image/') ||
     trimmed.startsWith('/assets/') ||
     trimmed.startsWith('/src/assets/')
@@ -100,5 +95,17 @@ export function resolveImageUrl(pathOrUrl?: string | null): string {
     return trimmed;
   }
 
-  return `${IMAGE_BASE_URL}/${normalizedRel}`;
+  const normalizedRel = normalizeRelativePath(trimmed);
+  if (!normalizedRel) return '';
+
+  if (ENV_IMAGE_BASE_URL) {
+    return `${ENV_IMAGE_BASE_URL}/${normalizedRel}`;
+  }
+
+  if (isSupabaseConfigured) {
+    const { data } = supabase.storage.from('images').getPublicUrl(normalizedRel);
+    return data.publicUrl || '';
+  }
+
+  return IMAGE_BASE_URL ? `${IMAGE_BASE_URL}/${normalizedRel}` : '';
 }

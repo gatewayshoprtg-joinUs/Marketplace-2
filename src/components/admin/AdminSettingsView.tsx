@@ -337,7 +337,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
                   }`}
                 >
                   <Upload className="w-3.5 h-3.5" />
-                  <span>{compressingLogo ? 'Mengompres...' : 'Unggah Logo'}</span>
+                  <span>{compressingLogo ? 'Mengunggah...' : 'Unggah Logo'}</span>
                   <input
                     type="file"
                     accept="image/*"

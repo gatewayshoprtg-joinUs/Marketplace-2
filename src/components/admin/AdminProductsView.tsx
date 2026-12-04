@@ -931,7 +931,7 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
                       <Upload className="w-3.5 h-3.5" />
                       <span>
                         {compressingImg
-                          ? 'Mengompres foto...'
+                          ? 'Mengunggah foto...'
                           : 'Unggah dari Perangkat'}
                       </span>
                       <input

@@ -1,10 +1,17 @@
 import imageCompression, { Options as CompressionOptions } from 'browser-image-compression';
-import { registerTempImagePreview, resolveImageUrl } from '../config/storeConfig';
+import {
+  isSupabaseConfigured,
+  supabase,
+  translateSupabaseError,
+} from '../lib/supabase';
+import { resolveImageUrl, toRelativeImagePath } from '../config/storeConfig';
 
 export type ImageUploadErrorCode =
   | 'INVALID_FILE'
   | 'FILE_TOO_LARGE'
-  | 'COMPRESSION_FAILED';
+  | 'COMPRESSION_FAILED'
+  | 'UNAUTHORIZED'
+  | 'UPLOAD_FAILED';
 
 export class ImageUploadError extends Error {
   code: ImageUploadErrorCode;
@@ -27,22 +34,23 @@ export interface UploadImageOptions {
   maxDimension?: number;
   /** Kualitas awal kompresi 0..1 (default: 0.82) */
   initialQuality?: number;
-  /** Prefix folder path relatif (default: 'uploads') */
+  /** Prefix folder path relatif di bucket `images` (default: 'uploads') */
   folder?: string;
   /** Callback progres kompresi 0..100 */
   onProgress?: (percent: number) => void;
 }
 
 export interface UploadedImageDetail {
-  /** Path relatif saja untuk disimpan di database Supabase (`image_paths`), misal `uploads/173...-abcd.webp` */
+  /** Path relatif di bucket `images` Supabase Storage, misal `products/173...-abcd1234.webp` */
   path: string;
-  /** URL pratinjau utuh hasil resolve (blob lokal sementara atau IMAGE_BASE_URL + path) */
+  /** URL publik permanen dari `supabase.storage.from('images').getPublicUrl()` */
   url: string;
   mimeType: string;
   originalSizeBytes: number;
   compressedSizeBytes: number;
 }
 
+const STORAGE_BUCKET = 'images';
 const MAX_HARD_LIMIT_KB = 300;
 const DEFAULT_TARGET_KB = 260;
 const ALLOWED_IMAGE_EXTENSIONS = /\.(jpe?g|png|webp|gif|bmp|heic|heif|avif)$/i;
@@ -58,6 +66,18 @@ function getPreferredOutputMime(): 'image/webp' | 'image/jpeg' {
   } catch {
     return 'image/jpeg';
   }
+}
+
+function generateUniqueSuffix(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID().replace(/-/g, '').slice(0, 12);
+  }
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    const bytes = new Uint8Array(6);
+    crypto.getRandomValues(bytes);
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  }
+  return Date.now().toString(36);
 }
 
 function validateImageFile(file: File, maxRawBytes: number): void {
@@ -104,54 +124,46 @@ async function canvasFallbackCompressFile(
   quality: number,
   mimeType: 'image/webp' | 'image/jpeg'
 ): Promise<File> {
-  return new Promise((resolve, reject) => {
-    const objectUrl = URL.createObjectURL(file);
-    const img = new Image();
-    img.onerror = () => {
-      URL.revokeObjectURL(objectUrl);
-      reject(new Error('Format gambar tidak valid.'));
-    };
-    img.onload = () => {
-      URL.revokeObjectURL(objectUrl);
-      let width = img.naturalWidth || img.width;
-      let height = img.naturalHeight || img.height;
-      if (width > maxDimension || height > maxDimension) {
-        if (width >= height) {
-          height = Math.max(1, Math.round((height * maxDimension) / width));
-          width = maxDimension;
-        } else {
-          width = Math.max(1, Math.round((width * maxDimension) / height));
-          height = maxDimension;
-        }
+  if (typeof createImageBitmap !== 'function') {
+    throw new Error('Browser tidak mendukung pemrosesan gambar langsung.');
+  }
+  const bitmap = await createImageBitmap(file);
+  try {
+    let width = bitmap.width;
+    let height = bitmap.height;
+    if (width > maxDimension || height > maxDimension) {
+      if (width >= height) {
+        height = Math.max(1, Math.round((height * maxDimension) / width));
+        width = maxDimension;
+      } else {
+        width = Math.max(1, Math.round((width * maxDimension) / height));
+        height = maxDimension;
       }
-      const canvas = document.createElement('canvas');
-      canvas.width = width;
-      canvas.height = height;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) {
-        reject(new Error('Canvas tidak tersedia.'));
-        return;
-      }
-      if (mimeType === 'image/jpeg') {
-        ctx.fillStyle = '#FFFFFF';
-        ctx.fillRect(0, 0, width, height);
-      }
-      ctx.drawImage(img, 0, 0, width, height);
-      canvas.toBlob(
-        (blob) => {
-          if (!blob) {
-            reject(new Error('Gagal mengompresi gambar.'));
-            return;
-          }
-          const ext = mimeType === 'image/webp' ? 'webp' : 'jpg';
-          resolve(new File([blob], `compressed.${ext}`, { type: mimeType }));
-        },
-        mimeType,
-        quality
-      );
-    };
-    img.src = objectUrl;
-  });
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      throw new Error('Canvas tidak tersedia.');
+    }
+    if (mimeType === 'image/jpeg') {
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, width, height);
+    }
+    ctx.drawImage(bitmap, 0, 0, width, height);
+
+    const blob = await new Promise<Blob | null>((resolve) => {
+      canvas.toBlob(resolve, mimeType, quality);
+    });
+    if (!blob) {
+      throw new Error('Gagal mengompresi gambar.');
+    }
+    const ext = mimeType === 'image/webp' ? 'webp' : 'jpg';
+    return new File([blob], `compressed.${ext}`, { type: mimeType });
+  } finally {
+    bitmap.close();
+  }
 }
 
 /**
@@ -228,8 +240,8 @@ export async function compressImageMax300KB(
 }
 
 /**
- * Mengompresi foto di perangkat ke maksimal 300 KB lalu mengembalikan PATH relatif sementara
- * (pengunggahan nyata ke Cloudflare R2 akan dihubungkan kemudian).
+ * Mengompresi foto lalu mengunggahnya ke Supabase Storage bucket `images`
+ * dan mengembalikan path relatif permanen.
  */
 export async function uploadImage(
   file: File,
@@ -243,20 +255,54 @@ export async function uploadImageDetailed(
   file: File,
   options: UploadImageOptions = {}
 ): Promise<UploadedImageDetail> {
-  const compressedFile = await compressImageMax300KB(file, options);
-  const ext = compressedFile.type === 'image/webp' ? 'webp' : 'jpg';
-  const cleanFolder = (options.folder || 'uploads').replace(/^\/+|\/+$/g, '');
-  const randomSuffix = Math.random().toString(36).slice(2, 8);
-  const relativePath = `${cleanFolder}/${Date.now()}-${randomSuffix}.${ext}`;
-
-  if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
-    const objectUrl = URL.createObjectURL(compressedFile);
-    registerTempImagePreview(relativePath, objectUrl);
+  if (!isSupabaseConfigured) {
+    throw new ImageUploadError(
+      'UPLOAD_FAILED',
+      'Konfigurasi Supabase belum lengkap. Pastikan VITE_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY tersedia.'
+    );
   }
 
+  const { data: authData, error: authError } = await supabase.auth.getUser();
+  if (authError || !authData.user) {
+    throw new ImageUploadError(
+      'UNAUTHORIZED',
+      'Silakan masuk terlebih dahulu sebelum mengunggah foto.'
+    );
+  }
+
+  const compressedFile = await compressImageMax300KB(file, options);
+  const ext = compressedFile.type === 'image/webp' ? 'webp' : 'jpg';
+  const cleanFolder = (options.folder || 'uploads')
+    .replace(/[^a-zA-Z0-9/_-]/g, '')
+    .replace(/^\/+|\/+$/g, '') || 'uploads';
+  const relativePath = `${cleanFolder}/${Date.now()}-${generateUniqueSuffix()}.${ext}`;
+
+  const { data: uploadData, error: uploadError } = await supabase.storage
+    .from(STORAGE_BUCKET)
+    .upload(relativePath, compressedFile, {
+      contentType: compressedFile.type || 'image/webp',
+      cacheControl: '31536000',
+      upsert: false,
+    });
+
+  if (uploadError || !uploadData?.path) {
+    throw new ImageUploadError(
+      'UPLOAD_FAILED',
+      translateSupabaseError(uploadError, {
+        fallback: 'Gagal mengunggah foto ke Supabase Storage.',
+      })
+    );
+  }
+
+  const storedPath = uploadData.path;
+  const { data: publicData } = supabase.storage
+    .from(STORAGE_BUCKET)
+    .getPublicUrl(storedPath);
+  const publicUrl = publicData.publicUrl || resolveImageUrl(storedPath);
+
   return {
-    path: relativePath,
-    url: resolveImageUrl(relativePath),
+    path: storedPath,
+    url: publicUrl,
     mimeType: compressedFile.type || 'image/webp',
     originalSizeBytes: file.size,
     compressedSizeBytes: compressedFile.size,
@@ -264,7 +310,7 @@ export async function uploadImageDetailed(
 }
 
 /**
- * Wrapper khusus upload foto ulasan (mengembalikan relative path + preview url).
+ * Wrapper khusus upload foto ulasan ke folder `reviews/` pada bucket `images`.
  */
 export async function uploadReviewImage(
   file: File,
@@ -277,4 +323,22 @@ export async function uploadReviewImage(
     folder: 'reviews',
     ...options,
   });
+}
+
+/**
+ * Menghapus file gambar di bucket `images` Supabase Storage (opsional).
+ */
+export async function deleteUploadedImage(pathOrUrl: string): Promise<void> {
+  if (!isSupabaseConfigured) return;
+  const relPath = toRelativeImagePath(pathOrUrl);
+  if (!relPath) return;
+  const { error } = await supabase.storage.from(STORAGE_BUCKET).remove([relPath]);
+  if (error) {
+    throw new ImageUploadError(
+      'UPLOAD_FAILED',
+      translateSupabaseError(error, {
+        fallback: 'Gagal menghapus foto dari Supabase Storage.',
+      })
+    );
+  }
 }
