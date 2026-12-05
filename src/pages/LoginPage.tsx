@@ -18,6 +18,8 @@ import { StoreLogo } from '../components/StoreLogo';
 interface LoginPageProps {
   storeConfig: PublicStoreConfig;
   redirectedFromCheckout?: boolean;
+  initialError?: string | null;
+  onClearInitialError?: () => void;
   onBack?: () => void;
   backLabel?: string;
   onLoginSuccess: () => Promise<void>;
@@ -52,6 +54,8 @@ const GoogleIcon: React.FC = () => (
 export const LoginPage: React.FC<LoginPageProps> = ({
   storeConfig,
   redirectedFromCheckout = false,
+  initialError = null,
+  onClearInitialError,
   onBack,
   backLabel = 'Kembali ke Toko',
   onLoginSuccess,
@@ -66,9 +70,15 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   const [loading, setLoading] = useState(false);
   const [resending, setResending] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(initialError);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
   const [legalModal, setLegalModal] = useState<'terms' | 'privacy' | null>(null);
+
+  useEffect(() => {
+    if (initialError) {
+      setErrorMsg(initialError);
+    }
+  }, [initialError]);
 
   useEffect(() => {
     if (resendCooldown <= 0) return;
@@ -81,11 +91,12 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   const handleGoogleLogin = async () => {
     if (googleLoading || loading) return;
     setErrorMsg(null);
+    onClearInitialError?.();
     setInfoMsg(null);
 
     setGoogleLoading(true);
     try {
-      const { error } = await supabase.auth.signInWithOAuth({
+      const { data, error } = await supabase.auth.signInWithOAuth({
         provider: 'google',
         options: { redirectTo: window.location.origin },
       });
@@ -95,6 +106,11 @@ export const LoginPage: React.FC<LoginPageProps> = ({
             fallback: 'Gagal memulai login dengan Google. Silakan coba lagi.',
           })
         );
+        setGoogleLoading(false);
+        return;
+      }
+      if (!data?.url) {
+        setGoogleLoading(false);
       }
     } catch (err) {
       setErrorMsg(
@@ -102,7 +118,6 @@ export const LoginPage: React.FC<LoginPageProps> = ({
           fallback: 'Terjadi kesalahan saat menghubungkan ke Google.',
         })
       );
-    } finally {
       setGoogleLoading(false);
     }
   };
@@ -111,6 +126,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     e.preventDefault();
     if (loading || googleLoading) return;
     setErrorMsg(null);
+    onClearInitialError?.();
     setInfoMsg(null);
 
     const cleanEmail = email.trim().toLowerCase();
@@ -125,6 +141,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
         email: cleanEmail,
         options: {
           shouldCreateUser: true,
+          emailRedirectTo: window.location.origin,
         },
       });
       if (error) {
@@ -169,6 +186,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
         email: cleanEmail,
         options: {
           shouldCreateUser: true,
+          emailRedirectTo: window.location.origin,
         },
       });
       if (error) {

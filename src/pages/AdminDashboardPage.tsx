@@ -248,9 +248,9 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
             stockFilter: productQueryRef.current.stockFilter,
             search: productQueryRef.current.search,
           }),
-          apiClient.adminListVenues(),
-          apiClient.adminListCategories(),
-          apiClient.adminGetStoreSettings(),
+          apiClient.adminListVenues(manual),
+          apiClient.adminListCategories(manual),
+          apiClient.adminGetStoreSettings(manual),
           minSpinPromise,
         ]);
         if (seq !== loadSeqRef.current) return;
@@ -439,9 +439,13 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
 
   // Sinkronisasi transaksi latar belakang & notifikasi di luar aplikasi untuk Penjual
   useEffect(() => {
-    if (!profile || profile.role !== 'admin') return;
+    if (!profile?.id || profile.role !== 'admin') return;
+    let lastVisibleSync = Date.now();
 
-    const triggerBackgroundSync = () => {
+    const triggerBackgroundSync = (force = false) => {
+      const now = Date.now();
+      if (!force && now - lastVisibleSync < 15_000) return;
+      lastVisibleSync = now;
       void loadAdminData({ silent: true });
       void syncAndNotifyUnreadChats(
         'admin',
@@ -452,24 +456,25 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
 
     const unsubTx = subscribeTransactionSync((ev) => {
       if (ev.roleTarget === 'buyer') return;
-      triggerBackgroundSync();
+      triggerBackgroundSync(true);
     });
 
     const onVisible = () => {
       if (document.visibilityState === 'visible') {
-        triggerBackgroundSync();
+        triggerBackgroundSync(false);
       }
     };
+    const onOnline = () => triggerBackgroundSync(false);
 
-    window.addEventListener('online', triggerBackgroundSync);
+    window.addEventListener('online', onOnline);
     document.addEventListener('visibilitychange', onVisible);
 
     return () => {
       unsubTx();
-      window.removeEventListener('online', triggerBackgroundSync);
+      window.removeEventListener('online', onOnline);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [profile, loadAdminData]);
+  }, [profile?.id, profile?.role, loadAdminData]);
 
   // Tangani klik notifikasi OS untuk Penjual
   useEffect(() => {
@@ -542,7 +547,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
         navigator.serviceWorker.removeEventListener('message', onSwMessage);
       }
     };
-  }, [profile]);
+  }, [profile?.id, profile?.role]);
 
   if (!profile || profile.role !== 'admin') {
     return (
@@ -581,8 +586,36 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
         trackingNumber
       );
       setOrders((prev) => prev.map((o) => (o.id === orderId ? updated : o)));
-      await loadAdminData();
-      await onDataUpdated();
+      const [sumRes, ordPageRes] = await Promise.all([
+        apiClient.adminDashboard(),
+        apiClient.adminListOrdersPage({
+          page: 0,
+          pageSize: 25,
+          status: orderQueryRef.current.status,
+          search: orderQueryRef.current.search,
+        }),
+      ]);
+      setSummary(sumRes);
+      setOrders(ordPageRes.items);
+      setOrdersPage(ordPageRes.page);
+      setOrdersTotal(ordPageRes.total);
+      setOrdersHasMore(ordPageRes.hasMore);
+      if (status === 'dibatalkan') {
+        const prodRes = await apiClient.adminListProductsPage({
+          page: 0,
+          pageSize: 24,
+          venueSlug: productQueryRef.current.venueSlug,
+          categoryId: productQueryRef.current.categoryId,
+          stockFilter: productQueryRef.current.stockFilter,
+          search: productQueryRef.current.search,
+        });
+        setProducts(prodRes.items);
+        setProductsPage(prodRes.page);
+        setProductsTotal(prodRes.total);
+        setProductsHasMore(prodRes.hasMore);
+        await onDataUpdated();
+      }
+      setLastUpdated(new Date());
       setFeedback(
         `Pesanan ${updated.order_number} diperbarui menjadi ${ORDER_STATUS_META[status].label}.`
       );

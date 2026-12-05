@@ -151,7 +151,7 @@ const ORDER_ADMIN_COLS =
 const REVIEW_COLS =
   'id,product_id,order_id,buyer_id,reviewer_name,rating,comment,image_paths,verified_purchase,created_at,updated_at';
 
-// === Cache Memori Sesi (TTL 60 detik, khusus bacaan publik ringan) ===
+// === Cache Memori Sesi (TTL 60 detik) + Deduplikasi Request In-Flight ===
 interface MemoryCacheEntry<T> {
   value: T;
   expiresAt: number;
@@ -159,7 +159,25 @@ interface MemoryCacheEntry<T> {
 
 let storeSettingsCache: MemoryCacheEntry<StoreSettingsAdmin> | null = null;
 let venuesCache: MemoryCacheEntry<ShoppingVenue[]> | null = null;
+let adminVenuesCache: MemoryCacheEntry<ShoppingVenue[]> | null = null;
 let categoriesCache: MemoryCacheEntry<Category[]> | null = null;
+let adminCategoriesCache: MemoryCacheEntry<Category[]> | null = null;
+const inflightRequests = new Map<string, Promise<unknown>>();
+
+function dedupeInflight<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const existing = inflightRequests.get(key) as Promise<T> | undefined;
+  if (existing) return existing;
+
+  const promise = Promise.resolve()
+    .then(fn)
+    .finally(() => {
+      if (inflightRequests.get(key) === promise) {
+        inflightRequests.delete(key);
+      }
+    });
+  inflightRequests.set(key, promise);
+  return promise;
+}
 
 function readCache<T>(entry: MemoryCacheEntry<T> | null): T | null {
   if (!entry) return null;
@@ -176,14 +194,22 @@ function writeCache<T>(value: T): MemoryCacheEntry<T> {
 
 function invalidateStoreSettingsCache(): void {
   storeSettingsCache = null;
+  inflightRequests.delete('public:store_settings');
+  inflightRequests.delete('admin:store_settings');
 }
 
 function invalidateVenuesCache(): void {
   venuesCache = null;
+  adminVenuesCache = null;
+  inflightRequests.delete('public:venues');
+  inflightRequests.delete('admin:venues');
 }
 
 function invalidateCategoriesCache(): void {
   categoriesCache = null;
+  adminCategoriesCache = null;
+  inflightRequests.delete('public:categories');
+  inflightRequests.delete('admin:categories');
 }
 
 function sleep(ms: number): Promise<void> {
@@ -578,23 +604,30 @@ export const apiClient = {
       if (cached) return toPublicStoreConfig(cached);
     }
 
-    const sb = getSupabaseClient();
-    const { data, error } = await sb
-      .from('store_settings')
-      .select(STORE_SETTINGS_COLS)
-      .eq('id', 1)
-      .single();
+    return dedupeInflight('public:store_settings', async () => {
+      if (!forceRefresh) {
+        const cached = readCache(storeSettingsCache);
+        if (cached) return toPublicStoreConfig(cached);
+      }
 
-    if (error || !data) {
-      throw new ApiError(
-        isPermissionDeniedError(error) ? 403 : 500,
-        translateSupabaseError(error, { fallback: 'Gagal memuat pengaturan toko.' })
-      );
-    }
+      const sb = getSupabaseClient();
+      const { data, error } = await sb
+        .from('store_settings')
+        .select(STORE_SETTINGS_COLS)
+        .eq('id', 1)
+        .single();
 
-    const mapped = mapStoreSettingsRow(data as Record<string, any>);
-    storeSettingsCache = writeCache(mapped);
-    return toPublicStoreConfig(mapped);
+      if (error || !data) {
+        throw new ApiError(
+          isPermissionDeniedError(error) ? 403 : 500,
+          translateSupabaseError(error, { fallback: 'Gagal memuat pengaturan toko.' })
+        );
+      }
+
+      const mapped = mapStoreSettingsRow(data as Record<string, any>);
+      storeSettingsCache = writeCache(mapped);
+      return toPublicStoreConfig(mapped);
+    });
   },
 
   // === TUJUAN BELANJA (tabel shopping_venues, cache 60 detik) ===
@@ -604,25 +637,32 @@ export const apiClient = {
       if (cached) return cached.filter((v) => v.is_active);
     }
 
-    const sb = getSupabaseClient();
-    const { data, error } = await sb
-      .from('shopping_venues')
-      .select(VENUE_COLS)
-      .eq('is_active', true)
-      .order('sort_order', { ascending: true });
+    return dedupeInflight('public:venues', async () => {
+      if (!forceRefresh) {
+        const cached = readCache(venuesCache);
+        if (cached) return cached.filter((v) => v.is_active);
+      }
 
-    if (error) {
-      throw new ApiError(
-        isPermissionDeniedError(error) ? 403 : 500,
-        translateSupabaseError(error, { fallback: 'Gagal memuat daftar tujuan belanja.' })
+      const sb = getSupabaseClient();
+      const { data, error } = await sb
+        .from('shopping_venues')
+        .select(VENUE_COLS)
+        .eq('is_active', true)
+        .order('sort_order', { ascending: true });
+
+      if (error) {
+        throw new ApiError(
+          isPermissionDeniedError(error) ? 403 : 500,
+          translateSupabaseError(error, { fallback: 'Gagal memuat daftar tujuan belanja.' })
+        );
+      }
+
+      const mapped = (data || []).map((row, idx) =>
+        mapVenueRow(row as Record<string, any>, idx)
       );
-    }
-
-    const mapped = (data || []).map((row, idx) =>
-      mapVenueRow(row as Record<string, any>, idx)
-    );
-    venuesCache = writeCache(mapped);
-    return mapped.filter((v) => v.is_active);
+      venuesCache = writeCache(mapped);
+      return mapped.filter((v) => v.is_active);
+    });
   },
 
   // === KATEGORI (tabel categories, cache 60 detik) ===
@@ -632,26 +672,33 @@ export const apiClient = {
       if (cached) return cached.filter((c) => c.is_active);
     }
 
-    const sb = getSupabaseClient();
-    const { data, error } = await sb
-      .from('categories')
-      .select(CATEGORY_COLS)
-      .eq('is_active', true)
-      .order('sort_order', { ascending: true })
-      .order('name', { ascending: true });
+    return dedupeInflight('public:categories', async () => {
+      if (!forceRefresh) {
+        const cached = readCache(categoriesCache);
+        if (cached) return cached.filter((c) => c.is_active);
+      }
 
-    if (error) {
-      throw new ApiError(
-        isPermissionDeniedError(error) ? 403 : 500,
-        translateSupabaseError(error, { fallback: 'Gagal memuat kategori produk.' })
+      const sb = getSupabaseClient();
+      const { data, error } = await sb
+        .from('categories')
+        .select(CATEGORY_COLS)
+        .eq('is_active', true)
+        .order('sort_order', { ascending: true })
+        .order('name', { ascending: true });
+
+      if (error) {
+        throw new ApiError(
+          isPermissionDeniedError(error) ? 403 : 500,
+          translateSupabaseError(error, { fallback: 'Gagal memuat kategori produk.' })
+        );
+      }
+
+      const mapped = (data || []).map((row, idx) =>
+        mapCategoryRow(row as Record<string, any>, idx)
       );
-    }
-
-    const mapped = (data || []).map((row, idx) =>
-      mapCategoryRow(row as Record<string, any>, idx)
-    );
-    categoriesCache = writeCache(mapped);
-    return mapped.filter((c) => c.is_active);
+      categoriesCache = writeCache(mapped);
+      return mapped.filter((c) => c.is_active);
+    });
   },
 
   // === PRODUK PUBLIK (is_active = true, paginasi .range() maks 24 per halaman) ===
@@ -748,83 +795,112 @@ export const apiClient = {
     return mapProductRow(prodRes.data as Record<string, any>, categoryMap);
   },
 
-  // === PROFIL PENGGUNA (profiles: id, full_name, phone, role; retry max 3x @ 500ms) ===
+  // === PROFIL PENGGUNA (profiles dibuat trigger DB, role ditentukan DB & RPC is_admin()) ===
   async getMe(): Promise<Profile | null> {
-    const sb = getSupabaseClient();
-    const { data: sessionData, error: sessionErr } = await sb.auth.getSession();
-    if (sessionErr) {
-      throw new ApiError(401, translateSupabaseError(sessionErr));
-    }
-    const session = sessionData.session;
-    if (!session?.user) return null;
+    return dedupeInflight('auth:getMe', async () => {
+      const sb = getSupabaseClient();
+      const { data: sessionData, error: sessionErr } = await sb.auth.getSession();
+      if (sessionErr) {
+        throw new ApiError(401, translateSupabaseError(sessionErr));
+      }
+      const session = sessionData.session;
+      if (!session?.user) return null;
 
-    let profileRow: Record<string, any> | null = null;
-    let lastError: unknown = null;
+      let profileRow: Record<string, any> | null = null;
+      let lastError: unknown = null;
+      let isAdminFromRpc: boolean | null = null;
 
-    for (let attempt = 0; attempt <= 3; attempt++) {
-      const { data, error } = await sb
-        .from('profiles')
-        .select('id, full_name, phone, role')
-        .eq('id', session.user.id)
-        .maybeSingle();
+      const isAdminPromise = Promise.resolve(sb.rpc('is_admin'))
+        .then((res) => (typeof res.data === 'boolean' && !res.error ? res.data : null))
+        .catch(() => null);
 
-      if (error) {
-        lastError = error;
-        if (isPermissionDeniedError(error)) {
-          throw new ApiError(403, translateSupabaseError(error));
+      for (let attempt = 0; attempt <= 3; attempt++) {
+        const { data, error } = await sb
+          .from('profiles')
+          .select('id, full_name, phone, role')
+          .eq('id', session.user.id)
+          .maybeSingle();
+
+        if (error) {
+          lastError = error;
+          if (isPermissionDeniedError(error)) {
+            throw new ApiError(403, translateSupabaseError(error));
+          }
+        } else if (data) {
+          profileRow = data as Record<string, any>;
+          break;
         }
-      } else if (data) {
-        profileRow = data as Record<string, any>;
-        break;
+
+        if (attempt < 3) {
+          await sleep(500);
+        }
       }
 
-      if (attempt < 3) {
-        await sleep(500);
+      isAdminFromRpc = await isAdminPromise;
+
+      if (lastError && !profileRow) {
+        throw new ApiError(
+          500,
+          translateSupabaseError(lastError, {
+            fallback: 'Gagal memuat data profil akun.',
+          })
+        );
       }
-    }
 
-    if (lastError && !profileRow) {
-      throw new ApiError(
-        500,
-        translateSupabaseError(lastError, {
-          fallback: 'Gagal memuat data profil akun.',
-        })
-      );
-    }
+      if (!profileRow) {
+        throw new ApiError(
+          404,
+          'Profil akun belum siap di server. Tunggu sebentar lalu muat ulang halaman.'
+        );
+      }
 
-    if (!profileRow) {
-      throw new ApiError(
-        404,
-        'Profil akun belum siap di server. Tunggu sebentar lalu muat ulang halaman.'
-      );
-    }
+      const roleValue: 'buyer' | 'admin' =
+        isAdminFromRpc !== null
+          ? isAdminFromRpc
+            ? 'admin'
+            : 'buyer'
+          : profileRow.role === 'admin'
+          ? 'admin'
+          : 'buyer';
 
-    const roleValue: 'buyer' | 'admin' =
-      profileRow.role === 'admin' ? 'admin' : 'buyer';
+      const fallbackMetaName =
+        typeof session.user.user_metadata?.full_name === 'string' &&
+        session.user.user_metadata.full_name.trim()
+          ? session.user.user_metadata.full_name.trim()
+          : typeof session.user.user_metadata?.name === 'string' &&
+            session.user.user_metadata.name.trim()
+          ? session.user.user_metadata.name.trim()
+          : '';
 
-    return {
-      id: String(profileRow.id),
-      email: session.user.email || '',
-      full_name: String(profileRow.full_name || ''),
-      phone: String(profileRow.phone || ''),
-      role: roleValue,
-      created_at: String(profileRow.created_at || ''),
-      updated_at: String(profileRow.updated_at || ''),
-    };
+      return {
+        id: String(profileRow.id),
+        email: session.user.email || '',
+        full_name: String(profileRow.full_name || fallbackMetaName || ''),
+        phone: String(profileRow.phone || ''),
+        role: roleValue,
+        created_at: String(profileRow.created_at || ''),
+        updated_at: String(profileRow.updated_at || ''),
+      };
+    });
   },
 
   // Hanya mengizinkan perubahan full_name & phone (JANGAN pernah menyentuh role)
   async updateMe(body: { full_name: string; phone: string }): Promise<Profile> {
     const { sb, user } = await getActiveUser();
-    const { data, error } = await sb
-      .from('profiles')
-      .update({
-        full_name: body.full_name.trim(),
-        phone: body.phone.trim(),
-      })
-      .eq('id', user.id)
-      .select('id, full_name, phone, role')
-      .single();
+    const [{ data, error }, isAdminFromRpc] = await Promise.all([
+      sb
+        .from('profiles')
+        .update({
+          full_name: body.full_name.trim(),
+          phone: body.phone.trim(),
+        })
+        .eq('id', user.id)
+        .select('id, full_name, phone, role')
+        .single(),
+      Promise.resolve(sb.rpc('is_admin'))
+        .then((res) => (typeof res.data === 'boolean' && !res.error ? res.data : null))
+        .catch(() => null),
+    ]);
 
     if (error || !data) {
       throw new ApiError(
@@ -833,12 +909,21 @@ export const apiClient = {
       );
     }
 
+    const roleValue: 'buyer' | 'admin' =
+      isAdminFromRpc !== null
+        ? isAdminFromRpc
+          ? 'admin'
+          : 'buyer'
+        : data.role === 'admin'
+        ? 'admin'
+        : 'buyer';
+
     return {
       id: String(data.id),
       email: user.email || '',
       full_name: String(data.full_name || ''),
       phone: String(data.phone || ''),
-      role: data.role === 'admin' ? 'admin' : 'buyer',
+      role: roleValue,
       created_at: '',
       updated_at: '',
     };
@@ -846,22 +931,24 @@ export const apiClient = {
 
   // === ALAMAT PENGANTARAN (CRUD tabel addresses milik sendiri) ===
   async listAddresses(): Promise<Address[]> {
-    const { sb, user } = await getActiveUser();
-    const { data, error } = await sb
-      .from('addresses')
-      .select(ADDRESS_COLS)
-      .eq('user_id', user.id)
-      .order('created_at', { ascending: false })
-      .range(0, 29);
+    return dedupeInflight('auth:addresses', async () => {
+      const { sb, user } = await getActiveUser();
+      const { data, error } = await sb
+        .from('addresses')
+        .select(ADDRESS_COLS)
+        .eq('user_id', user.id)
+        .order('created_at', { ascending: false })
+        .range(0, 29);
 
-    if (error) {
-      throw new ApiError(
-        isPermissionDeniedError(error) ? 403 : 500,
-        translateSupabaseError(error, { fallback: 'Gagal memuat daftar alamat.' })
-      );
-    }
+      if (error) {
+        throw new ApiError(
+          isPermissionDeniedError(error) ? 403 : 500,
+          translateSupabaseError(error, { fallback: 'Gagal memuat daftar alamat.' })
+        );
+      }
 
-    return (data || []).map((r) => mapAddressRow(r as Record<string, any>));
+      return (data || []).map((r) => mapAddressRow(r as Record<string, any>));
+    });
   },
 
   async createAddress(body: Omit<Address, 'id'>): Promise<Address> {
@@ -1045,30 +1132,32 @@ export const apiClient = {
     const from = safePage * safeSize;
     const to = from + safeSize - 1;
 
-    const { sb, user } = await getActiveUser();
-    const { data, count, error } = await sb
-      .from('orders')
-      .select(ORDER_BUYER_LIST_COLS, { count: 'exact' })
-      .eq('buyer_id', user.id)
-      .order('created_at', { ascending: false })
-      .range(from, to);
+    return dedupeInflight(`orders:my:${safePage}:${safeSize}`, async () => {
+      const { sb, user } = await getActiveUser();
+      const { data, count, error } = await sb
+        .from('orders')
+        .select(ORDER_BUYER_LIST_COLS, { count: 'exact' })
+        .eq('buyer_id', user.id)
+        .order('created_at', { ascending: false })
+        .range(from, to);
 
-    if (error) {
-      throw new ApiError(
-        isPermissionDeniedError(error) ? 403 : 500,
-        translateSupabaseError(error, { fallback: 'Gagal memuat riwayat pesanan.' })
-      );
-    }
+      if (error) {
+        throw new ApiError(
+          isPermissionDeniedError(error) ? 403 : 500,
+          translateSupabaseError(error, { fallback: 'Gagal memuat riwayat pesanan.' })
+        );
+      }
 
-    const items = (data || []).map((row) => mapOrderRow(row as Record<string, any>));
-    const total = typeof count === 'number' ? count : from + items.length;
-    return {
-      items,
-      total,
-      hasMore: from + items.length < total,
-      page: safePage,
-      pageSize: safeSize,
-    };
+      const items = (data || []).map((row) => mapOrderRow(row as Record<string, any>));
+      const total = typeof count === 'number' ? count : from + items.length;
+      return {
+        items,
+        total,
+        hasMore: from + items.length < total,
+        page: safePage,
+        pageSize: safeSize,
+      };
+    });
   },
 
   async listMyOrders(): Promise<Order[]> {
@@ -1364,69 +1453,71 @@ export const apiClient = {
 
   // === ADMIN CONSOLE ===
   async adminDashboard(): Promise<AdminDashboardSummary> {
-    const { sb, user } = await getActiveUser();
+    return dedupeInflight('admin:dashboard', async () => {
+      const { sb, user } = await getActiveUser();
 
-    const [pendingRes, activeRes, lowStockRes, completedRes] = await Promise.all([
-      sb
-        .from('orders')
-        .select('id', { count: 'exact', head: true })
-        .eq('status', 'baru'),
-      sb
-        .from('orders')
-        .select('id', { count: 'exact', head: true })
-        .in('status', ['dikonfirmasi', 'diantar']),
-      sb
-        .from('products')
-        .select('id', { count: 'exact', head: true })
-        .eq('seller_id', user.id)
-        .eq('is_active', true)
-        .lte('stock', 5),
-      sb
-        .from('orders')
-        .select('total_cod_idr,subtotal_idr,order_items(qty,cost_price_idr_snapshot)')
-        .eq('status', 'selesai')
-        .order('created_at', { ascending: false })
-        .range(0, 29),
-    ]);
+      const [pendingRes, activeRes, lowStockRes, completedRes] = await Promise.all([
+        sb
+          .from('orders')
+          .select('id', { count: 'exact', head: true })
+          .eq('status', 'baru'),
+        sb
+          .from('orders')
+          .select('id', { count: 'exact', head: true })
+          .in('status', ['dikonfirmasi', 'diantar']),
+        sb
+          .from('products')
+          .select('id', { count: 'exact', head: true })
+          .eq('seller_id', user.id)
+          .eq('is_active', true)
+          .lte('stock', 5),
+        sb
+          .from('orders')
+          .select('total_cod_idr,subtotal_idr,order_items(qty,cost_price_idr_snapshot)')
+          .eq('status', 'selesai')
+          .order('created_at', { ascending: false })
+          .range(0, 29),
+      ]);
 
-    const firstError =
-      pendingRes.error || activeRes.error || lowStockRes.error || completedRes.error;
-    if (firstError) {
-      throw new ApiError(
-        isPermissionDeniedError(firstError) ? 403 : 500,
-        translateSupabaseError(firstError, {
-          fallback: 'Gagal memuat ringkasan dashboard penjual.',
-        })
-      );
-    }
+      const firstError =
+        pendingRes.error || activeRes.error || lowStockRes.error || completedRes.error;
+      if (firstError) {
+        throw new ApiError(
+          isPermissionDeniedError(firstError) ? 403 : 500,
+          translateSupabaseError(firstError, {
+            fallback: 'Gagal memuat ringkasan dashboard penjual.',
+          })
+        );
+      }
 
-    let completedSales = 0;
-    let completedProfit = 0;
-    for (const row of completedRes.data || []) {
-      const r = row as {
-        total_cod_idr?: number | null;
-        subtotal_idr?: number | null;
-        order_items?: { qty?: number | null; cost_price_idr_snapshot?: number | null }[];
+      let completedSales = 0;
+      let completedProfit = 0;
+      for (const row of completedRes.data || []) {
+        const r = row as {
+          total_cod_idr?: number | null;
+          subtotal_idr?: number | null;
+          order_items?: { qty?: number | null; cost_price_idr_snapshot?: number | null }[];
+        };
+        completedSales += Number(r.total_cod_idr ?? 0);
+        const rev = Number(r.subtotal_idr ?? 0);
+        const itemCost = Array.isArray(r.order_items)
+          ? r.order_items.reduce(
+              (acc, it) =>
+                acc + Number(it.cost_price_idr_snapshot ?? 0) * Number(it.qty ?? 0),
+              0
+            )
+          : 0;
+        completedProfit += rev - itemCost;
+      }
+
+      return {
+        pending_orders_count: pendingRes.count ?? 0,
+        active_orders_count: activeRes.count ?? 0,
+        completed_sales_idr: completedSales,
+        completed_profit_idr: completedProfit,
+        low_stock_count: lowStockRes.count ?? 0,
       };
-      completedSales += Number(r.total_cod_idr ?? 0);
-      const rev = Number(r.subtotal_idr ?? 0);
-      const itemCost = Array.isArray(r.order_items)
-        ? r.order_items.reduce(
-            (acc, it) =>
-              acc + Number(it.cost_price_idr_snapshot ?? 0) * Number(it.qty ?? 0),
-            0
-          )
-        : 0;
-      completedProfit += rev - itemCost;
-    }
-
-    return {
-      pending_orders_count: pendingRes.count ?? 0,
-      active_orders_count: activeRes.count ?? 0,
-      completed_sales_idr: completedSales,
-      completed_profit_idr: completedProfit,
-      low_stock_count: lowStockRes.count ?? 0,
-    };
+    });
   },
 
   async adminListOrdersPage(
@@ -1436,46 +1527,50 @@ export const apiClient = {
     const pageSize = Math.min(30, Math.max(1, params.pageSize ?? 25));
     const from = page * pageSize;
     const to = from + pageSize - 1;
-
-    const { sb } = await getActiveUser();
-    let query = sb
-      .from('orders')
-      .select(ORDER_ADMIN_COLS, { count: 'exact' })
-      .order('created_at', { ascending: false })
-      .range(from, to);
-
-    if (params.status && params.status !== 'all') {
-      query = query.eq('status', params.status);
-    }
+    const statusKey = params.status || 'all';
     const cleanSearch = (params.search || '').trim();
-    if (cleanSearch) {
-      const safeTerm = cleanSearch.replace(/[%_,]/g, ' ').trim();
-      if (safeTerm) {
-        query = query.or(
-          `order_number.ilike.%${safeTerm}%,recipient_name.ilike.%${safeTerm}%,recipient_phone.ilike.%${safeTerm}%,tracking_number.ilike.%${safeTerm}%`
+    const dedupeKey = `admin:orders:${page}:${pageSize}:${statusKey}:${cleanSearch}`;
+
+    return dedupeInflight(dedupeKey, async () => {
+      const { sb } = await getActiveUser();
+      let query = sb
+        .from('orders')
+        .select(ORDER_ADMIN_COLS, { count: 'exact' })
+        .order('created_at', { ascending: false })
+        .range(from, to);
+
+      if (params.status && params.status !== 'all') {
+        query = query.eq('status', params.status);
+      }
+      if (cleanSearch) {
+        const safeTerm = cleanSearch.replace(/[%_,]/g, ' ').trim();
+        if (safeTerm) {
+          query = query.or(
+            `order_number.ilike.%${safeTerm}%,recipient_name.ilike.%${safeTerm}%,recipient_phone.ilike.%${safeTerm}%,tracking_number.ilike.%${safeTerm}%`
+          );
+        }
+      }
+
+      const { data, count, error } = await query;
+      if (error) {
+        throw new ApiError(
+          isPermissionDeniedError(error) ? 403 : 500,
+          translateSupabaseError(error, {
+            fallback: 'Gagal memuat daftar pesanan masuk.',
+          })
         );
       }
-    }
 
-    const { data, count, error } = await query;
-    if (error) {
-      throw new ApiError(
-        isPermissionDeniedError(error) ? 403 : 500,
-        translateSupabaseError(error, {
-          fallback: 'Gagal memuat daftar pesanan masuk.',
-        })
-      );
-    }
-
-    const items = (data || []).map((row) => mapOrderRow(row as Record<string, any>));
-    const total = typeof count === 'number' ? count : from + items.length;
-    return {
-      items,
-      total,
-      hasMore: from + items.length < total,
-      page,
-      pageSize,
-    };
+      const items = (data || []).map((row) => mapOrderRow(row as Record<string, any>));
+      const total = typeof count === 'number' ? count : from + items.length;
+      return {
+        items,
+        total,
+        hasMore: from + items.length < total,
+        page,
+        pageSize,
+      };
+    });
   },
 
   async adminListOrders(): Promise<Order[]> {
@@ -1531,58 +1626,61 @@ export const apiClient = {
     const pageSize = Math.min(30, Math.max(1, params.pageSize ?? DEFAULT_PRODUCTS_PAGE_SIZE));
     const from = page * pageSize;
     const to = from + pageSize - 1;
-
-    const { sb, user } = await getActiveUser();
-    const categories = await this.adminListCategories().catch(() => [] as Category[]);
-    const categoryMap = new Map(categories.map((c) => [c.id, c]));
-
-    let query = sb
-      .from('products')
-      .select(PRODUCT_ADMIN_COLS, { count: 'exact' })
-      .eq('seller_id', user.id)
-      .order('created_at', { ascending: false })
-      .range(from, to);
-
-    if (params.venueSlug && params.venueSlug !== 'all') {
-      query = query.eq('venue_slug', params.venueSlug);
-    }
-    if (params.categoryId && params.categoryId !== 'all') {
-      query = query.eq('category_id', params.categoryId);
-    }
-    if (params.stockFilter === 'low') {
-      query = query.eq('is_active', true).gt('stock', 0).lte('stock', 5);
-    } else if (params.stockFilter === 'out') {
-      query = query.lte('stock', 0);
-    } else if (params.stockFilter === 'inactive') {
-      query = query.eq('is_active', false);
-    }
     const cleanSearch = (params.search || '').trim();
-    if (cleanSearch) {
-      const safeTerm = cleanSearch.replace(/[%_,]/g, ' ').trim();
-      if (safeTerm) {
-        query = query.ilike('name', `%${safeTerm}%`);
+    const dedupeKey = `admin:products:${page}:${pageSize}:${params.venueSlug || 'all'}:${params.categoryId || 'all'}:${params.stockFilter || 'all'}:${cleanSearch}`;
+
+    return dedupeInflight(dedupeKey, async () => {
+      const { sb, user } = await getActiveUser();
+      const categories = await this.adminListCategories().catch(() => [] as Category[]);
+      const categoryMap = new Map(categories.map((c) => [c.id, c]));
+
+      let query = sb
+        .from('products')
+        .select(PRODUCT_ADMIN_COLS, { count: 'exact' })
+        .eq('seller_id', user.id)
+        .order('created_at', { ascending: false })
+        .range(from, to);
+
+      if (params.venueSlug && params.venueSlug !== 'all') {
+        query = query.eq('venue_slug', params.venueSlug);
       }
-    }
+      if (params.categoryId && params.categoryId !== 'all') {
+        query = query.eq('category_id', params.categoryId);
+      }
+      if (params.stockFilter === 'low') {
+        query = query.eq('is_active', true).gt('stock', 0).lte('stock', 5);
+      } else if (params.stockFilter === 'out') {
+        query = query.lte('stock', 0);
+      } else if (params.stockFilter === 'inactive') {
+        query = query.eq('is_active', false);
+      }
+      if (cleanSearch) {
+        const safeTerm = cleanSearch.replace(/[%_,]/g, ' ').trim();
+        if (safeTerm) {
+          query = query.ilike('name', `%${safeTerm}%`);
+        }
+      }
 
-    const { data, count, error } = await query;
-    if (error) {
-      throw new ApiError(
-        isPermissionDeniedError(error) ? 403 : 500,
-        translateSupabaseError(error, { fallback: 'Gagal memuat produk penjual.' })
+      const { data, count, error } = await query;
+      if (error) {
+        throw new ApiError(
+          isPermissionDeniedError(error) ? 403 : 500,
+          translateSupabaseError(error, { fallback: 'Gagal memuat produk penjual.' })
+        );
+      }
+
+      const items = (data || []).map((row) =>
+        mapProductRow(row as Record<string, any>, categoryMap)
       );
-    }
-
-    const items = (data || []).map((row) =>
-      mapProductRow(row as Record<string, any>, categoryMap)
-    );
-    const total = typeof count === 'number' ? count : from + items.length;
-    return {
-      items,
-      total,
-      hasMore: from + items.length < total,
-      page,
-      pageSize,
-    };
+      const total = typeof count === 'number' ? count : from + items.length;
+      return {
+        items,
+        total,
+        hasMore: from + items.length < total,
+        page,
+        pageSize,
+      };
+    });
   },
 
   async adminListProducts(): Promise<Product[]> {
@@ -1711,23 +1809,38 @@ export const apiClient = {
     }
   },
 
-  async adminListCategories(): Promise<Category[]> {
-    const sb = getSupabaseClient();
-    const { data, error } = await sb
-      .from('categories')
-      .select(CATEGORY_COLS)
-      .order('sort_order', { ascending: true })
-      .order('name', { ascending: true });
-
-    if (error) {
-      throw new ApiError(
-        isPermissionDeniedError(error) ? 403 : 500,
-        translateSupabaseError(error, { fallback: 'Gagal memuat daftar kategori.' })
-      );
+  async adminListCategories(forceRefresh = false): Promise<Category[]> {
+    if (!forceRefresh) {
+      const cached = readCache(adminCategoriesCache);
+      if (cached) return cached;
     }
-    return (data || []).map((row, idx) =>
-      mapCategoryRow(row as Record<string, any>, idx)
-    );
+
+    return dedupeInflight('admin:categories', async () => {
+      if (!forceRefresh) {
+        const cached = readCache(adminCategoriesCache);
+        if (cached) return cached;
+      }
+
+      const sb = getSupabaseClient();
+      const { data, error } = await sb
+        .from('categories')
+        .select(CATEGORY_COLS)
+        .order('sort_order', { ascending: true })
+        .order('name', { ascending: true });
+
+      if (error) {
+        throw new ApiError(
+          isPermissionDeniedError(error) ? 403 : 500,
+          translateSupabaseError(error, { fallback: 'Gagal memuat daftar kategori.' })
+        );
+      }
+      const mapped = (data || []).map((row, idx) =>
+        mapCategoryRow(row as Record<string, any>, idx)
+      );
+      adminCategoriesCache = writeCache(mapped);
+      categoriesCache = writeCache(mapped.filter((c) => c.is_active));
+      return mapped;
+    });
   },
 
   async adminCreateCategory(payload: Omit<Category, 'id'>): Promise<Category> {
@@ -1802,22 +1915,37 @@ export const apiClient = {
     invalidateCategoriesCache();
   },
 
-  async adminListVenues(): Promise<ShoppingVenue[]> {
-    const sb = getSupabaseClient();
-    const { data, error } = await sb
-      .from('shopping_venues')
-      .select(VENUE_COLS)
-      .order('sort_order', { ascending: true });
-
-    if (error) {
-      throw new ApiError(
-        isPermissionDeniedError(error) ? 403 : 500,
-        translateSupabaseError(error, { fallback: 'Gagal memuat tujuan belanja.' })
-      );
+  async adminListVenues(forceRefresh = false): Promise<ShoppingVenue[]> {
+    if (!forceRefresh) {
+      const cached = readCache(adminVenuesCache);
+      if (cached) return cached;
     }
-    return (data || []).map((row, idx) =>
-      mapVenueRow(row as Record<string, any>, idx)
-    );
+
+    return dedupeInflight('admin:venues', async () => {
+      if (!forceRefresh) {
+        const cached = readCache(adminVenuesCache);
+        if (cached) return cached;
+      }
+
+      const sb = getSupabaseClient();
+      const { data, error } = await sb
+        .from('shopping_venues')
+        .select(VENUE_COLS)
+        .order('sort_order', { ascending: true });
+
+      if (error) {
+        throw new ApiError(
+          isPermissionDeniedError(error) ? 403 : 500,
+          translateSupabaseError(error, { fallback: 'Gagal memuat tujuan belanja.' })
+        );
+      }
+      const mapped = (data || []).map((row, idx) =>
+        mapVenueRow(row as Record<string, any>, idx)
+      );
+      adminVenuesCache = writeCache(mapped);
+      venuesCache = writeCache(mapped.filter((v) => v.is_active));
+      return mapped;
+    });
   },
 
   async adminCreateVenue(
@@ -1894,23 +2022,35 @@ export const apiClient = {
     invalidateVenuesCache();
   },
 
-  async adminGetStoreSettings(): Promise<StoreSettingsAdmin> {
+  async adminGetStoreSettings(forceRefresh = false): Promise<StoreSettingsAdmin> {
     const { sb } = await getActiveUser();
-    const { data, error } = await sb
-      .from('store_settings')
-      .select(STORE_SETTINGS_COLS)
-      .eq('id', 1)
-      .single();
-
-    if (error || !data) {
-      throw new ApiError(
-        isPermissionDeniedError(error) ? 403 : 500,
-        translateSupabaseError(error, { fallback: 'Gagal memuat pengaturan toko.' })
-      );
+    if (!forceRefresh) {
+      const cached = readCache(storeSettingsCache);
+      if (cached) return cached;
     }
-    const mapped = mapStoreSettingsRow(data as Record<string, any>);
-    storeSettingsCache = writeCache(mapped);
-    return mapped;
+
+    return dedupeInflight('admin:store_settings', async () => {
+      if (!forceRefresh) {
+        const cached = readCache(storeSettingsCache);
+        if (cached) return cached;
+      }
+
+      const { data, error } = await sb
+        .from('store_settings')
+        .select(STORE_SETTINGS_COLS)
+        .eq('id', 1)
+        .single();
+
+      if (error || !data) {
+        throw new ApiError(
+          isPermissionDeniedError(error) ? 403 : 500,
+          translateSupabaseError(error, { fallback: 'Gagal memuat pengaturan toko.' })
+        );
+      }
+      const mapped = mapStoreSettingsRow(data as Record<string, any>);
+      storeSettingsCache = writeCache(mapped);
+      return mapped;
+    });
   },
 
   async adminUpdateStoreSettings(

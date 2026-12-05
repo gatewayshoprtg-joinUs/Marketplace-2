@@ -21,6 +21,7 @@ import {
   isSupabaseConfigured,
   SUPABASE_CONFIG_ERROR_MESSAGE,
   supabase,
+  translateSupabaseError,
 } from './lib/supabase';
 import { AlertTriangle, CheckCircle2, RefreshCw } from 'lucide-react';
 import { AppRoute, Navbar } from './components/Navbar';
@@ -38,7 +39,6 @@ import {
 import {
   NOTIFICATION_CLICK_EVENT,
   setupAutoNotificationPrompt,
-  subscribeTransactionSync,
   syncAndNotifyBuyerOrders,
   syncAndNotifyUnreadChats,
   updateAppNotificationBadge,
@@ -87,16 +87,69 @@ function isReturningFromOAuthCallback(): boolean {
   );
 }
 
+function extractOAuthCallbackError(): string | null {
+  if (typeof window === 'undefined') return null;
+  const searchParams = new URLSearchParams(window.location.search || '');
+  const rawHash = (window.location.hash || '').replace(/^#/, '');
+  const hashParams = new URLSearchParams(rawHash);
+  const errCode = searchParams.get('error') || hashParams.get('error');
+  const errDesc =
+    searchParams.get('error_description') || hashParams.get('error_description');
+  if (!errCode && !errDesc) return null;
+  return translateSupabaseError(
+    { message: errDesc || errCode || 'access_denied' },
+    { fallback: 'Gagal masuk dengan Google. Silakan coba kembali.' }
+  );
+}
+
+function cleanOAuthParamsFromUrl(): void {
+  if (typeof window === 'undefined') return;
+  const params = new URLSearchParams(window.location.search || '');
+  let changed = false;
+  for (const key of ['code', 'state', 'error', 'error_code', 'error_description']) {
+    if (params.has(key)) {
+      params.delete(key);
+      changed = true;
+    }
+  }
+
+  let nextHash = window.location.hash || '';
+  if (nextHash) {
+    const rawHash = nextHash.replace(/^#/, '');
+    const hashParams = new URLSearchParams(rawHash);
+    const hasOAuthHash =
+      hashParams.has('access_token') ||
+      hashParams.has('refresh_token') ||
+      hashParams.has('error') ||
+      hashParams.has('error_description');
+    if (hasOAuthHash) {
+      nextHash = '';
+      changed = true;
+    }
+  }
+
+  if (changed) {
+    const nextQs = params.toString();
+    const nextUrl = `${window.location.pathname}${nextQs ? `?${nextQs}` : ''}${nextHash}`;
+    window.history.replaceState({}, '', nextUrl);
+  }
+}
+
 export default function App() {
-  const [route, setRoute] = useState<AppRoute>('home');
+  const [oauthLoginError, setOauthLoginError] = useState<string | null>(() =>
+    extractOAuthCallbackError()
+  );
+  const [route, setRoute] = useState<AppRoute>(() =>
+    extractOAuthCallbackError() ? 'login' : 'home'
+  );
   const [postLoginRoute, setPostLoginRoute] = useState<AppRoute | null>(null);
   const postLoginRouteRef = useRef<AppRoute | null>(null);
-  const [splashMinDone, setSplashMinDone] = useState(() =>
-    isReturningFromOAuthCallback()
+  const [splashMinDone, setSplashMinDone] = useState(
+    () => isReturningFromOAuthCallback() || Boolean(extractOAuthCallbackError())
   );
   const [splashFading, setSplashFading] = useState(false);
-  const [splashDismissed, setSplashDismissed] = useState(() =>
-    isReturningFromOAuthCallback()
+  const [splashDismissed, setSplashDismissed] = useState(
+    () => isReturningFromOAuthCallback() || Boolean(extractOAuthCallbackError())
   );
   const [storeConfig, setStoreConfig] =
     useState<PublicStoreConfig>(initialStoreConfig);
@@ -132,6 +185,13 @@ export default function App() {
   const [buyerOrders, setBuyerOrders] = useState<Order[]>([]);
   const [seenOrderSignatures, setSeenOrderSignatures] = useState<Record<string, string>>({});
   const [authChecked, setAuthChecked] = useState(() => !isSupabaseConfigured);
+  const profileRef = useRef<Profile | null>(null);
+  profileRef.current = profile;
+  const routeRef = useRef<AppRoute>(route);
+  routeRef.current = route;
+  const loadedUserIdRef = useRef<string | null>(null);
+  const authLoadInflightRef = useRef<Promise<Profile | null> | null>(null);
+  const initialAuthDoneRef = useRef(false);
   const [detectedLocation, setDetectedLocation] =
     useState<DetectedGpsLocation | null>(null);
   const [unreadBuyerChats, setUnreadBuyerChats] = useState<number>(0);
@@ -354,56 +414,71 @@ export default function App() {
     }
   }, [storeConfig.primary_color, storeConfig.store_name]);
 
-  const loadAuthAndProfile = useCallback(async (): Promise<Profile | null> => {
-    if (!isSupabaseConfigured) {
-      setAuthChecked(true);
-      return null;
-    }
-    try {
-      const { data } = await supabase.auth.getSession();
-      if (!data.session?.user) {
-        setProfile(null);
-        setAddresses([]);
-        setBuyerOrders([]);
+  const loadAuthAndProfile = useCallback(
+    async (options?: {
+      force?: boolean;
+      allowSessionReuse?: boolean;
+    }): Promise<Profile | null> => {
+      if (!isSupabaseConfigured) {
+        setAuthChecked(true);
+        initialAuthDoneRef.current = true;
         return null;
       }
 
-      const me = await apiClient.getMe();
-      setProfile(me);
-      if (me) {
-        const [addrs, ords] = await Promise.all([
-          apiClient.listAddresses().catch(() => []),
-          apiClient.listMyOrders().catch(() => []),
-        ]);
-        setAddresses(addrs);
-        setBuyerOrders(ords);
-      } else {
-        setAddresses([]);
-        setBuyerOrders([]);
+      if (authLoadInflightRef.current) {
+        return authLoadInflightRef.current;
       }
-      return me;
-    } catch {
-      setProfile(null);
-      setAddresses([]);
-      setBuyerOrders([]);
-      return null;
-    } finally {
-      setAuthChecked(true);
-    }
-  }, []);
 
-  const refreshBuyerOrders = useCallback(async () => {
-    if (!profile) {
-      setBuyerOrders([]);
-      return;
-    }
-    try {
-      const ords = await apiClient.listMyOrders();
-      setBuyerOrders(ords);
-    } catch {
-      // Abaikan gangguan sementara
-    }
-  }, [profile]);
+      const promise = (async (): Promise<Profile | null> => {
+        try {
+          const { data } = await supabase.auth.getSession();
+          const sessionUser = data.session?.user || null;
+          if (!sessionUser) {
+            loadedUserIdRef.current = null;
+            setProfile(null);
+            setAddresses([]);
+            setBuyerOrders([]);
+            return null;
+          }
+
+          if (
+            options?.allowSessionReuse &&
+            !options?.force &&
+            loadedUserIdRef.current === sessionUser.id &&
+            profileRef.current
+          ) {
+            return profileRef.current;
+          }
+
+          const me = await apiClient.getMe();
+          loadedUserIdRef.current = me?.id ?? sessionUser.id;
+          setProfile(me);
+          if (me) {
+            const addrs = await apiClient.listAddresses().catch(() => []);
+            setAddresses(addrs);
+          } else {
+            setAddresses([]);
+            setBuyerOrders([]);
+          }
+          return me;
+        } catch {
+          loadedUserIdRef.current = null;
+          setProfile(null);
+          setAddresses([]);
+          setBuyerOrders([]);
+          return null;
+        } finally {
+          initialAuthDoneRef.current = true;
+          setAuthChecked(true);
+          authLoadInflightRef.current = null;
+        }
+      })();
+
+      authLoadInflightRef.current = promise;
+      return promise;
+    },
+    []
+  );
 
   const persistSeenOrderSignatures = (next: Record<string, string>) => {
     setSeenOrderSignatures(next);
@@ -463,16 +538,11 @@ export default function App() {
   }, [selectedVenue, selectedCategory, debouncedSearchQuery, syncCartWithProducts]);
 
   useEffect(() => {
-    if (!isSupabaseConfigured) return;
-    void refreshBuyerOrders();
-  }, [route, refreshBuyerOrders]);
-
-  useEffect(() => {
-    if (!profile) return;
+    if (!profile?.id) return;
     return setupAutoNotificationPrompt();
-  }, [profile]);
+  }, [profile?.id]);
 
-  // Sinkronisasi transaksi latar belakang & notifikasi di luar aplikasi untuk Pembeli
+  // Sinkronisasi notifikasi di luar aplikasi untuk Pembeli (tanpa fetch orders otomatis)
   useEffect(() => {
     if (!profile || profile.role !== 'buyer') return;
     void syncAndNotifyBuyerOrders(profile.id, buyerOrders, storeConfig.store_name);
@@ -489,9 +559,8 @@ export default function App() {
   ]);
 
   useEffect(() => {
-    if (!isSupabaseConfigured || !profile || profile.role !== 'buyer') return;
-    const triggerRefresh = () => {
-      void refreshBuyerOrders();
+    if (!isSupabaseConfigured || !profile?.id || profile.role !== 'buyer') return;
+    const triggerChatSync = () => {
       void syncAndNotifyUnreadChats(
         'buyer',
         listChatThreads('buyer', profile.id),
@@ -499,24 +568,19 @@ export default function App() {
       );
     };
 
-    const unsubSync = subscribeTransactionSync((ev) => {
-      if (ev.roleTarget === 'admin') return;
-      triggerRefresh();
-    });
     const onVisible = () => {
       if (document.visibilityState === 'visible') {
-        triggerRefresh();
+        triggerChatSync();
       }
     };
-    window.addEventListener('online', triggerRefresh);
+    window.addEventListener('online', triggerChatSync);
     document.addEventListener('visibilitychange', onVisible);
 
     return () => {
-      unsubSync();
-      window.removeEventListener('online', triggerRefresh);
+      window.removeEventListener('online', triggerChatSync);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [profile, storeConfig.store_name, refreshBuyerOrders]);
+  }, [profile?.id, profile?.role, storeConfig.store_name]);
 
   // Tangani klik notifikasi OS (dari Service Worker atau Notification.onclick)
   useEffect(() => {
@@ -606,11 +670,14 @@ export default function App() {
     if (!isSupabaseConfigured) return;
 
     void loadAuthAndProfile().then((me) => {
+      cleanOAuthParamsFromUrl();
       if (me?.role === 'admin') {
+        setOauthLoginError(null);
         setRoute('admin');
       } else if (me) {
+        setOauthLoginError(null);
         const pendingTarget = postLoginRouteRef.current;
-        if (pendingTarget && pendingTarget !== 'login') {
+        if (pendingTarget && pendingTarget !== 'login' && pendingTarget !== 'admin') {
           postLoginRouteRef.current = null;
           setPostLoginRoute(null);
           setRoute(pendingTarget);
@@ -618,11 +685,15 @@ export default function App() {
       }
     });
 
-    const { data } = supabase.auth.onAuthStateChange((event) => {
+    const { data } = supabase.auth.onAuthStateChange((event, session) => {
       if (event === 'SIGNED_OUT') {
+        loadedUserIdRef.current = null;
         setProfile(null);
         setAddresses([]);
         setBuyerOrders([]);
+        setSeenOrderSignatures({});
+        setBuyerChatOpen(false);
+        setBuyerChatThreadId(null);
         setSelectedVenue('');
         setSelectedCategory('');
         setSearchQuery('');
@@ -635,18 +706,49 @@ export default function App() {
         window.scrollTo({ top: 0, behavior: 'smooth' });
         return;
       }
-      void loadAuthAndProfile().then((me) => {
+
+      if (event === 'INITIAL_SESSION') {
+        return;
+      }
+
+      if (event === 'TOKEN_REFRESHED') {
+        const nextUserId = session?.user?.id ?? null;
+        if (nextUserId && loadedUserIdRef.current === nextUserId && profileRef.current) {
+          return;
+        }
+      }
+
+      if (event === 'SIGNED_IN') {
+        const nextUserId = session?.user?.id ?? null;
+        if (
+          nextUserId &&
+          loadedUserIdRef.current === nextUserId &&
+          profileRef.current &&
+          routeRef.current !== 'login'
+        ) {
+          return;
+        }
+      }
+
+      void loadAuthAndProfile({
+        force: event === 'USER_UPDATED',
+        allowSessionReuse: event === 'SIGNED_IN',
+      }).then((me) => {
+        cleanOAuthParamsFromUrl();
         if (event === 'SIGNED_IN') {
+          setOauthLoginError(null);
           if (me?.role === 'admin') {
             postLoginRouteRef.current = null;
             setPostLoginRoute(null);
             setRoute('admin');
           } else if (me) {
             const pendingTarget = postLoginRouteRef.current;
-            if (pendingTarget && pendingTarget !== 'login') {
+            if (pendingTarget && pendingTarget !== 'login' && pendingTarget !== 'admin') {
               postLoginRouteRef.current = null;
               setPostLoginRoute(null);
               setRoute(pendingTarget);
+            } else if (routeRef.current === 'login') {
+              setRoute('home');
             }
           }
         }
@@ -766,6 +868,11 @@ export default function App() {
 
   const handleNavigate = useCallback(
     (next: AppRoute) => {
+      if (next === 'admin' && profileRef.current?.role !== 'admin') {
+        setRoute('home');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
       if (next === 'checkout' && !profile) {
         openLoginPage('checkout');
         return;
@@ -786,8 +893,11 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (authChecked && !profile && route === 'checkout') {
+    if (!authChecked) return;
+    if (!profile && route === 'checkout') {
       openLoginPage('checkout');
+    } else if (route === 'admin' && profile?.role !== 'admin') {
+      setRoute('home');
     }
   }, [authChecked, profile, route, openLoginPage]);
 
@@ -928,19 +1038,25 @@ export default function App() {
         <LoginPage
           storeConfig={storeConfig}
           redirectedFromCheckout={isCheckoutRedirect}
+          initialError={oauthLoginError}
+          onClearInitialError={() => setOauthLoginError(null)}
           backLabel={isCheckoutRedirect ? 'Kembali ke Keranjang' : 'Kembali ke Toko'}
           onBack={() => {
             const backTarget = isCheckoutRedirect ? 'cart' : 'home';
+            setOauthLoginError(null);
             clearPostLoginRoute();
             handleNavigate(backTarget);
           }}
           onLoginSuccess={async () => {
-            const me = await loadAuthAndProfile();
-            await loadCatalogAndConfig();
+            setOauthLoginError(null);
+            const me = await loadAuthAndProfile({ allowSessionReuse: true });
+            if (!initialCatalogDoneRef.current || catalogError) {
+              await loadCatalogAndConfig();
+            }
             const target =
               me?.role === 'admin'
                 ? 'admin'
-                : postLoginRoute && postLoginRoute !== 'login'
+                : postLoginRoute && postLoginRoute !== 'login' && postLoginRoute !== 'admin'
                 ? postLoginRoute
                 : 'home';
             clearPostLoginRoute();
@@ -1115,7 +1231,10 @@ export default function App() {
             onRequireLogin={() => openLoginPage('checkout')}
             onOpenAddressSettings={handleOpenAddressSettings}
             onAddressesChanged={async () => {
-              await loadAuthAndProfile();
+              if (profileRef.current) {
+                const addrs = await apiClient.listAddresses().catch(() => []);
+                setAddresses(addrs);
+              }
             }}
             onOrderCreated={(ord) => {
               setCart([]);
@@ -1152,8 +1271,7 @@ export default function App() {
             onViewChange={setAccountTabMode}
             onOpenLogin={() => openLoginPage('account')}
             onRefreshAuthAndData={async () => {
-              await loadAuthAndProfile();
-              await loadCatalogAndConfig();
+              await loadAuthAndProfile({ force: true });
             }}
             onLoggedOut={() => {
               setSelectedVenue('');
@@ -1204,7 +1322,6 @@ export default function App() {
               setSelectedOrderId(null);
               setDetectedLocation(null);
               clearPostLoginRoute();
-              await loadAuthAndProfile();
               handleNavigate('home');
             }}
           />

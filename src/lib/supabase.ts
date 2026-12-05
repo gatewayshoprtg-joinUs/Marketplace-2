@@ -125,6 +125,19 @@ export function translateSupabaseError(
   if (lower.includes('duplicate key') || code === '23505') {
     return 'Data yang sama sudah tercatat sebelumnya.';
   }
+  if (
+    lower.includes('access_denied') ||
+    lower.includes('user cancelled') ||
+    lower.includes('user denied')
+  ) {
+    return 'Login dengan Google dibatalkan. Silakan coba kembali jika ingin masuk.';
+  }
+  if (lower.includes('signup_disabled') || lower.includes('signups not allowed')) {
+    return 'Pendaftaran akun baru sedang dinonaktifkan.';
+  }
+  if (lower.includes('email not confirmed')) {
+    return 'Email Anda belum terverifikasi. Masukkan kode OTP dari kotak masuk email Anda.';
+  }
   if (lower.includes('failed to fetch') || lower.includes('networkerror')) {
     return 'Koneksi ke server terputus. Periksa jaringan internet Anda lalu coba lagi.';
   }

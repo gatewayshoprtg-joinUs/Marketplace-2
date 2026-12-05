@@ -161,7 +161,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
       }
       setReviewsData(listRes);
       setReviewPage(0);
-      if (profile) {
+      if (profile?.id) {
         setEligibility(elig);
         setRatingInput(5);
         setHoverRating(0);
@@ -175,7 +175,8 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     } finally {
       setReviewsLoading(false);
     }
-  }, [product.id, profile]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [product.id, profile?.id]);
 
   const handleLoadMoreReviews = async () => {
     if (loadingMoreReviews || !reviewsData?.has_more) return;

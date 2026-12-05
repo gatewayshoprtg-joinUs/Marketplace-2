@@ -38,6 +38,7 @@ import {
   formatTanggalID,
   getOrderStatusCardTheme,
 } from '../lib/format';
+import { subscribeTransactionSync } from '../lib/externalNotifications';
 import { NotificationPermissionControl } from '../components/NotificationPermissionControl';
 
 interface OrdersPageProps {
@@ -385,8 +386,39 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
   }, [loadOrders, initialSelectedOrderId]);
 
   useEffect(() => {
+    if (!profile?.id) return;
+    let lastRefreshAt = Date.now();
+
+    const triggerRefresh = (force = false) => {
+      const now = Date.now();
+      if (!force && now - lastRefreshAt < 15_000) return;
+      lastRefreshAt = now;
+      void loadOrders(selectedIdRef.current);
+    };
+
+    const unsubTx = subscribeTransactionSync((ev) => {
+      if (ev.roleTarget === 'admin') return;
+      triggerRefresh(true);
+    });
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        triggerRefresh(false);
+      }
+    };
+    const onOnline = () => triggerRefresh(false);
+
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('online', onOnline);
+    return () => {
+      unsubTx();
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('online', onOnline);
+    };
+  }, [profile?.id, loadOrders]);
+
+  useEffect(() => {
     let cancelled = false;
-    if (!selectedOrder || selectedOrder.status !== 'selesai' || !profile) {
+    if (!selectedOrder?.id || selectedOrder.status !== 'selesai' || !profile?.id) {
       setReviewedProductIds([]);
       return;
     }
@@ -403,7 +435,7 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [selectedOrder, profile]);
+  }, [selectedOrder?.id, selectedOrder?.status, profile?.id]);
 
   const openReviewModal = async (order: Order, item: OrderItem) => {
     setActionErr(null);
