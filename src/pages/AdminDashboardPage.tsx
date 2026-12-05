@@ -29,7 +29,7 @@ import { ApiError, apiClient } from '../lib/apiClient';
 import {
   getOrCreateOrderThread,
   getOrderThreadsUnreadMap,
-  getUnreadChatThreadsCount,
+  getUnreadAdminMessagesTotal,
   listChatThreadsPage,
 } from '../lib/chatStore';
 import {
@@ -39,7 +39,7 @@ import {
   syncAndNotifyAdminOrders,
   syncAndNotifyUnreadChats,
 } from '../lib/externalNotifications';
-import { useLiveStorePresence } from '../lib/livePresence';
+import { useAdminPresence } from '../lib/adminPresence';
 import { getProductTotalStock } from '../lib/variants';
 import { ORDER_STATUS_META } from '../lib/format';
 import { getSupabaseClient, supabase, translateSupabaseError } from '../lib/supabase';
@@ -171,8 +171,11 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
   const [chatPopupMode, setChatPopupMode] = useState<'thread' | 'inbox'>('thread');
   const [activeChatThreadId, setActiveChatThreadId] = useState<string | null>(null);
 
-  const livePresence = useLiveStorePresence({
-    enabled: profile?.role === 'admin',
+  const adminPresence = useAdminPresence({
+    enabled: Boolean(profile?.id && profile.role === 'admin'),
+    adminId: profile?.id,
+    adminName: profile?.full_name || 'Admin Toko',
+    adminEmail: profile?.email,
   });
 
   const storeNameRef = useRef(settings.store_name);
@@ -190,7 +193,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
       const currentOrders = ordersRef.current;
       const orderIds = currentOrders.map((o) => o.id);
       const [unreadCount, unreadMap] = await Promise.all([
-        getUnreadChatThreadsCount('admin'),
+        getUnreadAdminMessagesTotal(),
         orderIds.length > 0
           ? getOrderThreadsUnreadMap(orderIds, 'admin')
           : Promise.resolve({} as Record<string, number>),
@@ -1152,35 +1155,53 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
               type="button"
               onClick={() => setTab('overview')}
               title={
-                livePresence.activeBuyers > 0
-                  ? `${livePresence.activeBuyers} pengguna aktif sedang membuka toko bersamaan`
-                  : 'Belum ada pembeli aktif di etalase saat ini'
+                adminPresence.status === 'unavailable'
+                  ? 'Presence tidak tersedia'
+                  : adminPresence.otherAdminsCount > 0
+                  ? `${adminPresence.otherAdminsCount} admin lain sedang online`
+                  : 'Anda sedang online di konsol admin'
               }
-              aria-label={`Live pembeli aktif di toko: ${livePresence.activeBuyers}`}
+              aria-label={
+                adminPresence.status === 'unavailable'
+                  ? 'Presence tidak tersedia'
+                  : `Status admin online: ${adminPresence.totalOnline}`
+              }
               className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs font-semibold transition-colors min-h-[40px] whitespace-nowrap ${
-                livePresence.activeBuyers > 0
+                adminPresence.status === 'unavailable'
+                  ? 'border-zinc-200 bg-stone-50 text-zinc-600'
+                  : adminPresence.connected
                   ? 'border-emerald-200/80 bg-emerald-50/70 text-emerald-800 hover:bg-emerald-50'
-                  : 'border-zinc-200/80 bg-stone-50/80 text-zinc-700 hover:bg-stone-100'
+                  : 'border-amber-200/80 bg-amber-50/70 text-amber-800'
               }`}
             >
-              <span className="relative flex h-2 w-2 shrink-0" aria-hidden="true">
-                {livePresence.activeBuyers > 0 && (
-                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
-                )}
-                <span
-                  className={`relative inline-flex h-2 w-2 rounded-full ${
-                    livePresence.activeBuyers > 0
-                      ? 'bg-emerald-500'
-                      : livePresence.connected
-                      ? 'bg-zinc-400'
-                      : 'bg-amber-400'
-                  }`}
-                />
-              </span>
+              <span
+                aria-hidden="true"
+                className={`inline-block h-2 w-2 rounded-full shrink-0 ${
+                  adminPresence.status === 'unavailable'
+                    ? 'bg-zinc-400'
+                    : adminPresence.connected
+                    ? 'bg-emerald-500'
+                    : 'bg-amber-400'
+                }`}
+              />
               <Users className="w-3.5 h-3.5 shrink-0 hidden sm:inline" />
-              <span className="font-bold tabular-nums">{livePresence.activeBuyers}</span>
-              <span className="hidden md:inline">pembeli aktif</span>
-              <span className="hidden min-[390px]:inline md:hidden">aktif</span>
+              {adminPresence.status === 'unavailable' ? (
+                <span>Presence tidak tersedia</span>
+              ) : adminPresence.connected ? (
+                <>
+                  <span className="font-bold tabular-nums">
+                    {adminPresence.totalOnline}
+                  </span>
+                  <span className="hidden md:inline">
+                    {adminPresence.otherAdminsCount > 0
+                      ? `admin online (${adminPresence.otherAdminsCount} lain)`
+                      : 'admin online'}
+                  </span>
+                  <span className="hidden min-[390px]:inline md:hidden">admin</span>
+                </>
+              ) : (
+                <span className="hidden sm:inline">Menghubungkan...</span>
+              )}
             </button>
 
             <button
@@ -1273,7 +1294,13 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                   orders={orders}
                   products={products}
                   accentColor={accentColor}
-                  livePresence={livePresence}
+                  adminPresence={adminPresence}
+                  unreadChatsCount={unreadAdminChats}
+                  refreshing={loading}
+                  onRefreshDashboard={() => {
+                    void loadAdminData(true);
+                    void refreshAdminChatSummary();
+                  }}
                   onNavigateTab={(next) => setTab(next)}
                   onQuickUpdateOrderStatus={(id, status) =>
                     handleUpdateOrderStatus(id, status)

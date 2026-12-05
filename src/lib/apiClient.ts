@@ -26,6 +26,7 @@ import {
   DEFAULT_CLOSE_TIME,
   DEFAULT_OPEN_TIME,
   DEFAULT_OPERATING_DAYS,
+  getStartOfTodayWibIso,
 } from './format';
 
 export class ApiError extends Error {
@@ -1472,8 +1473,16 @@ export const apiClient = {
   async adminDashboard(): Promise<AdminDashboardSummary> {
     return dedupeInflight('admin:dashboard', async () => {
       const { sb, user } = await getActiveUser();
+      const todayStartWibIso = getStartOfTodayWibIso();
 
-      const [pendingRes, activeRes, lowStockRes, completedRes] = await Promise.all([
+      const [
+        pendingRes,
+        activeRes,
+        todayOrdersRes,
+        unreadChatsRes,
+        lowStockRes,
+        completedRes,
+      ] = await Promise.all([
         sb
           .from('orders')
           .select('id', { count: 'exact', head: true })
@@ -1482,6 +1491,14 @@ export const apiClient = {
           .from('orders')
           .select('id', { count: 'exact', head: true })
           .in('status', ['dikonfirmasi', 'diantar']),
+        sb
+          .from('orders')
+          .select('id', { count: 'exact', head: true })
+          .gte('created_at', todayStartWibIso),
+        sb
+          .from('chat_threads')
+          .select('unread_for_admin')
+          .gt('unread_for_admin', 0),
         sb
           .from('products')
           .select('id', { count: 'exact', head: true })
@@ -1497,7 +1514,11 @@ export const apiClient = {
       ]);
 
       const firstError =
-        pendingRes.error || activeRes.error || lowStockRes.error || completedRes.error;
+        pendingRes.error ||
+        activeRes.error ||
+        todayOrdersRes.error ||
+        lowStockRes.error ||
+        completedRes.error;
       if (firstError) {
         throw new ApiError(
           isPermissionDeniedError(firstError) ? 403 : 500,
@@ -1506,6 +1527,14 @@ export const apiClient = {
           })
         );
       }
+
+      const unreadChatsCount =
+        !unreadChatsRes.error && Array.isArray(unreadChatsRes.data)
+          ? (unreadChatsRes.data as { unread_for_admin?: number | null }[]).reduce(
+              (sum, row) => sum + Math.max(0, Number(row.unread_for_admin ?? 0)),
+              0
+            )
+          : 0;
 
       let completedSales = 0;
       let completedProfit = 0;
@@ -1530,6 +1559,8 @@ export const apiClient = {
       return {
         pending_orders_count: pendingRes.count ?? 0,
         active_orders_count: activeRes.count ?? 0,
+        today_orders_count: todayOrdersRes.count ?? 0,
+        unread_chats_count: unreadChatsCount,
         completed_sales_idr: completedSales,
         completed_profit_idr: completedProfit,
         low_stock_count: lowStockRes.count ?? 0,

@@ -42,7 +42,6 @@ import {
   syncAndNotifyUnreadChats,
   updateAppNotificationBadge,
 } from './lib/externalNotifications';
-import { useReportBuyerPresence } from './lib/livePresence';
 import { DetectedGpsLocation } from './lib/indonesiaRegions';
 import { LoginPage } from './pages/LoginPage';
 import { HomePage } from './pages/HomePage';
@@ -206,12 +205,6 @@ export default function App() {
   const [cartToast, setCartToast] = useState<string | null>(null);
 
   const isDedicatedAdminRoute = route === 'admin' && profile?.role === 'admin';
-  // Dinonaktifkan sementara hingga Fitur 5 (Live presence khusus admin/penjual)
-  useReportBuyerPresence({
-    enabled: false,
-    route,
-    userId: profile?.id,
-  });
 
   useEffect(() => {
     if (splashDismissed || splashMinDone) return;

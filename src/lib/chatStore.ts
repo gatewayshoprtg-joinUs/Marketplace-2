@@ -383,6 +383,20 @@ export async function getUnreadChatThreadsCount(
   return count ?? 0;
 }
 
+export async function getUnreadAdminMessagesTotal(): Promise<number> {
+  const sb = getSupabaseClient();
+  const { data, error } = await sb
+    .from('chat_threads')
+    .select('unread_for_admin')
+    .gt('unread_for_admin', 0);
+
+  if (error || !Array.isArray(data)) return 0;
+  return (data as { unread_for_admin?: number | null }[]).reduce(
+    (sum, row) => sum + Math.max(0, Number(row.unread_for_admin ?? 0)),
+    0
+  );
+}
+
 export async function getOrderThreadsUnreadMap(
   orderIds: string[],
   viewerRole: ChatSenderRole

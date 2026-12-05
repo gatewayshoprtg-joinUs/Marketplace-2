@@ -239,6 +239,8 @@ export interface Order {
 export interface AdminDashboardSummary {
   pending_orders_count: number;
   active_orders_count: number;
+  today_orders_count?: number;
+  unread_chats_count?: number;
   completed_sales_idr: number;
   completed_profit_idr?: number;
   low_stock_count: number;

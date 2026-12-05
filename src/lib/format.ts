@@ -239,6 +239,34 @@ function parseTimeToMinutes(hhmm?: string, fallbackMinutes = 0): number {
   return h * 60 + m;
 }
 
+const WIB_OFFSET_MS = 7 * 60 * 60 * 1000;
+
+export function getWibDateParts(now = new Date()): {
+  year: number;
+  month: number;
+  dayOfMonth: number;
+  dayOfWeek: number;
+  hours: number;
+  minutes: number;
+} {
+  const wibDate = new Date(now.getTime() + WIB_OFFSET_MS);
+  return {
+    year: wibDate.getUTCFullYear(),
+    month: wibDate.getUTCMonth(),
+    dayOfMonth: wibDate.getUTCDate(),
+    dayOfWeek: wibDate.getUTCDay(),
+    hours: wibDate.getUTCHours(),
+    minutes: wibDate.getUTCMinutes(),
+  };
+}
+
+export function getStartOfTodayWibIso(now = new Date()): string {
+  const wib = getWibDateParts(now);
+  const startUtcMs =
+    Date.UTC(wib.year, wib.month, wib.dayOfMonth, 0, 0, 0, 0) - WIB_OFFSET_MS;
+  return new Date(startUtcMs).toISOString();
+}
+
 export function getStoreOperatingStatus(
   config: {
     operating_days?: string[];
@@ -261,7 +289,7 @@ export function getStoreOperatingStatus(
   const closeTime = config.operating_close_time || DEFAULT_CLOSE_TIME;
 
   const daysLabel = formatOperatingDaysSummary(days);
-  const hoursLabel = `${openTime} – ${closeTime}`;
+  const hoursLabel = `${openTime} – ${closeTime} WIB`;
   const scheduleLabel =
     days.length === 0 ? 'Toko tutup sementara' : `${daysLabel} · ${hoursLabel}`;
 
@@ -275,22 +303,32 @@ export function getStoreOperatingStatus(
     };
   }
 
-  const todayName = JS_DAY_TO_ID[now.getDay()];
-  const isTodayOpen = days.includes(todayName);
-  const currentMin = now.getHours() * 60 + now.getMinutes();
+  const wib = getWibDateParts(now);
+  const todayName = JS_DAY_TO_ID[wib.dayOfWeek];
+  const yesterdayName = JS_DAY_TO_ID[(wib.dayOfWeek + 6) % 7];
+  const currentMin = wib.hours * 60 + wib.minutes;
   const openMin = parseTimeToMinutes(openTime, 7 * 60);
   const closeMin = parseTimeToMinutes(closeTime, 20 * 60);
 
-  let withinHours = false;
+  let isOpen = false;
   if (openMin === closeMin) {
-    withinHours = true;
+    isOpen = days.includes(todayName);
   } else if (closeMin > openMin) {
-    withinHours = currentMin >= openMin && currentMin < closeMin;
+    isOpen =
+      days.includes(todayName) &&
+      currentMin >= openMin &&
+      currentMin < closeMin;
   } else {
-    withinHours = currentMin >= openMin || currentMin < closeMin;
+    // Jam operasional melewati tengah malam (misal 20:00 - 02:00 WIB)
+    if (currentMin >= openMin) {
+      isOpen = days.includes(todayName);
+    } else if (currentMin < closeMin) {
+      isOpen = days.includes(yesterdayName);
+    } else {
+      isOpen = false;
+    }
   }
 
-  const isOpen = isTodayOpen && withinHours;
   return {
     isOpen,
     statusLabel: isOpen ? 'Buka' : 'Tutup',

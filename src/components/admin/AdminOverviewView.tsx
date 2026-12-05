@@ -6,6 +6,7 @@ import {
   Clock,
   Package,
   Plus,
+  RefreshCw,
   ShoppingBag,
   TrendingUp,
   Truck,
@@ -18,17 +19,27 @@ import {
   OrderStatus,
   Product,
 } from '../../types/marketplace';
-import { ORDER_STATUS_META, formatRupiah, formatTanggalID } from '../../lib/format';
+import {
+  ORDER_STATUS_META,
+  formatRupiah,
+  formatTanggalID,
+  getStartOfTodayWibIso,
+} from '../../lib/format';
 import { getProductTotalStock, hasProductVariants } from '../../lib/variants';
-import { LivePresenceState, PRESENCE_ROUTE_LABELS } from '../../lib/livePresence';
+import { AdminPresenceState } from '../../lib/adminPresence';
 
 interface AdminOverviewViewProps {
   summary: AdminDashboardSummary | null;
   orders: Order[];
   products: Product[];
   accentColor: string;
-  livePresence?: LivePresenceState;
-  onNavigateTab: (tab: 'orders' | 'products' | 'categories' | 'settings') => void;
+  adminPresence?: AdminPresenceState;
+  unreadChatsCount?: number;
+  refreshing?: boolean;
+  onRefreshDashboard?: () => void;
+  onNavigateTab: (
+    tab: 'orders' | 'chat' | 'products' | 'categories' | 'settings'
+  ) => void;
   onQuickUpdateOrderStatus: (orderId: string, status: OrderStatus) => Promise<void>;
   onQuickRestock: (product: Product, addQty: number) => Promise<void>;
   onOpenNewProduct: () => void;
@@ -56,7 +67,10 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
   orders,
   products,
   accentColor,
-  livePresence,
+  adminPresence,
+  unreadChatsCount = 0,
+  refreshing = false,
+  onRefreshDashboard,
   onNavigateTab,
   onQuickUpdateOrderStatus,
   onQuickRestock,
@@ -312,94 +326,154 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
     }
   };
 
-  const activeBuyersCount = livePresence?.activeBuyers ?? 0;
-  const activeRouteEntries = Object.entries(livePresence?.pageCounts || {})
-    .filter(([, count]) => count > 0)
-    .sort((a, b) => b[1] - a[1]);
+  const todayWibStartMs = useMemo(
+    () => new Date(getStartOfTodayWibIso()).getTime(),
+    [orders, summary]
+  );
+  const todayOrdersFallback = useMemo(
+    () =>
+      orders.filter((o) => {
+        const ms = new Date(o.created_at).getTime();
+        return Number.isFinite(ms) && ms >= todayWibStartMs;
+      }).length,
+    [orders, todayWibStartMs]
+  );
+
+  const todayOrdersCount = summary?.today_orders_count ?? todayOrdersFallback;
+  const unreadMessagesCount =
+    unreadChatsCount > 0 ? unreadChatsCount : (summary?.unread_chats_count ?? 0);
+  const pendingOrdersCount =
+    summary?.pending_orders_count ?? metrics.pendingOrders.length;
+
+  const isPresenceUnavailable = adminPresence?.status === 'unavailable';
+  const isPresenceConnected = Boolean(adminPresence?.connected);
+  const otherAdminsCount = adminPresence?.otherAdminsCount ?? 0;
 
   return (
     <div className="space-y-4 sm:space-y-5">
-      {/* 1. Indikator Pembeli Aktif Real-Time */}
+      {/* 1. Ringkasan Aktivitas Database & Presence Khusus Admin */}
       <section
-        aria-label="Indikator pembeli aktif di toko"
-        className="rounded-xl bg-white border border-zinc-200/90 p-4 sm:p-5"
+        aria-label="Ringkasan aktivitas toko dan status admin"
+        className="rounded-xl bg-white border border-zinc-200/90 p-4 sm:p-5 space-y-4"
       >
-        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3.5">
-          <div className="flex items-start sm:items-center gap-3.5 min-w-0">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
             <div
-              className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border ${
-                activeBuyersCount > 0
+              className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border ${
+                isPresenceUnavailable
+                  ? 'border-zinc-200 bg-stone-50 text-zinc-500'
+                  : isPresenceConnected
                   ? 'border-emerald-200/80 bg-emerald-50/70 text-emerald-700'
-                  : 'border-zinc-200/80 bg-stone-50 text-zinc-600'
+                  : 'border-amber-200/80 bg-amber-50/70 text-amber-700'
               }`}
             >
               <Users className="w-5 h-5" />
             </div>
 
-            <div className="min-w-0 space-y-1">
+            <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2 text-xs">
-                <span className="inline-flex items-center gap-1.5 font-semibold text-zinc-700">
-                  <span className="relative flex h-2 w-2" aria-hidden="true">
-                    {livePresence?.connected && (
-                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60" />
-                    )}
-                    <span
-                      className={`relative inline-flex h-2 w-2 rounded-full ${
-                        livePresence?.connected ? 'bg-emerald-500' : 'bg-amber-400'
-                      }`}
-                    />
-                  </span>
+                <span className="inline-flex items-center gap-1.5 font-semibold text-zinc-800">
+                  <span
+                    aria-hidden="true"
+                    className={`inline-block h-2 w-2 rounded-full ${
+                      isPresenceUnavailable
+                        ? 'bg-zinc-400'
+                        : isPresenceConnected
+                        ? 'bg-emerald-500'
+                        : 'bg-amber-400'
+                    }`}
+                  />
                   <span>
-                    {livePresence?.connected ? 'Live Real-time' : 'Menghubungkan...'}
+                    {isPresenceUnavailable
+                      ? 'Presence tidak tersedia'
+                      : isPresenceConnected
+                      ? otherAdminsCount > 0
+                        ? `${otherAdminsCount} admin lain sedang online`
+                        : 'Admin online · Hanya Anda'
+                      : 'Menghubungkan presence admin...'}
                   </span>
                 </span>
-                <span className="text-zinc-300" aria-hidden="true">·</span>
-                <span className="font-medium text-zinc-500">
-                  Pembeli Aktif di Etalase
-                </span>
+                {isPresenceConnected && otherAdminsCount > 0 && (
+                  <span className="text-[11px] text-zinc-500 truncate">
+                    ({adminPresence?.otherAdmins.map((a) => a.adminName).join(', ')})
+                  </span>
+                )}
               </div>
-
-              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                <span className="font-display text-2xl sm:text-3xl font-bold text-zinc-900 tabular-nums tracking-tight">
-                  {activeBuyersCount}
-                </span>
-                <span className="text-xs sm:text-sm text-zinc-600">
-                  {activeBuyersCount === 0
-                    ? 'pengguna aktif · menunggu pembeli membuka etalase'
-                    : activeBuyersCount === 1
-                    ? 'pengguna aktif sedang membuka toko sekarang'
-                    : 'pengguna aktif sedang membuka toko bersamaan'}
-                </span>
-              </div>
+              <p className="text-[11px] text-zinc-500 mt-0.5">
+                Metrik di bawah diambil langsung dari database (WIB).
+              </p>
             </div>
           </div>
 
-          <div className="pt-3 border-t border-zinc-100 md:pt-0 md:border-t-0 md:border-l md:pl-5 md:max-w-md">
-            {activeRouteEntries.length > 0 ? (
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-zinc-600">
-                {activeRouteEntries.map(([routeKey, count], idx) => (
-                  <span
-                    key={routeKey}
-                    className="inline-flex items-center gap-1.5 whitespace-nowrap"
-                  >
-                    {idx > 0 && (
-                      <span className="text-zinc-300 mr-1.5 hidden sm:inline" aria-hidden="true">
-                        ·
-                      </span>
-                    )}
-                    <span>{PRESENCE_ROUTE_LABELS[routeKey] || routeKey}</span>
-                    <strong className="font-mono font-bold text-zinc-900 tabular-nums">
-                      {count}
-                    </strong>
-                  </span>
-                ))}
-              </div>
-            ) : (
-              <p className="text-xs text-zinc-500">
-                Rincian halaman aktif muncul otomatis saat pembeli menelusuri toko
-              </p>
-            )}
-          </div>
+          {onRefreshDashboard && (
+            <button
+              type="button"
+              onClick={onRefreshDashboard}
+              disabled={refreshing}
+              aria-busy={refreshing}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs font-semibold text-zinc-700 hover:bg-stone-50 disabled:opacity-60 disabled:cursor-wait min-h-[38px]"
+            >
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`}
+                style={refreshing ? { animationDuration: '650ms' } : undefined}
+              />
+              <span>{refreshing ? 'Memperbarui...' : 'Refresh Data'}</span>
+            </button>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <button
+            type="button"
+            onClick={() => onNavigateTab('orders')}
+            className="text-left rounded-xl border border-zinc-200/80 bg-stone-50/70 hover:bg-stone-100/80 p-3.5 transition-colors"
+          >
+            <p className="text-[11px] font-semibold text-zinc-500">
+              Pesanan Hari Ini (WIB)
+            </p>
+            <p className="mt-1 font-display text-2xl font-bold text-zinc-900 tabular-nums">
+              {todayOrdersCount}
+            </p>
+            <p className="text-[11px] text-zinc-500 mt-0.5">
+              Masuk sejak 00:00 WIB
+            </p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigateTab('chat')}
+            className="text-left rounded-xl border border-zinc-200/80 bg-stone-50/70 hover:bg-stone-100/80 p-3.5 transition-colors"
+          >
+            <p className="text-[11px] font-semibold text-zinc-500">
+              Pesan Belum Dibaca
+            </p>
+            <p className="mt-1 font-display text-2xl font-bold text-zinc-900 tabular-nums">
+              {unreadMessagesCount}
+            </p>
+            <p className="text-[11px] text-zinc-500 mt-0.5">
+              Klik untuk buka Chat &amp; Inbox
+            </p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigateTab('orders')}
+            className={`text-left rounded-xl border p-3.5 transition-colors ${
+              pendingOrdersCount > 0
+                ? 'border-amber-200 bg-amber-50/70 hover:bg-amber-50'
+                : 'border-zinc-200/80 bg-stone-50/70 hover:bg-stone-100/80'
+            }`}
+          >
+            <p className="text-[11px] font-semibold text-zinc-600">
+              Menunggu Konfirmasi
+            </p>
+            <p className="mt-1 font-display text-2xl font-bold text-zinc-900 tabular-nums">
+              {pendingOrdersCount}
+            </p>
+            <p className="text-[11px] text-zinc-500 mt-0.5">
+              Pesanan berstatus Baru
+            </p>
+          </button>
         </div>
       </section>
 

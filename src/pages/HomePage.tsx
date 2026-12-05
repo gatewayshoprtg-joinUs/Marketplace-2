@@ -45,6 +45,7 @@ import {
   resolveCategoryVenueSlug,
   resolveProductVenueSlug,
 } from '../lib/venues';
+import { getStoreOperatingStatus } from '../lib/format';
 
 interface HomePageProps {
   storeConfig: PublicStoreConfig;
@@ -138,6 +139,22 @@ export const HomePage: React.FC<HomePageProps> = ({
 }) => {
   const [showFilters, setShowFilters] = useState(false);
   const [sortBy, setSortBy] = useState<SortKey>('featured');
+  const [statusClock, setStatusClock] = useState<Date>(() => new Date());
+
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        setStatusClock(new Date());
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, []);
+
+  const operatingStatus = useMemo(
+    () => getStoreOperatingStatus(storeConfig, statusClock),
+    [storeConfig, statusClock]
+  );
 
   const accent = storeConfig.primary_color || '#356B65';
 
@@ -563,11 +580,24 @@ export const HomePage: React.FC<HomePageProps> = ({
             </div>
           </div>
 
-          {/* Judul 1 Baris (maks 20px, tanpa paragraf deskripsi) + Kolom Cari */}
+          {/* Judul 1 Baris + Status Operasional Toko (WIB) + Kolom Cari */}
           <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-2.5 md:gap-6">
-            <h1 className="font-display text-[18px] sm:text-[20px] font-bold tracking-tight leading-snug text-white">
-              Pasar, Mall &amp; Kuliner Bayar COD
-            </h1>
+            <div className="space-y-1.5 min-w-0">
+              <h1 className="font-display text-[18px] sm:text-[20px] font-bold tracking-tight leading-snug text-white">
+                Pasar, Mall &amp; Kuliner Bayar COD
+              </h1>
+              <div className="inline-flex items-center gap-1.5 rounded-lg bg-black/15 px-2.5 py-1 text-[11px] font-medium text-white/95">
+                <span
+                  aria-hidden="true"
+                  className={`h-2 w-2 rounded-full shrink-0 ${
+                    operatingStatus.isOpen ? 'bg-emerald-400' : 'bg-zinc-300'
+                  }`}
+                />
+                <span>
+                  Toko {operatingStatus.statusLabel} · {operatingStatus.scheduleLabel}
+                </span>
+              </div>
+            </div>
 
             <div className="w-full md:max-w-lg space-y-2 relative z-30">
               <SearchAutocompleteInput
