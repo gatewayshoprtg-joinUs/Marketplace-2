@@ -22,7 +22,6 @@ import {
   toRelativeImagePath,
 } from '../config/storeConfig';
 import { getSupabaseClient, translateSupabaseError } from './supabase';
-import { emitTransactionSyncEvent } from './externalNotifications';
 import {
   DEFAULT_CLOSE_TIME,
   DEFAULT_OPEN_TIME,
@@ -75,6 +74,8 @@ export interface CreateOrderPayload {
     district: string;
     postal_code: string;
     address_detail: string;
+    latitude?: number | null;
+    longitude?: number | null;
   };
   courier_note: string;
   route_distance_km?: number | null;
@@ -137,7 +138,7 @@ const PRODUCT_ADMIN_COLS =
   'id,seller_id,category_id,venue_slug,name,slug,description,price,cost_price_idr,stock,weight_gram,unit,image_paths,estimated_delivery_text,variant_group_name,variant_note,variants,is_featured,is_active,avg_rating,review_count,sold_count,created_at,updated_at';
 
 const ADDRESS_COLS =
-  'id,user_id,recipient_name,phone,province,regency,city,district,postal_code,street_address,address_detail';
+  'id,user_id,recipient_name,phone,province,regency,city,district,postal_code,street_address,address_detail,latitude,longitude';
 
 const ORDER_BUYER_LIST_COLS =
   'id,order_number,status,buyer_id,seller_id,recipient_name,recipient_phone,subtotal_idr,shipping_fee_idr,total_cod_idr,shipping_status,route_distance_km,cancel_reason,tracking_number,created_at,updated_at,order_items(id,order_id,product_id,qty,product_name_snapshot,product_image_snapshot,unit_snapshot,variant_id,variant_name_snapshot,price_idr_snapshot,subtotal_idr)';
@@ -398,6 +399,14 @@ function mapProductRow(
 function mapAddressRow(row: Record<string, any>): Address {
   const city = String(row.city || row.regency || '');
   const detail = String(row.address_detail || row.street_address || '');
+  const lat =
+    row.latitude !== null && row.latitude !== undefined && Number.isFinite(Number(row.latitude))
+      ? Number(row.latitude)
+      : undefined;
+  const lng =
+    row.longitude !== null && row.longitude !== undefined && Number.isFinite(Number(row.longitude))
+      ? Number(row.longitude)
+      : undefined;
   return {
     id: String(row.id),
     user_id: row.user_id ? String(row.user_id) : undefined,
@@ -410,6 +419,8 @@ function mapAddressRow(row: Record<string, any>): Address {
     address_detail: detail,
     regency: city,
     street_address: detail,
+    latitude: lat,
+    longitude: lng,
   };
 }
 
@@ -955,6 +966,8 @@ export const apiClient = {
     const { sb, user } = await getActiveUser();
     const cleanCity = (body.city || body.regency || '').trim();
     const cleanDetail = (body.address_detail || body.street_address || '').trim();
+    const hasLat = typeof body.latitude === 'number' && Number.isFinite(body.latitude);
+    const hasLng = typeof body.longitude === 'number' && Number.isFinite(body.longitude);
     const payload = {
       user_id: user.id,
       recipient_name: body.recipient_name.trim(),
@@ -966,6 +979,7 @@ export const apiClient = {
       postal_code: (body.postal_code || '').trim(),
       address_detail: cleanDetail,
       street_address: cleanDetail,
+      ...(hasLat && hasLng ? { latitude: body.latitude, longitude: body.longitude } : {}),
     };
 
     const { data, error } = await sb
@@ -987,6 +1001,8 @@ export const apiClient = {
     const { sb, user } = await getActiveUser();
     const cleanCity = (body.city || body.regency || '').trim();
     const cleanDetail = (body.address_detail || body.street_address || '').trim();
+    const hasLat = typeof body.latitude === 'number' && Number.isFinite(body.latitude);
+    const hasLng = typeof body.longitude === 'number' && Number.isFinite(body.longitude);
     const payload = {
       recipient_name: body.recipient_name.trim(),
       phone: body.phone.trim(),
@@ -997,6 +1013,8 @@ export const apiClient = {
       postal_code: (body.postal_code || '').trim(),
       address_detail: cleanDetail,
       street_address: cleanDetail,
+      latitude: hasLat ? body.latitude : null,
+      longitude: hasLng ? body.longitude : null,
     };
 
     const { data, error } = await sb
@@ -1045,6 +1063,11 @@ export const apiClient = {
 
     const cleanCity = payload.address.city.trim();
     const cleanDetail = payload.address.address_detail.trim();
+    const hasCoords =
+      typeof payload.address.latitude === 'number' &&
+      Number.isFinite(payload.address.latitude) &&
+      typeof payload.address.longitude === 'number' &&
+      Number.isFinite(payload.address.longitude);
     const rpcArgs: Record<string, unknown> = {
       p_seller_id: payload.seller_id,
       p_items: payload.items.map((it) => ({
@@ -1064,13 +1087,19 @@ export const apiClient = {
         postal_code: payload.address.postal_code.trim(),
         address_detail: cleanDetail,
         street_address: cleanDetail,
+        ...(hasCoords
+          ? {
+              latitude: payload.address.latitude,
+              longitude: payload.address.longitude,
+            }
+          : {}),
       },
       p_notes: payload.courier_note.trim(),
     };
 
     if (
-      payload.route_distance_km !== undefined &&
-      payload.route_distance_km !== null
+      typeof payload.route_distance_km === 'number' &&
+      Number.isFinite(payload.route_distance_km)
     ) {
       rpcArgs.p_route_distance_km = payload.route_distance_km;
     }
@@ -1114,12 +1143,6 @@ export const apiClient = {
       );
     }
 
-    emitTransactionSyncEvent({
-      type: 'order_created',
-      roleTarget: 'all',
-      orderId: finalOrder.id,
-      orderNumber: finalOrder.order_number,
-    });
     return finalOrder;
   },
 
@@ -1210,12 +1233,6 @@ export const apiClient = {
         }) as Order
     );
 
-    emitTransactionSyncEvent({
-      type: 'order_updated',
-      roleTarget: 'all',
-      orderId: updated.id,
-      orderNumber: updated.order_number,
-    });
     return updated;
   },
 
@@ -1609,14 +1626,7 @@ export const apiClient = {
       );
     }
 
-    const mapped = mapOrderRow(data as Record<string, any>);
-    emitTransactionSyncEvent({
-      type: 'order_updated',
-      roleTarget: 'all',
-      orderId: mapped.id,
-      orderNumber: mapped.order_number,
-    });
-    return mapped;
+    return mapOrderRow(data as Record<string, any>);
   },
 
   async adminListProductsPage(

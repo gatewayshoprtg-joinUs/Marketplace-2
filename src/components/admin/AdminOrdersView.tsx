@@ -15,10 +15,6 @@ import {
 import { Order, OrderStatus, Product } from '../../types/marketplace';
 import { useIncrementalBatch } from '../../hooks/useIncrementalBatch';
 import {
-  getOrderThreadUnreadCount,
-  subscribeChatUpdates,
-} from '../../lib/chatStore';
-import {
   ORDER_STATUS_META,
   formatRupiah,
   formatTanggalID,
@@ -28,6 +24,8 @@ import {
 interface AdminOrdersViewProps {
   orders: Order[];
   products?: Product[];
+  orderUnreadCounts?: Record<string, number>;
+  openingChatOrderId?: string | null;
   totalServerCount?: number;
   hasMoreServer?: boolean;
   loadingMoreServer?: boolean;
@@ -93,6 +91,8 @@ const NEXT_STAGE_CTA: Partial<
 export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
   orders,
   products = [],
+  orderUnreadCounts = {},
+  openingChatOrderId = null,
   totalServerCount,
   hasMoreServer = false,
   loadingMoreServer = false,
@@ -112,11 +112,6 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
     {}
   );
   const [busyOrderId, setBusyOrderId] = useState<string | null>(null);
-  const [, setChatRevision] = useState(0);
-
-  useEffect(() => {
-    return subscribeChatUpdates(() => setChatRevision((n) => n + 1));
-  }, []);
 
   const didMountQueryRef = useRef(false);
   const onQueryChangeRef = useRef(onQueryChange);
@@ -317,7 +312,8 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
               colorClass: 'text-zinc-800 bg-stone-100 border-zinc-200',
             };
             const nextCta = NEXT_STAGE_CTA[ord.status];
-            const orderUnread = getOrderThreadUnreadCount(ord.id, 'admin');
+            const orderUnread = orderUnreadCounts[ord.id] || 0;
+            const isOpeningChat = openingChatOrderId === ord.id;
             const cardTheme = getOrderStatusCardTheme(ord.status);
             const showHistory = Boolean(expandedHistoryIds[ord.id]);
             const isBusy = busyOrderId === ord.id;
@@ -378,11 +374,16 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                     {onOpenOrderChat && (
                       <button
                         type="button"
+                        disabled={isOpeningChat}
                         onClick={() => onOpenOrderChat(ord)}
-                        className="relative inline-flex items-center gap-1.5 rounded-lg border border-teal-200 bg-teal-50 px-3 py-2 text-xs font-semibold text-teal-900 hover:bg-teal-100 whitespace-nowrap shrink-0 min-h-[40px]"
+                        className="relative inline-flex items-center gap-1.5 rounded-lg border border-teal-200 bg-teal-50 px-3 py-2 text-xs font-semibold text-teal-900 hover:bg-teal-100 whitespace-nowrap shrink-0 min-h-[40px] disabled:opacity-60"
                       >
-                        <MessageCircle className="w-3.5 h-3.5" />
-                        <span>Chat Pembeli</span>
+                        {isOpeningChat ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <MessageCircle className="w-3.5 h-3.5" />
+                        )}
+                        <span>{isOpeningChat ? 'Membuka...' : 'Chat Pembeli'}</span>
                         {orderUnread > 0 && (
                           <span className="flex h-[17px] min-w-[17px] items-center justify-center rounded-full bg-rose-500 px-1 font-mono text-[10px] font-bold text-white tabular-nums">
                             {orderUnread > 99 ? '99+' : orderUnread}

@@ -21,8 +21,10 @@ interface ChatPopupModalProps {
   activeThreadId: string | null;
   orders?: Order[];
   products?: Product[];
+  threadSyncRevision?: number;
   onSelectThread: (threadId: string | null) => void;
   onOpenOrder?: (orderId: string) => void;
+  onUnreadCountChanged?: () => void;
   onClose: () => void;
 }
 
@@ -39,8 +41,10 @@ export const ChatPopupModal: React.FC<ChatPopupModalProps> = ({
   activeThreadId,
   orders,
   products,
+  threadSyncRevision,
   onSelectThread,
   onOpenOrder,
+  onUnreadCountChanged,
   onClose,
 }) => {
   const accent = accentColor || '#356B65';
@@ -129,6 +133,7 @@ export const ChatPopupModal: React.FC<ChatPopupModalProps> = ({
         {/* Body */}
         <div className="flex-1 min-h-0 flex flex-col">
           <ChatInboxPanel
+            isOpen={isOpen}
             viewerRole={viewerRole}
             viewerName={viewerName}
             buyerId={buyerId}
@@ -138,8 +143,10 @@ export const ChatPopupModal: React.FC<ChatPopupModalProps> = ({
             activeThreadId={activeThreadId}
             orders={orders}
             products={products}
+            threadSyncRevision={threadSyncRevision}
             onSelectThread={onSelectThread}
             onOpenOrder={onOpenOrder}
+            onUnreadCountChanged={onUnreadCountChanged}
             mode={mode}
             onSwitchToInbox={() => onChangeMode('inbox')}
             onClose={onClose}

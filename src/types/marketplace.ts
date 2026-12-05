@@ -297,6 +297,7 @@ export interface ChatOrderItemPreview {
 export interface ChatMessage {
   id: string;
   thread_id: string;
+  sender_id?: string;
   sender_role: ChatSenderRole;
   sender_name: string;
   text: string;
@@ -308,9 +309,10 @@ export interface ChatMessage {
 export interface ChatThread {
   id: string;
   buyer_id: string;
+  seller_id?: string | null;
   buyer_name: string;
   buyer_phone?: string;
-  order_id?: string;
+  order_id?: string | null;
   order_number?: string;
   order_status?: OrderStatus;
   order_total_idr?: number;

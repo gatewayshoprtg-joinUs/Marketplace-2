@@ -21,21 +21,6 @@ export interface ExternalNotificationPayload {
   soundTone?: 'buyer' | 'seller' | 'chat';
 }
 
-export interface TransactionSyncEvent {
-  type:
-    | 'order_created'
-    | 'order_updated'
-    | 'chat_message'
-    | 'orders_changed';
-  roleTarget?: NotificationTargetRole | 'all';
-  orderId?: string;
-  orderNumber?: string;
-  threadId?: string;
-  timestamp: number;
-}
-
-const TX_SYNC_CHANNEL_NAME = 'pasar_lokal_tx_sync_v1';
-const TX_SYNC_LOCAL_EVENT = 'pasar_lokal_tx_sync_local';
 const NOTIF_PREF_EVENT = 'pasar_lokal_notif_pref_changed';
 export const NOTIFICATION_CLICK_EVENT = 'pasar_lokal_notification_click_action';
 
@@ -47,6 +32,7 @@ const buyerNotifiedMap = new Map<string, string>();
 const adminNotifiedMap = new Map<string, string>();
 const chatNotifiedMap = new Map<string, string>();
 let lastChimeAt = 0;
+let nativeNotificationSeq = 0;
 
 export function getOrderSignature(order: Order): string {
   return `${order.status}|${order.tracking_number || ''}|${order.updated_at || order.created_at}`;
@@ -374,7 +360,7 @@ function trySendNativeAndroidNotification(
       void w.Capacitor.Plugins.LocalNotifications.schedule({
         notifications: [
           {
-            id: Math.floor(Math.random() * 2147483000),
+            id: ((Date.now() % 2000000000) + (++nativeNotificationSeq % 100000)) || 1,
             title: payload.title,
             body: payload.body,
             extra: {
@@ -470,72 +456,6 @@ export async function showExternalNotification(
   } catch {
     return false;
   }
-}
-
-export function emitTransactionSyncEvent(
-  event: Omit<TransactionSyncEvent, 'timestamp'>
-): void {
-  if (typeof window === 'undefined') return;
-  const fullEvent: TransactionSyncEvent = {
-    ...event,
-    timestamp: Date.now(),
-  };
-
-  try {
-    window.dispatchEvent(
-      new CustomEvent<TransactionSyncEvent>(TX_SYNC_LOCAL_EVENT, {
-        detail: fullEvent,
-      })
-    );
-  } catch {
-    // Abaikan
-  }
-
-  try {
-    if ('BroadcastChannel' in window) {
-      const ch = new BroadcastChannel(TX_SYNC_CHANNEL_NAME);
-      ch.postMessage(fullEvent);
-      ch.close();
-    }
-  } catch {
-    // Abaikan jika BroadcastChannel dibatasi
-  }
-}
-
-export function subscribeTransactionSync(
-  callback: (event: TransactionSyncEvent) => void
-): () => void {
-  if (typeof window === 'undefined') return () => {};
-
-  const handleLocal = (e: Event) => {
-    const ce = e as CustomEvent<TransactionSyncEvent>;
-    if (ce.detail) callback(ce.detail);
-  };
-
-  window.addEventListener(TX_SYNC_LOCAL_EVENT, handleLocal);
-
-  let channel: BroadcastChannel | null = null;
-  try {
-    if ('BroadcastChannel' in window) {
-      channel = new BroadcastChannel(TX_SYNC_CHANNEL_NAME);
-      channel.onmessage = (ev) => {
-        if (ev.data) {
-          callback(ev.data as TransactionSyncEvent);
-        }
-      };
-    }
-  } catch {
-    channel = null;
-  }
-
-  return () => {
-    window.removeEventListener(TX_SYNC_LOCAL_EVENT, handleLocal);
-    try {
-      channel?.close();
-    } catch {
-      // Abaikan
-    }
-  };
 }
 
 export async function notifyBuyerOrderCreated(order: Order): Promise<void> {
@@ -697,7 +617,7 @@ export async function notifyIncomingChatOutside(
     tag: `chat-${targetRole}-${thread.id}`,
     role: targetRole,
     route: 'chat',
-    orderId: thread.order_id,
+    orderId: thread.order_id || undefined,
     threadId: thread.id,
     soundTone: 'chat',
   });
@@ -708,22 +628,31 @@ export async function syncAndNotifyUnreadChats(
   threads: ChatThread[],
   storeName = 'Pasar Lokal'
 ): Promise<void> {
-  const toNotify: { thread: ChatThread; message: ChatMessage }[] = [];
+  const toNotify: { thread: ChatThread; bodyText: string; msgKey: string }[] = [];
 
   for (const thread of threads) {
     const unread =
       viewerRole === 'admin' ? thread.unread_for_admin : thread.unread_for_buyer;
-    if (unread <= 0 || !thread.messages || thread.messages.length === 0) continue;
+    if (unread <= 0) continue;
 
-    const lastMsg = thread.messages[thread.messages.length - 1];
+    const lastMsg =
+      thread.messages && thread.messages.length > 0
+        ? thread.messages[thread.messages.length - 1]
+        : null;
     const expectedSender = viewerRole === 'admin' ? 'buyer' : 'admin';
-    if (lastMsg.sender_role !== expectedSender) continue;
+    const senderRole = lastMsg ? lastMsg.sender_role : thread.last_sender_role;
+    if (senderRole !== expectedSender) continue;
 
-    const key = `${viewerRole}::${lastMsg.id}`;
+    const bodyText = (lastMsg ? lastMsg.text : thread.last_message_text || '').trim();
+    if (!bodyText) continue;
+
+    const key = lastMsg
+      ? `${viewerRole}::${lastMsg.id}`
+      : `${viewerRole}::${thread.id}::${thread.last_message_at}`;
     if (chatNotifiedMap.has(key)) continue;
 
-    chatNotifiedMap.set(key, lastMsg.created_at);
-    toNotify.push({ thread, message: lastMsg });
+    chatNotifiedMap.set(key, thread.last_message_at);
+    toNotify.push({ thread, bodyText, msgKey: key });
   }
 
   for (const item of toNotify.slice(0, 2)) {
@@ -735,11 +664,11 @@ export async function syncAndNotifyUnreadChats(
         viewerRole === 'admin'
           ? `Pesan Pembeli · ${item.thread.buyer_name}`
           : `Balasan ${storeName}`,
-      body: `${orderTag}${item.message.text}`,
+      body: `${orderTag}${item.bodyText}`,
       tag: `chat-${viewerRole}-${item.thread.id}`,
       role: viewerRole,
       route: 'chat',
-      orderId: item.thread.order_id,
+      orderId: item.thread.order_id || undefined,
       threadId: item.thread.id,
       soundTone: 'chat',
     });

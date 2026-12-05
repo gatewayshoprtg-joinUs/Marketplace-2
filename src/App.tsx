@@ -32,9 +32,8 @@ import { SplashScreen } from './components/SplashScreen';
 import { VariantPickerModal } from './components/VariantPickerModal';
 import {
   getOrCreateOrderThread,
-  getUnreadChatCount,
-  listChatThreads,
-  subscribeChatUpdates,
+  getUnreadChatThreadsCount,
+  listChatThreadsPage,
 } from './lib/chatStore';
 import {
   NOTIFICATION_CLICK_EVENT,
@@ -207,12 +206,9 @@ export default function App() {
   const [cartToast, setCartToast] = useState<string | null>(null);
 
   const isDedicatedAdminRoute = route === 'admin' && profile?.role === 'admin';
+  // Dinonaktifkan sementara hingga Fitur 5 (Live presence khusus admin/penjual)
   useReportBuyerPresence({
-    enabled:
-      isSupabaseConfigured &&
-      authChecked &&
-      !isDedicatedAdminRoute &&
-      route !== 'login',
+    enabled: false,
     route,
     userId: profile?.id,
   });
@@ -234,21 +230,43 @@ export default function App() {
     return () => window.clearTimeout(fadeTimer);
   }, [splashDismissed, splashMinDone, authChecked]);
 
-  useEffect(() => {
-    const sync = () => {
-      const unreadCount = getUnreadChatCount('buyer', profile?.id);
-      setUnreadBuyerChats(unreadCount);
-      if (profile?.role === 'buyer') {
-        void syncAndNotifyUnreadChats(
-          'buyer',
-          listChatThreads('buyer', profile.id),
-          storeConfig.store_name
-        );
+  const lastBuyerChatRefreshRef = useRef(0);
+  const refreshBuyerUnreadChats = useCallback(
+    async (force = false) => {
+      if (!isSupabaseConfigured || !profile?.id || profile.role !== 'buyer') {
+        setUnreadBuyerChats(0);
+        return;
       }
-    };
-    sync();
-    return subscribeChatUpdates(sync);
-  }, [profile?.id, profile?.role, storeConfig.store_name]);
+      const now = Date.now();
+      if (!force && now - lastBuyerChatRefreshRef.current < 15_000) return;
+      lastBuyerChatRefreshRef.current = now;
+      try {
+        const unreadCount = await getUnreadChatThreadsCount('buyer', profile.id);
+        setUnreadBuyerChats(unreadCount);
+        if (unreadCount > 0) {
+          const page0 = await listChatThreadsPage({
+            viewerRole: 'buyer',
+            buyerId: profile.id,
+            page: 0,
+            pageSize: 20,
+            buyerProfileHint: profile,
+          });
+          await syncAndNotifyUnreadChats(
+            'buyer',
+            page0.items,
+            storeConfig.store_name
+          );
+        }
+      } catch {
+        // Abaikan gangguan sementara saat menyegarkan jumlah chat belum dibaca
+      }
+    },
+    [profile, storeConfig.store_name]
+  );
+
+  useEffect(() => {
+    void refreshBuyerUnreadChats(true);
+  }, [refreshBuyerUnreadChats]);
 
   useEffect(() => {
     postLoginRouteRef.current = postLoginRoute;
@@ -560,27 +578,23 @@ export default function App() {
 
   useEffect(() => {
     if (!isSupabaseConfigured || !profile?.id || profile.role !== 'buyer') return;
-    const triggerChatSync = () => {
-      void syncAndNotifyUnreadChats(
-        'buyer',
-        listChatThreads('buyer', profile.id),
-        storeConfig.store_name
-      );
-    };
 
     const onVisible = () => {
       if (document.visibilityState === 'visible') {
-        triggerChatSync();
+        void refreshBuyerUnreadChats(false);
       }
     };
-    window.addEventListener('online', triggerChatSync);
+    const onOnline = () => {
+      void refreshBuyerUnreadChats(false);
+    };
+    window.addEventListener('online', onOnline);
     document.addEventListener('visibilitychange', onVisible);
 
     return () => {
-      window.removeEventListener('online', triggerChatSync);
+      window.removeEventListener('online', onOnline);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [profile?.id, profile?.role, storeConfig.store_name]);
+  }, [profile?.id, profile?.role, refreshBuyerUnreadChats]);
 
   // Tangani klik notifikasi OS (dari Service Worker atau Notification.onclick)
   useEffect(() => {
@@ -694,6 +708,7 @@ export default function App() {
         setSeenOrderSignatures({});
         setBuyerChatOpen(false);
         setBuyerChatThreadId(null);
+        setUnreadBuyerChats(0);
         setSelectedVenue('');
         setSelectedCategory('');
         setSearchQuery('');
@@ -966,13 +981,24 @@ export default function App() {
   }, [handleNavigate]);
 
   const handleOpenOrderChat = (order: Order) => {
-    const thread = getOrCreateOrderThread(
-      order,
-      (productId) => products.find((p) => p.id === productId)?.image_url
-    );
-    setBuyerChatThreadId(thread.id);
-    setBuyerChatMode('thread');
-    setBuyerChatOpen(true);
+    if (!profile) {
+      openLoginPage('orders');
+      return;
+    }
+    void (async () => {
+      try {
+        const thread = await getOrCreateOrderThread(order, order.seller_id);
+        setBuyerChatThreadId(thread.id);
+        setBuyerChatMode('thread');
+        setBuyerChatOpen(true);
+      } catch (err) {
+        showQuickCartToast(
+          err instanceof Error
+            ? err.message
+            : 'Gagal membuka percakapan pesanan.'
+        );
+      }
+    })();
   };
 
   if (!isSupabaseConfigured) {
@@ -1361,7 +1387,11 @@ export default function App() {
             setBuyerChatOpen(false);
             handleNavigate('orders');
           }}
-          onClose={() => setBuyerChatOpen(false)}
+          onUnreadCountChanged={() => void refreshBuyerUnreadChats(true)}
+          onClose={() => {
+            setBuyerChatOpen(false);
+            void refreshBuyerUnreadChats(true);
+          }}
         />
       )}
 

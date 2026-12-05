@@ -11,8 +11,9 @@ import {
   Profile,
   ReviewEligibilityResponse,
 } from '../types/marketplace';
-import { emitTransactionSyncEvent } from './externalNotifications';
 import { resolveImageUrl, toRelativeImagePath } from '../config/storeConfig';
+
+const emitTransactionSyncEvent = (_event: unknown): void => {};
 
 export const MOCK_AUTH_CHANGE_EVENT = 'pasar-lokal-mock-auth-change';
 const STORAGE_KEY = 'pasar_lokal_mock_store_v1';

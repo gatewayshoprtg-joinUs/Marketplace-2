@@ -28,20 +28,21 @@ import {
 import { ApiError, apiClient } from '../lib/apiClient';
 import {
   getOrCreateOrderThread,
-  getUnreadChatCount,
-  listChatThreads,
-  subscribeChatUpdates,
+  getOrderThreadsUnreadMap,
+  getUnreadChatThreadsCount,
+  listChatThreadsPage,
 } from '../lib/chatStore';
 import {
   NOTIFICATION_CLICK_EVENT,
-  subscribeTransactionSync,
+  playTransactionChime,
+  showExternalNotification,
   syncAndNotifyAdminOrders,
   syncAndNotifyUnreadChats,
 } from '../lib/externalNotifications';
 import { useLiveStorePresence } from '../lib/livePresence';
 import { getProductTotalStock } from '../lib/variants';
 import { ORDER_STATUS_META } from '../lib/format';
-import { supabase, translateSupabaseError } from '../lib/supabase';
+import { getSupabaseClient, supabase, translateSupabaseError } from '../lib/supabase';
 import { StoreLogo } from '../components/StoreLogo';
 import { NotificationPermissionControl } from '../components/NotificationPermissionControl';
 import { ChatInboxPanel } from '../components/ChatInboxPanel';
@@ -162,9 +163,10 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const [unreadAdminChats, setUnreadAdminChats] = useState<number>(() =>
-    getUnreadChatCount('admin')
-  );
+  const [unreadAdminChats, setUnreadAdminChats] = useState<number>(0);
+  const [orderUnreadCounts, setOrderUnreadCounts] = useState<Record<string, number>>({});
+  const [chatThreadsRevision, setChatThreadsRevision] = useState(0);
+  const [openingChatOrderId, setOpeningChatOrderId] = useState<string | null>(null);
   const [chatPopupOpen, setChatPopupOpen] = useState(false);
   const [chatPopupMode, setChatPopupMode] = useState<'thread' | 'inbox'>('thread');
   const [activeChatThreadId, setActiveChatThreadId] = useState<string | null>(null);
@@ -175,19 +177,67 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
 
   const storeNameRef = useRef(settings.store_name);
   storeNameRef.current = settings.store_name;
+  const ordersRef = useRef<Order[]>(orders);
+  ordersRef.current = orders;
+
+  const refreshAdminChatSummary = useCallback(async () => {
+    if (!profile?.id || profile.role !== 'admin') {
+      setUnreadAdminChats(0);
+      setOrderUnreadCounts({});
+      return;
+    }
+    try {
+      const currentOrders = ordersRef.current;
+      const orderIds = currentOrders.map((o) => o.id);
+      const [unreadCount, unreadMap] = await Promise.all([
+        getUnreadChatThreadsCount('admin'),
+        orderIds.length > 0
+          ? getOrderThreadsUnreadMap(orderIds, 'admin')
+          : Promise.resolve({} as Record<string, number>),
+      ]);
+      setUnreadAdminChats(unreadCount);
+      setOrderUnreadCounts(unreadMap);
+
+      if (unreadCount > 0) {
+        const page0 = await listChatThreadsPage({
+          viewerRole: 'admin',
+          page: 0,
+          pageSize: 20,
+          ordersHint: currentOrders,
+        });
+        await syncAndNotifyUnreadChats(
+          'admin',
+          page0.items,
+          storeNameRef.current || 'Pasar Lokal'
+        );
+      }
+    } catch {
+      // Abaikan gangguan sementara saat menyegarkan ringkasan chat admin
+    }
+  }, [profile?.id, profile?.role]);
 
   useEffect(() => {
-    const sync = () => {
-      setUnreadAdminChats(getUnreadChatCount('admin'));
-      void syncAndNotifyUnreadChats(
-        'admin',
-        listChatThreads('admin'),
-        storeNameRef.current || 'Pasar Lokal'
-      );
+    void refreshAdminChatSummary();
+  }, [refreshAdminChatSummary]);
+
+  useEffect(() => {
+    if (!profile?.id || profile.role !== 'admin' || orders.length === 0) {
+      setOrderUnreadCounts({});
+      return;
+    }
+    let cancelled = false;
+    void getOrderThreadsUnreadMap(
+      orders.map((o) => o.id),
+      'admin'
+    )
+      .then((map) => {
+        if (!cancelled) setOrderUnreadCounts(map);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
     };
-    sync();
-    return subscribeChatUpdates(sync);
-  }, []);
+  }, [profile?.id, profile?.role, orders]);
 
   const loadSeqRef = useRef(0);
   const orderQuerySeqRef = useRef(0);
@@ -437,27 +487,88 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
     };
   }, [loadAdminData]);
 
-  // Sinkronisasi transaksi latar belakang & notifikasi di luar aplikasi untuk Penjual
+  // Langganan Realtime admin: 3 channel terpisah (orders, chat_threads, notifications) + fallback visibilitas tab
   useEffect(() => {
     if (!profile?.id || profile.role !== 'admin') return;
     let lastVisibleSync = Date.now();
+    let orderRefreshTimer: number | null = null;
+    const sb = getSupabaseClient();
 
     const triggerBackgroundSync = (force = false) => {
       const now = Date.now();
       if (!force && now - lastVisibleSync < 15_000) return;
       lastVisibleSync = now;
       void loadAdminData({ silent: true });
-      void syncAndNotifyUnreadChats(
-        'admin',
-        listChatThreads('admin'),
-        storeNameRef.current || 'Pasar Lokal'
-      );
+      void refreshAdminChatSummary();
     };
 
-    const unsubTx = subscribeTransactionSync((ev) => {
-      if (ev.roleTarget === 'buyer') return;
-      triggerBackgroundSync(true);
-    });
+    const scheduleOrdersRefresh = () => {
+      if (orderRefreshTimer !== null) {
+        window.clearTimeout(orderRefreshTimer);
+      }
+      orderRefreshTimer = window.setTimeout(() => {
+        orderRefreshTimer = null;
+        void loadAdminData({ silent: true });
+      }, 350);
+    };
+
+    const ordersChannel = sb
+      .channel(`admin-orders-realtime-${profile.id}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'orders' },
+        () => {
+          scheduleOrdersRefresh();
+        }
+      )
+      .subscribe();
+
+    const chatThreadsChannel = sb
+      .channel(`admin-chat-threads-realtime-${profile.id}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'chat_threads' },
+        () => {
+          setChatThreadsRevision((n) => n + 1);
+          void refreshAdminChatSummary();
+        }
+      )
+      .subscribe();
+
+    const notificationsChannel = sb
+      .channel(`admin-notifications-realtime-${profile.id}`)
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'notifications' },
+        (payload) => {
+          const row = (payload.new || {}) as Record<string, unknown>;
+          const rowUserId = row.user_id ? String(row.user_id) : '';
+          const rowRole = String(row.role || row.target_role || '').toLowerCase();
+          if (rowUserId && rowUserId !== profile.id && rowRole !== 'admin') {
+            return;
+          }
+          const title = String(row.title || storeNameRef.current || 'Pasar Lokal');
+          const body = String(row.body || row.message || '').trim();
+          const threadId = row.thread_id ? String(row.thread_id) : undefined;
+          const orderId = row.order_id ? String(row.order_id) : undefined;
+
+          if (body) {
+            void showExternalNotification({
+              title,
+              body,
+              tag: `admin-notif-${String(row.id || Date.now())}`,
+              role: 'admin',
+              route: threadId ? 'chat' : 'admin',
+              orderId,
+              threadId,
+              soundTone: threadId ? 'chat' : 'seller',
+            });
+          } else {
+            playTransactionChime(threadId ? 'chat' : 'seller');
+          }
+        }
+      )
+      .subscribe();
 
     const onVisible = () => {
       if (document.visibilityState === 'visible') {
@@ -470,11 +581,16 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
     document.addEventListener('visibilitychange', onVisible);
 
     return () => {
-      unsubTx();
+      if (orderRefreshTimer !== null) {
+        window.clearTimeout(orderRefreshTimer);
+      }
+      void sb.removeChannel(ordersChannel);
+      void sb.removeChannel(chatThreadsChannel);
+      void sb.removeChannel(notificationsChannel);
       window.removeEventListener('online', onOnline);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [profile?.id, profile?.role, loadAdminData]);
+  }, [profile?.id, profile?.role, loadAdminData, refreshAdminChatSummary]);
 
   // Tangani klik notifikasi OS untuk Penjual
   useEffect(() => {
@@ -1176,6 +1292,8 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                 <AdminOrdersView
                   orders={orders}
                   products={products}
+                  orderUnreadCounts={orderUnreadCounts}
+                  openingChatOrderId={openingChatOrderId}
                   totalServerCount={ordersTotal}
                   hasMoreServer={ordersHasMore}
                   loadingMoreServer={loadingMoreOrders}
@@ -1184,14 +1302,26 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                   accentColor={accentColor}
                   onUpdateOrderStatus={handleUpdateOrderStatus}
                   onOpenOrderChat={(ord) => {
-                    const thread = getOrCreateOrderThread(
-                      ord,
-                      (productId) =>
-                        products.find((p) => p.id === productId)?.image_url
-                    );
-                    setActiveChatThreadId(thread.id);
-                    setChatPopupMode('thread');
-                    setChatPopupOpen(true);
+                    void (async () => {
+                      setOpeningChatOrderId(ord.id);
+                      setErrorMsg(null);
+                      try {
+                        const thread = await getOrCreateOrderThread(ord, ord.seller_id);
+                        setActiveChatThreadId(thread.id);
+                        setChatPopupMode('thread');
+                        setChatPopupOpen(true);
+                      } catch (err) {
+                        setErrorMsg(
+                          err instanceof Error
+                            ? err.message
+                            : 'Gagal membuka chat dengan pembeli.'
+                        );
+                      } finally {
+                        setOpeningChatOrderId((prev) =>
+                          prev === ord.id ? null : prev
+                        );
+                      }
+                    })();
                   }}
                 />
               )}
@@ -1199,6 +1329,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
               {tab === 'chat' && (
                 <div className="rounded-xl border border-zinc-200 bg-white overflow-hidden shadow-xs h-[min(680px,calc(100dvh-7.5rem))] sm:h-[min(680px,calc(100dvh-10rem))]">
                   <ChatInboxPanel
+                    isOpen={true}
                     viewerRole="admin"
                     viewerName={profile.full_name || 'Admin Toko'}
                     storeName={settings.store_name || 'Pasar Lokal'}
@@ -1206,8 +1337,10 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                     activeThreadId={activeChatThreadId}
                     orders={orders}
                     products={products}
+                    threadSyncRevision={chatThreadsRevision}
                     onSelectThread={setActiveChatThreadId}
                     onOpenOrder={() => setTab('orders')}
+                    onUnreadCountChanged={() => void refreshAdminChatSummary()}
                   />
                 </div>
               )}
@@ -1276,12 +1409,17 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
         activeThreadId={activeChatThreadId}
         orders={orders}
         products={products}
+        threadSyncRevision={chatThreadsRevision}
         onSelectThread={setActiveChatThreadId}
         onOpenOrder={() => {
           setChatPopupOpen(false);
           setTab('orders');
         }}
-        onClose={() => setChatPopupOpen(false)}
+        onUnreadCountChanged={() => void refreshAdminChatSummary()}
+        onClose={() => {
+          setChatPopupOpen(false);
+          void refreshAdminChatSummary();
+        }}
       />
     </div>
   );

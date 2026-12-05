@@ -62,6 +62,26 @@ interface CartAndCheckoutPageProps {
 const PHONE_REGEX = /^(\+62|62|0)8\d{7,12}$/;
 const normalizePhone = (raw: string) => raw.replace(/[\s().-]/g, '');
 
+function computeHaversineKm(
+  lat1: number,
+  lon1: number,
+  lat2: number,
+  lon2: number
+): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const R = 6371;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) *
+      Math.cos(toRad(lat2)) *
+      Math.sin(dLon / 2) *
+      Math.sin(dLon / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return R * c;
+}
+
 export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
   mode,
   cart,
@@ -112,6 +132,8 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
   const [district, setDistrict] = useState('');
   const [postalCode, setPostalCode] = useState('');
   const [addressDetail, setAddressDetail] = useState('');
+  const [addrLatitude, setAddrLatitude] = useState<number | null>(null);
+  const [addrLongitude, setAddrLongitude] = useState<number | null>(null);
   const [courierNote, setCourierNote] = useState('');
   const [codAgreed, setCodAgreed] = useState(false);
 
@@ -143,6 +165,16 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
     setDistrict(addr.district ?? '');
     setPostalCode(addr.postal_code ?? '');
     setAddressDetail(addr.address_detail ?? addr.street_address ?? '');
+    setAddrLatitude(
+      typeof addr.latitude === 'number' && Number.isFinite(addr.latitude)
+        ? addr.latitude
+        : null
+    );
+    setAddrLongitude(
+      typeof addr.longitude === 'number' && Number.isFinite(addr.longitude)
+        ? addr.longitude
+        : null
+    );
     setGpsFillMsg(null);
     setGpsFillStatus(null);
     setGpsAlertInfo(null);
@@ -203,6 +235,10 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
     }
     hasAppliedDetectedRef.current = true;
     applyResolvedGpsAddress(detectedLocation.address);
+    if (Number.isFinite(detectedLocation.lat) && Number.isFinite(detectedLocation.lng)) {
+      setAddrLatitude(detectedLocation.lat);
+      setAddrLongitude(detectedLocation.lng);
+    }
     setGpsFillStatus('success');
     setGpsFillMsg(
       'Wilayah alamat terisi otomatis dari lokasi perangkat. Silakan lengkapi kode pos dan detail alamat.'
@@ -226,6 +262,8 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
     setDistrict('');
     setPostalCode('');
     setAddressDetail('');
+    setAddrLatitude(null);
+    setAddrLongitude(null);
     setGpsFillMsg(null);
     setGpsFillStatus(null);
     setGpsAlertInfo(null);
@@ -272,6 +310,8 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
         allowNetworkFallback: fromActivation,
       });
 
+      setAddrLatitude(Number.isFinite(result.lat) ? result.lat : null);
+      setAddrLongitude(Number.isFinite(result.lng) ? result.lng : null);
       setGpsAlertInfo(null);
       setGpsModalInfo(null);
       setGpsRetryNote(null);
@@ -367,12 +407,75 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
     setDistrict('');
     setPostalCode('');
     setAddressDetail('');
+    setAddrLatitude(null);
+    setAddrLongitude(null);
     setGpsFillMsg(null);
     setGpsFillStatus(null);
     setGpsAlertInfo(null);
     setGpsModalInfo(null);
     setGpsRetryNote(null);
   };
+
+  const shippingEstimate = useMemo(() => {
+    const storeLat =
+      storeConfig.latitude !== null && storeConfig.latitude !== undefined
+        ? Number(storeConfig.latitude)
+        : NaN;
+    const storeLng =
+      storeConfig.longitude !== null && storeConfig.longitude !== undefined
+        ? Number(storeConfig.longitude)
+        : NaN;
+    const hasStoreCoords = Number.isFinite(storeLat) && Number.isFinite(storeLng);
+    const hasBuyerCoords =
+      addrLatitude !== null &&
+      addrLongitude !== null &&
+      Number.isFinite(addrLatitude) &&
+      Number.isFinite(addrLongitude);
+
+    if (hasStoreCoords && hasBuyerCoords) {
+      const rawKm = computeHaversineKm(storeLat, storeLng, addrLatitude, addrLongitude);
+      const distanceKm = Math.round(rawKm * 100) / 100;
+      const billedKm = storeConfig.round_up_km
+        ? Math.max(1, Math.ceil(distanceKm))
+        : distanceKm;
+      const feeIdr =
+        (Number(storeConfig.base_shipping_fee_idr) || 0) +
+        Math.round(billedKm * (Number(storeConfig.per_km_fee_idr) || 0));
+      const outOfRadius =
+        storeConfig.service_radius_km > 0 && distanceKm > storeConfig.service_radius_km;
+      return {
+        hasCoords: true,
+        distanceKm,
+        billedKm,
+        feeIdr,
+        totalCodIdr: subtotal + feeIdr,
+        shippingStatus: 'calculated' as const,
+        outOfRadius,
+      };
+    }
+
+    const provisionalFee = Number(storeConfig.provisional_shipping_fee_idr) || 0;
+    return {
+      hasCoords: false,
+      distanceKm: null,
+      billedKm: null,
+      feeIdr: provisionalFee,
+      totalCodIdr: subtotal + provisionalFee,
+      shippingStatus: 'pending_confirmation' as const,
+      outOfRadius: false,
+    };
+  }, [
+    addrLatitude,
+    addrLongitude,
+    storeConfig.latitude,
+    storeConfig.longitude,
+    storeConfig.round_up_km,
+    storeConfig.base_shipping_fee_idr,
+    storeConfig.per_km_fee_idr,
+    storeConfig.provisional_shipping_fee_idr,
+    storeConfig.service_radius_km,
+    subtotal,
+  ]);
 
   const hasStockError = cart.some(
     (c) => c.quantity > getEffectiveCartStock(c)
@@ -465,6 +568,9 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
         district: cleanDistrict,
         postal_code: cleanPostalCode,
         address_detail: cleanAddressDetail,
+        ...(addrLatitude !== null && addrLongitude !== null
+          ? { latitude: addrLatitude, longitude: addrLongitude }
+          : {}),
       };
 
       const created = await apiClient.createOrder({
@@ -476,6 +582,8 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
         })),
         address: addressPayload,
         courier_note: courierNote.trim(),
+        route_distance_km: shippingEstimate.distanceKm,
+        shipping_status: shippingEstimate.shippingStatus,
       });
 
       // Jika pembeli belum memiliki alamat tersimpan sama sekali, simpan otomatis
@@ -1062,13 +1170,53 @@ export const CartAndCheckoutPage: React.FC<CartAndCheckoutPageProps> = ({
                   {formatRupiah(subtotal)}
                 </span>
               </div>
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-zinc-600">
+                  {shippingEstimate.hasCoords && shippingEstimate.distanceKm !== null
+                    ? `Estimasi Ongkir (${shippingEstimate.distanceKm} km${
+                        shippingEstimate.billedKm !== null &&
+                        shippingEstimate.billedKm !== shippingEstimate.distanceKm
+                          ? ` · dibulatkan ${shippingEstimate.billedKm} km`
+                          : ''
+                      })`
+                    : 'Estimasi Ongkir Sementara'}
+                </span>
+                <span className="font-semibold tabular-nums text-zinc-900">
+                  {formatRupiah(shippingEstimate.feeIdr)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-3 pt-2 border-t border-zinc-200">
+                <span className="font-bold text-zinc-900">Estimasi Total COD</span>
+                <span className="text-[16px] font-bold tabular-nums text-brand-deep">
+                  {formatRupiah(shippingEstimate.totalCodIdr)}
+                </span>
+              </div>
+
+              {shippingEstimate.outOfRadius && shippingEstimate.distanceKm !== null && (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-[12px] text-amber-950 flex items-start gap-2"
+                >
+                  <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                  <span>
+                    Jarak pengantaran ({shippingEstimate.distanceKm} km) melebihi radius layanan toko ({storeConfig.service_radius_km} km). Ongkos kirim final akan dikonfirmasi oleh penjual/server.
+                  </span>
+                </div>
+              )}
+
               <div className="rounded-xl bg-stone-50 border border-zinc-200 p-3 text-[12px] text-zinc-600 space-y-1">
                 <div className="flex items-center gap-1.5 font-semibold text-zinc-900">
                   <Truck className="w-4 h-4 text-brand-deep shrink-0" />
                   <span>Verifikasi Harga &amp; Ongkir Server</span>
                 </div>
                 <p className="leading-relaxed">
-                  Ketersediaan stok, harga satuan, serta ongkos kirim COD final diverifikasi dan dihitung otomatis oleh server saat pesanan dibuat.
+                  {shippingEstimate.hasCoords
+                    ? `Estimasi menggunakan tarif dasar ${formatRupiah(
+                        storeConfig.base_shipping_fee_idr
+                      )} + ${formatRupiah(
+                        storeConfig.per_km_fee_idr
+                      )}/km. Ongkos kirim & total COD final diverifikasi langsung oleh server saat pesanan dibuat.`
+                    : 'Titik GPS alamat belum terdeteksi sehingga ongkir memakai tarif sementara dan dapat dikonfirmasi ulang oleh admin.'}
                 </p>
               </div>
             </div>

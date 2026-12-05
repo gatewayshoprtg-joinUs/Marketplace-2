@@ -75,6 +75,8 @@ export const AccountPage: React.FC<AccountPageProps> = ({
   const [addrDistrict, setAddrDistrict] = useState('');
   const [addrPostalCode, setAddrPostalCode] = useState('');
   const [addrDetail, setAddrDetail] = useState('');
+  const [addrLatitude, setAddrLatitude] = useState<number | null>(null);
+  const [addrLongitude, setAddrLongitude] = useState<number | null>(null);
   const [savingAddress, setSavingAddress] = useState(false);
   const [deletingAddressId, setDeletingAddressId] = useState<string | null>(null);
 
@@ -227,6 +229,8 @@ export const AccountPage: React.FC<AccountPageProps> = ({
         allowNetworkFallback: fromActivation,
       });
 
+      setAddrLatitude(Number.isFinite(result.lat) ? result.lat : null);
+      setAddrLongitude(Number.isFinite(result.lng) ? result.lng : null);
       setGpsAlertInfo(null);
       setGpsModalInfo(null);
       setGpsRetryNote(null);
@@ -332,6 +336,16 @@ export const AccountPage: React.FC<AccountPageProps> = ({
           .join(', ')
       : '';
     setAddrDetail(detectedDetail);
+    setAddrLatitude(
+      detectedLocation && Number.isFinite(detectedLocation.lat)
+        ? detectedLocation.lat
+        : null
+    );
+    setAddrLongitude(
+      detectedLocation && Number.isFinite(detectedLocation.lng)
+        ? detectedLocation.lng
+        : null
+    );
     setGpsFillMsg(null);
     setGpsFillStatus(null);
     setGpsAlertInfo(null);
@@ -350,6 +364,16 @@ export const AccountPage: React.FC<AccountPageProps> = ({
     setAddrDistrict(a.district || '');
     setAddrPostalCode(a.postal_code || '');
     setAddrDetail(a.address_detail || a.street_address || '');
+    setAddrLatitude(
+      typeof a.latitude === 'number' && Number.isFinite(a.latitude)
+        ? a.latitude
+        : null
+    );
+    setAddrLongitude(
+      typeof a.longitude === 'number' && Number.isFinite(a.longitude)
+        ? a.longitude
+        : null
+    );
     setGpsFillMsg(null);
     setGpsFillStatus(null);
     setGpsAlertInfo(null);
@@ -399,6 +423,9 @@ export const AccountPage: React.FC<AccountPageProps> = ({
       district,
       postal_code,
       address_detail,
+      ...(addrLatitude !== null && addrLongitude !== null
+        ? { latitude: addrLatitude, longitude: addrLongitude }
+        : {}),
     };
 
     setSavingAddress(true);
