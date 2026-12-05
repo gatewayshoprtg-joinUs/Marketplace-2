@@ -19,12 +19,7 @@ import {
 } from 'lucide-react';
 import { Address, Profile, PublicStoreConfig } from '../types/marketplace';
 import { ApiError, apiClient } from '../lib/apiClient';
-import {
-  isSupabaseConfigured,
-  supabase,
-  translateSupabaseError,
-} from '../lib/supabase';
-import { mockSignIn, mockSignOut } from '../lib/mockStore';
+import { supabase, translateSupabaseError } from '../lib/supabase';
 import {
   DetectedGpsLocation,
   GeolocationErrorInfo,
@@ -116,11 +111,6 @@ export const AccountPage: React.FC<AccountPageProps> = ({
 
   const handleGoogleLogin = async () => {
     setErrMsg(null);
-    if (!isSupabaseConfigured) {
-      mockSignIn('pembeli@pasarlokal.id', 'Pembeli Lokal');
-      await onRefreshAuthAndData();
-      return;
-    }
     const { error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: { redirectTo: window.location.origin },
@@ -135,14 +125,10 @@ export const AccountPage: React.FC<AccountPageProps> = ({
     setLoggingOut(true);
     setErrMsg(null);
     try {
-      if (isSupabaseConfigured) {
-        const { error } = await supabase.auth.signOut();
-        if (error) {
-          setErrMsg(translateSupabaseError(error));
-          return;
-        }
-      } else {
-        mockSignOut();
+      const { error } = await supabase.auth.signOut();
+      if (error) {
+        setErrMsg(translateSupabaseError(error));
+        return;
       }
       await onRefreshAuthAndData();
       onLoggedOut();

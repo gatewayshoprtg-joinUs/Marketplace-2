@@ -16,10 +16,13 @@ import {
   getCartItemKey,
   getDefaultVariant,
 } from './lib/variants';
-import { DEFAULT_VENUES, resolveProductVenueSlug } from './lib/venues';
-import { isSupabaseConfigured, supabase } from './lib/supabase';
-import { MOCK_AUTH_CHANGE_EVENT } from './lib/mockStore';
-import { CheckCircle2 } from 'lucide-react';
+import { resolveProductVenueSlug } from './lib/venues';
+import {
+  isSupabaseConfigured,
+  SUPABASE_CONFIG_ERROR_MESSAGE,
+  supabase,
+} from './lib/supabase';
+import { AlertTriangle, CheckCircle2, RefreshCw } from 'lucide-react';
 import { AppRoute, Navbar } from './components/Navbar';
 import { getOrderNotificationSignature } from './components/BuyerOrderNotifications';
 import { ChatPopupModal } from './components/ChatPopupModal';
@@ -97,24 +100,38 @@ export default function App() {
   );
   const [storeConfig, setStoreConfig] =
     useState<PublicStoreConfig>(initialStoreConfig);
-  const [venues, setVenues] = useState<ShoppingVenue[]>(DEFAULT_VENUES);
+  const [venues, setVenues] = useState<ShoppingVenue[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
+  const [productsTotal, setProductsTotal] = useState(0);
+  const [productsHasMore, setProductsHasMore] = useState(false);
+  const [productsPage, setProductsPage] = useState(0);
+  const [loadingMoreProducts, setLoadingMoreProducts] = useState(false);
   const [loadingCatalog, setLoadingCatalog] = useState(true);
   const [catalogError, setCatalogError] = useState<string | null>(null);
 
   const [selectedVenue, setSelectedVenue] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('');
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
+
+  const selectedVenueRef = useRef(selectedVenue);
+  selectedVenueRef.current = selectedVenue;
+  const selectedCategoryRef = useRef(selectedCategory);
+  selectedCategoryRef.current = selectedCategory;
+  const debouncedSearchRef = useRef(debouncedSearchQuery);
+  debouncedSearchRef.current = debouncedSearchQuery;
+  const productQuerySeqRef = useRef(0);
+  const initialCatalogDoneRef = useRef(false);
 
   const [cart, setCart] = useState<CartItem[]>([]);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [addresses, setAddresses] = useState<Address[]>([]);
   const [buyerOrders, setBuyerOrders] = useState<Order[]>([]);
   const [seenOrderSignatures, setSeenOrderSignatures] = useState<Record<string, string>>({});
-  const [authChecked, setAuthChecked] = useState(false);
+  const [authChecked, setAuthChecked] = useState(() => !isSupabaseConfigured);
   const [detectedLocation, setDetectedLocation] =
     useState<DetectedGpsLocation | null>(null);
   const [unreadBuyerChats, setUnreadBuyerChats] = useState<number>(0);
@@ -131,7 +148,11 @@ export default function App() {
 
   const isDedicatedAdminRoute = route === 'admin' && profile?.role === 'admin';
   useReportBuyerPresence({
-    enabled: authChecked && !isDedicatedAdminRoute && route !== 'login',
+    enabled:
+      isSupabaseConfigured &&
+      authChecked &&
+      !isDedicatedAdminRoute &&
+      route !== 'login',
     route,
     userId: profile?.id,
   });
@@ -173,87 +194,147 @@ export default function App() {
     postLoginRouteRef.current = postLoginRoute;
   }, [postLoginRoute]);
 
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedSearchQuery(searchQuery.trim());
+    }, 280);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery]);
+
+  const syncCartWithProducts = useCallback((prods: Product[]) => {
+    if (prods.length === 0) return;
+    const prodMap = new Map(prods.map((p) => [p.id, p]));
+    setCart((prev) => {
+      if (prev.length === 0) return prev;
+      let changed = false;
+      const next: CartItem[] = [];
+      for (const item of prev) {
+        const latest = prodMap.get(item.product.id);
+        if (!latest) {
+          // Jangan hapus item keranjang hanya karena filter/halaman aktif tidak memuatnya
+          next.push(item);
+          continue;
+        }
+        if (!latest.is_active) {
+          changed = true;
+          continue;
+        }
+        if (item.variant) {
+          const freshVariant = (latest.variants || []).find(
+            (v) => v.id === item.variant?.id && (v.is_active ?? true)
+          );
+          if (!freshVariant || freshVariant.stock <= 0) {
+            changed = true;
+            continue;
+          }
+          const clampedQty = Math.min(item.quantity, freshVariant.stock);
+          if (
+            clampedQty !== item.quantity ||
+            freshVariant.price_idr !== item.variant.price_idr ||
+            freshVariant.stock !== item.variant.stock ||
+            latest.updated_at !== item.product.updated_at
+          ) {
+            changed = true;
+          }
+          next.push({
+            product: latest,
+            variant: freshVariant,
+            quantity: clampedQty,
+          });
+        } else {
+          if (latest.stock <= 0) {
+            changed = true;
+            continue;
+          }
+          const clampedQty = Math.min(item.quantity, latest.stock);
+          if (
+            clampedQty !== item.quantity ||
+            latest.price_idr !== item.product.price_idr ||
+            latest.stock !== item.product.stock ||
+            latest.updated_at !== item.product.updated_at
+          ) {
+            changed = true;
+          }
+          next.push({
+            product: latest,
+            variant: null,
+            quantity: clampedQty,
+          });
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, []);
+
   const loadCatalogAndConfig = useCallback(async () => {
+    if (!isSupabaseConfigured) return;
+    const seq = ++productQuerySeqRef.current;
     setLoadingCatalog(true);
     setCatalogError(null);
     try {
-      const [cfg, venueList, cats, prods] = await Promise.all([
+      const [cfg, venueList, cats, prodPage] = await Promise.all([
         apiClient.getPublicStoreConfig(),
         apiClient.listVenues(),
         apiClient.listCategories(),
-        apiClient.listProducts('', ''),
+        apiClient.listProductsPage({
+          page: 0,
+          pageSize: 24,
+          venueSlug: selectedVenueRef.current || undefined,
+          categorySlug: selectedCategoryRef.current || undefined,
+          search: debouncedSearchRef.current || undefined,
+        }),
       ]);
+      if (seq !== productQuerySeqRef.current) return;
       setStoreConfig(cfg);
-      setVenues(venueList.length > 0 ? venueList : DEFAULT_VENUES);
+      setVenues(venueList);
       setCategories(cats);
-      setProducts(prods);
-
-      if (prods.length > 0) {
-        const prodMap = new Map(prods.map((p) => [p.id, p]));
-        setCart((prev) => {
-          if (prev.length === 0) return prev;
-          let changed = false;
-          const next: CartItem[] = [];
-          for (const item of prev) {
-            const latest = prodMap.get(item.product.id);
-            if (!latest || !latest.is_active) {
-              changed = true;
-              continue;
-            }
-            if (item.variant) {
-              const freshVariant = (latest.variants || []).find(
-                (v) => v.id === item.variant?.id && (v.is_active ?? true)
-              );
-              if (!freshVariant || freshVariant.stock <= 0) {
-                changed = true;
-                continue;
-              }
-              const clampedQty = Math.min(item.quantity, freshVariant.stock);
-              if (
-                clampedQty !== item.quantity ||
-                freshVariant.price_idr !== item.variant.price_idr ||
-                freshVariant.stock !== item.variant.stock ||
-                latest.updated_at !== item.product.updated_at
-              ) {
-                changed = true;
-              }
-              next.push({
-                product: latest,
-                variant: freshVariant,
-                quantity: clampedQty,
-              });
-            } else {
-              if (latest.stock <= 0) {
-                changed = true;
-                continue;
-              }
-              const clampedQty = Math.min(item.quantity, latest.stock);
-              if (
-                clampedQty !== item.quantity ||
-                latest.price_idr !== item.product.price_idr ||
-                latest.stock !== item.product.stock ||
-                latest.updated_at !== item.product.updated_at
-              ) {
-                changed = true;
-              }
-              next.push({
-                product: latest,
-                variant: null,
-                quantity: clampedQty,
-              });
-            }
-          }
-          return changed ? next : prev;
-        });
-      }
+      setProducts(prodPage.items);
+      setProductsTotal(prodPage.total);
+      setProductsHasMore(prodPage.hasMore);
+      setProductsPage(0);
+      initialCatalogDoneRef.current = true;
+      syncCartWithProducts(prodPage.items);
     } catch {
+      if (seq !== productQuerySeqRef.current) return;
       setCatalogError(
         'Gagal memuat katalog produk dari server. Silakan muat ulang halaman.'
       );
     } finally {
-      setLoadingCatalog(false);
+      if (seq === productQuerySeqRef.current) {
+        setLoadingCatalog(false);
+      }
     }
-  }, []);
+  }, [syncCartWithProducts]);
+
+  const loadMoreProducts = useCallback(async () => {
+    if (!isSupabaseConfigured || loadingMoreProducts || !productsHasMore) return;
+    const nextPage = productsPage + 1;
+    const seq = productQuerySeqRef.current;
+    setLoadingMoreProducts(true);
+    try {
+      const prodPage = await apiClient.listProductsPage({
+        page: nextPage,
+        pageSize: 24,
+        venueSlug: selectedVenueRef.current || undefined,
+        categorySlug: selectedCategoryRef.current || undefined,
+        search: debouncedSearchRef.current || undefined,
+      });
+      if (seq !== productQuerySeqRef.current) return;
+      setProducts((prev) => {
+        const seen = new Set(prev.map((p) => p.id));
+        const appended = prodPage.items.filter((p) => !seen.has(p.id));
+        return [...prev, ...appended];
+      });
+      setProductsTotal(prodPage.total);
+      setProductsHasMore(prodPage.hasMore);
+      setProductsPage(nextPage);
+      syncCartWithProducts(prodPage.items);
+    } catch {
+      // Abaikan gangguan sementara saat memuat halaman berikutnya
+    } finally {
+      setLoadingMoreProducts(false);
+    }
+  }, [loadingMoreProducts, productsHasMore, productsPage, syncCartWithProducts]);
 
   useEffect(() => {
     if (typeof document === 'undefined') return;
@@ -274,15 +355,17 @@ export default function App() {
   }, [storeConfig.primary_color, storeConfig.store_name]);
 
   const loadAuthAndProfile = useCallback(async (): Promise<Profile | null> => {
+    if (!isSupabaseConfigured) {
+      setAuthChecked(true);
+      return null;
+    }
     try {
-      if (isSupabaseConfigured) {
-        const { data } = await supabase.auth.getSession();
-        if (!data.session?.user) {
-          setProfile(null);
-          setAddresses([]);
-          setBuyerOrders([]);
-          return null;
-        }
+      const { data } = await supabase.auth.getSession();
+      if (!data.session?.user) {
+        setProfile(null);
+        setAddresses([]);
+        setBuyerOrders([]);
+        return null;
       }
 
       const me = await apiClient.getMe();
@@ -346,7 +429,42 @@ export default function App() {
   }, [loadCatalogAndConfig]);
 
   useEffect(() => {
-    refreshBuyerOrders();
+    if (!isSupabaseConfigured || !initialCatalogDoneRef.current) return;
+    const seq = ++productQuerySeqRef.current;
+    setLoadingCatalog(true);
+    setCatalogError(null);
+    void apiClient
+      .listProductsPage({
+        page: 0,
+        pageSize: 24,
+        venueSlug: selectedVenue || undefined,
+        categorySlug: selectedCategory || undefined,
+        search: debouncedSearchQuery || undefined,
+      })
+      .then((prodPage) => {
+        if (seq !== productQuerySeqRef.current) return;
+        setProducts(prodPage.items);
+        setProductsTotal(prodPage.total);
+        setProductsHasMore(prodPage.hasMore);
+        setProductsPage(0);
+        syncCartWithProducts(prodPage.items);
+      })
+      .catch(() => {
+        if (seq !== productQuerySeqRef.current) return;
+        setCatalogError(
+          'Gagal memuat katalog produk dari server. Silakan muat ulang halaman.'
+        );
+      })
+      .finally(() => {
+        if (seq === productQuerySeqRef.current) {
+          setLoadingCatalog(false);
+        }
+      });
+  }, [selectedVenue, selectedCategory, debouncedSearchQuery, syncCartWithProducts]);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured) return;
+    void refreshBuyerOrders();
   }, [route, refreshBuyerOrders]);
 
   useEffect(() => {
@@ -371,7 +489,7 @@ export default function App() {
   ]);
 
   useEffect(() => {
-    if (!profile || profile.role !== 'buyer') return;
+    if (!isSupabaseConfigured || !profile || profile.role !== 'buyer') return;
     const triggerRefresh = () => {
       void refreshBuyerOrders();
       void syncAndNotifyUnreadChats(
@@ -385,7 +503,6 @@ export default function App() {
       if (ev.roleTarget === 'admin') return;
       triggerRefresh();
     });
-    const timer = window.setInterval(triggerRefresh, 12000);
     const onVisible = () => {
       if (document.visibilityState === 'visible') {
         triggerRefresh();
@@ -396,7 +513,6 @@ export default function App() {
 
     return () => {
       unsubSync();
-      window.clearInterval(timer);
       window.removeEventListener('online', triggerRefresh);
       document.removeEventListener('visibilitychange', onVisible);
     };
@@ -487,6 +603,8 @@ export default function App() {
   }, [profile]);
 
   useEffect(() => {
+    if (!isSupabaseConfigured) return;
+
     void loadAuthAndProfile().then((me) => {
       if (me?.role === 'admin') {
         setRoute('admin');
@@ -499,49 +617,9 @@ export default function App() {
         }
       }
     });
-    if (isSupabaseConfigured) {
-      const { data } = supabase.auth.onAuthStateChange((event) => {
-        if (event === 'SIGNED_OUT') {
-          setProfile(null);
-          setAddresses([]);
-          setBuyerOrders([]);
-          setSelectedVenue('');
-          setSelectedCategory('');
-          setSearchQuery('');
-          setSelectedProduct(null);
-          setSelectedOrderId(null);
-          setDetectedLocation(null);
-          postLoginRouteRef.current = null;
-          setPostLoginRoute(null);
-          setRoute('home');
-          window.scrollTo({ top: 0, behavior: 'smooth' });
-          return;
-        }
-        void loadAuthAndProfile().then((me) => {
-          if (event === 'SIGNED_IN') {
-            if (me?.role === 'admin') {
-              postLoginRouteRef.current = null;
-              setPostLoginRoute(null);
-              setRoute('admin');
-            } else if (me) {
-              const pendingTarget = postLoginRouteRef.current;
-              if (pendingTarget && pendingTarget !== 'login') {
-                postLoginRouteRef.current = null;
-                setPostLoginRoute(null);
-                setRoute(pendingTarget);
-              }
-            }
-          }
-        });
-      });
-      return () => {
-        data.subscription.unsubscribe();
-      };
-    }
 
-    const handleMockAuthChange = (e: Event) => {
-      const detail = (e as CustomEvent<{ event?: 'SIGNED_IN' | 'SIGNED_OUT' }>).detail;
-      if (detail?.event === 'SIGNED_OUT') {
+    const { data } = supabase.auth.onAuthStateChange((event) => {
+      if (event === 'SIGNED_OUT') {
         setProfile(null);
         setAddresses([]);
         setBuyerOrders([]);
@@ -557,11 +635,26 @@ export default function App() {
         window.scrollTo({ top: 0, behavior: 'smooth' });
         return;
       }
-      void loadAuthAndProfile();
-    };
-    window.addEventListener(MOCK_AUTH_CHANGE_EVENT, handleMockAuthChange);
+      void loadAuthAndProfile().then((me) => {
+        if (event === 'SIGNED_IN') {
+          if (me?.role === 'admin') {
+            postLoginRouteRef.current = null;
+            setPostLoginRoute(null);
+            setRoute('admin');
+          } else if (me) {
+            const pendingTarget = postLoginRouteRef.current;
+            if (pendingTarget && pendingTarget !== 'login') {
+              postLoginRouteRef.current = null;
+              setPostLoginRoute(null);
+              setRoute(pendingTarget);
+            }
+          }
+        }
+      });
+    });
+
     return () => {
-      window.removeEventListener(MOCK_AUTH_CHANGE_EVENT, handleMockAuthChange);
+      data.subscription.unsubscribe();
     };
   }, [loadAuthAndProfile]);
 
@@ -772,6 +865,50 @@ export default function App() {
     setBuyerChatOpen(true);
   };
 
+  if (!isSupabaseConfigured) {
+    return (
+      <div className="min-h-dvh bg-[#F8F8F6] text-zinc-900 flex items-center justify-center p-4">
+        <div
+          role="alert"
+          className="w-full max-w-lg rounded-2xl border border-rose-200 bg-white p-6 sm:p-8 shadow-card space-y-4"
+        >
+          <div className="flex items-start gap-3">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-rose-50 text-rose-700 border border-rose-200">
+              <AlertTriangle className="w-5 h-5" />
+            </div>
+            <div className="space-y-1 min-w-0">
+              <h1 className="font-display text-lg font-bold text-zinc-900">
+                Konfigurasi Supabase Belum Lengkap
+              </h1>
+              <p className="text-[13px] text-zinc-600 leading-relaxed">
+                {SUPABASE_CONFIG_ERROR_MESSAGE}
+              </p>
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-zinc-200 bg-stone-50 p-3.5 text-[12px] text-zinc-700 space-y-1.5">
+            <p className="font-semibold text-zinc-900">
+              Variabel lingkungan yang wajib diatur di Cloudflare / build Vite:
+            </p>
+            <ul className="list-disc pl-4 space-y-0.5 font-mono text-[11px] text-zinc-700">
+              <li>VITE_SUPABASE_URL</li>
+              <li>VITE_SUPABASE_ANON_KEY</li>
+            </ul>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="inline-flex items-center justify-center gap-2 rounded-xl bg-zinc-900 px-4 py-2.5 text-[13px] font-semibold text-white hover:bg-zinc-800 min-h-[44px]"
+          >
+            <RefreshCw className="w-4 h-4" />
+            <span>Muat Ulang Halaman</span>
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   if (!authChecked) {
     return (
       <>
@@ -867,6 +1004,10 @@ export default function App() {
             venues={venues}
             categories={categories}
             products={products}
+            totalServerCount={productsTotal}
+            hasMoreServer={productsHasMore}
+            loadingMoreServer={loadingMoreProducts}
+            onLoadMoreServer={loadMoreProducts}
             loading={loadingCatalog}
             error={catalogError}
             selectedVenue={selectedVenue}
@@ -903,6 +1044,10 @@ export default function App() {
             venues={venues}
             categories={categories}
             products={products}
+            totalServerCount={productsTotal}
+            hasMoreServer={productsHasMore}
+            loadingMoreServer={loadingMoreProducts}
+            onLoadMoreServer={loadMoreProducts}
             selectedVenue={selectedVenue}
             selectedCategory={selectedCategory}
             searchQuery={searchQuery}

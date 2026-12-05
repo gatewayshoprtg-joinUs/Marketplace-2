@@ -3,6 +3,7 @@ import React, {
   useDeferredValue,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import {
@@ -73,6 +74,16 @@ interface AdminProductsViewProps {
   venues: ShoppingVenue[];
   products: Product[];
   categories: Category[];
+  totalServerCount?: number;
+  hasMoreServer?: boolean;
+  loadingMoreServer?: boolean;
+  onLoadMoreServer?: () => void;
+  onQueryChange?: (query: {
+    venueSlug: string;
+    categoryId: string;
+    stockFilter: StockFilter;
+    search: string;
+  }) => void;
   accentColor: string;
   showFormExternal?: boolean;
   onCloseFormExternal?: () => void;
@@ -90,6 +101,13 @@ interface AdminProductsViewProps {
 type StockFilter = 'all' | 'low' | 'out' | 'inactive';
 
 const MAX_RAW_IMAGE_BYTES = 15 * 1024 * 1024;
+
+function createVariantId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `var-${crypto.randomUUID().slice(0, 8)}`;
+  }
+  return `var-${Date.now().toString(36)}`;
+}
 
 function formatBytesCompact(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 KB';
@@ -109,6 +127,11 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
   venues,
   products,
   categories,
+  totalServerCount,
+  hasMoreServer = false,
+  loadingMoreServer = false,
+  onLoadMoreServer,
+  onQueryChange,
   accentColor,
   showFormExternal,
   onCloseFormExternal,
@@ -349,7 +372,7 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
     setVariants((prev) => [
       ...prev,
       {
-        id: `var-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        id: createVariantId(),
         name: '',
         ...(variantModel === 'double'
           ? { primary_value: '', secondary_value: '' }
@@ -405,7 +428,7 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
           });
         } else {
           nextRows.push({
-            id: `var-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            id: createVariantId(),
             name: `${pVal} — ${sVal}`,
             primary_value: pVal,
             secondary_value: sVal,
@@ -542,6 +565,26 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
     stockFilter,
   ]);
 
+  const didMountQueryRef = useRef(false);
+  const onQueryChangeRef = useRef(onQueryChange);
+  onQueryChangeRef.current = onQueryChange;
+
+  useEffect(() => {
+    if (!didMountQueryRef.current) {
+      didMountQueryRef.current = true;
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      onQueryChangeRef.current?.({
+        venueSlug: venueFilter,
+        categoryId: categoryFilter,
+        stockFilter,
+        search: searchQuery.trim(),
+      });
+    }, searchQuery.trim() ? 280 : 0);
+    return () => window.clearTimeout(timer);
+  }, [venueFilter, categoryFilter, stockFilter, searchQuery]);
+
   const batch = useIncrementalBatch({
     totalItems: filteredProducts.length,
     initialCount: 12,
@@ -552,10 +595,44 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
     autoLoadOnScroll: true,
   });
 
+  const wasLoadingMoreRef = useRef(false);
+  useEffect(() => {
+    if (loadingMoreServer) {
+      wasLoadingMoreRef.current = true;
+      return;
+    }
+    if (wasLoadingMoreRef.current) {
+      wasLoadingMoreRef.current = false;
+      if (batch.visibleCount < filteredProducts.length) {
+        batch.loadMore();
+      }
+    }
+  }, [loadingMoreServer, batch.visibleCount, filteredProducts.length, batch.loadMore]);
+
   const visibleProducts = useMemo(
     () => filteredProducts.slice(0, batch.visibleCount),
     [filteredProducts, batch.visibleCount]
   );
+
+  const effectiveTotalCount =
+    totalServerCount !== undefined
+      ? Math.max(filteredProducts.length, totalServerCount)
+      : filteredProducts.length;
+  const combinedHasMore = batch.hasMore || Boolean(hasMoreServer);
+  const combinedRemainingCount = Math.max(
+    0,
+    effectiveTotalCount - visibleProducts.length
+  );
+  const combinedNextBatchCount = batch.hasMore
+    ? batch.nextBatchCount
+    : Math.min(24, Math.max(1, combinedRemainingCount));
+  const handleCombinedLoadMore = useCallback(() => {
+    if (batch.hasMore) {
+      batch.loadMore();
+    } else if (hasMoreServer && onLoadMoreServer && !loadingMoreServer) {
+      onLoadMoreServer();
+    }
+  }, [batch, hasMoreServer, onLoadMoreServer, loadingMoreServer]);
 
   const buildUniqueProductSlug = (
     rawName: string,
@@ -836,7 +913,7 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
           </div>
 
           <span className="text-xs text-zinc-500 tabular-nums">
-            Menampilkan {visibleProducts.length} dari {filteredProducts.length} produk
+            Menampilkan {visibleProducts.length} dari {effectiveTotalCount} produk
           </span>
         </div>
       </div>
@@ -2370,14 +2447,14 @@ export const AdminProductsView: React.FC<AdminProductsViewProps> = ({
 
       {filteredProducts.length > 0 && (
         <BatchedProductFooter
-          visibleCount={batch.visibleCount}
-          totalCount={filteredProducts.length}
-          hasMore={batch.hasMore}
-          nextBatchCount={batch.nextBatchCount}
-          remainingCount={batch.remainingCount}
-          isStepping={batch.isStepping}
+          visibleCount={visibleProducts.length}
+          totalCount={effectiveTotalCount}
+          hasMore={combinedHasMore}
+          nextBatchCount={combinedNextBatchCount}
+          remainingCount={combinedRemainingCount}
+          isStepping={batch.isStepping || loadingMoreServer}
           accentColor={accent}
-          onLoadMore={batch.loadMore}
+          onLoadMore={handleCombinedLoadMore}
           sentinelRef={batch.sentinelRef}
         />
       )}

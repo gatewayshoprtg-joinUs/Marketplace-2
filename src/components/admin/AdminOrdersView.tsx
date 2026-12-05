@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   ChevronDown,
@@ -28,6 +28,11 @@ import {
 interface AdminOrdersViewProps {
   orders: Order[];
   products?: Product[];
+  totalServerCount?: number;
+  hasMoreServer?: boolean;
+  loadingMoreServer?: boolean;
+  onLoadMoreServer?: () => void;
+  onQueryChange?: (query: { status: 'all' | OrderStatus; search: string }) => void;
   accentColor: string;
   onUpdateOrderStatus: (
     orderId: string,
@@ -88,6 +93,11 @@ const NEXT_STAGE_CTA: Partial<
 export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
   orders,
   products = [],
+  totalServerCount,
+  hasMoreServer = false,
+  loadingMoreServer = false,
+  onLoadMoreServer,
+  onQueryChange,
   accentColor,
   onUpdateOrderStatus,
   onOpenOrderChat,
@@ -107,6 +117,24 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
   useEffect(() => {
     return subscribeChatUpdates(() => setChatRevision((n) => n + 1));
   }, []);
+
+  const didMountQueryRef = useRef(false);
+  const onQueryChangeRef = useRef(onQueryChange);
+  onQueryChangeRef.current = onQueryChange;
+
+  useEffect(() => {
+    if (!didMountQueryRef.current) {
+      didMountQueryRef.current = true;
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      onQueryChangeRef.current?.({
+        status: statusFilter,
+        search: searchQuery.trim(),
+      });
+    }, searchQuery.trim() ? 280 : 0);
+    return () => window.clearTimeout(timer);
+  }, [statusFilter, searchQuery]);
 
   const productImageMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -143,7 +171,6 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
   const {
     visibleCount,
     hasMore,
-    remainingCount,
     nextBatchCount,
     isStepping,
     loadMore,
@@ -155,10 +182,44 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
     resetKey: `${statusFilter}|${searchQuery}`,
   });
 
+  const wasLoadingMoreRef = useRef(false);
+  useEffect(() => {
+    if (loadingMoreServer) {
+      wasLoadingMoreRef.current = true;
+      return;
+    }
+    if (wasLoadingMoreRef.current) {
+      wasLoadingMoreRef.current = false;
+      if (visibleCount < filteredOrders.length) {
+        loadMore();
+      }
+    }
+  }, [loadingMoreServer, visibleCount, filteredOrders.length, loadMore]);
+
   const visibleOrders = useMemo(
     () => filteredOrders.slice(0, visibleCount),
     [filteredOrders, visibleCount]
   );
+
+  const effectiveTotalCount =
+    totalServerCount !== undefined
+      ? Math.max(filteredOrders.length, totalServerCount)
+      : filteredOrders.length;
+  const combinedHasMore = hasMore || Boolean(hasMoreServer);
+  const combinedRemainingCount = Math.max(
+    0,
+    effectiveTotalCount - visibleOrders.length
+  );
+  const combinedNextBatchCount = hasMore
+    ? nextBatchCount
+    : Math.min(25, Math.max(1, combinedRemainingCount));
+  const handleCombinedLoadMore = () => {
+    if (hasMore) {
+      loadMore();
+    } else if (hasMoreServer && onLoadMoreServer && !loadingMoreServer) {
+      onLoadMoreServer();
+    }
+  };
 
   const handleStatusChange = async (
     orderId: string,
@@ -192,15 +253,18 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
             />
           </div>
           <p className="text-xs text-zinc-500 tabular-nums">
-            Menampilkan <strong className="text-zinc-900">{filteredOrders.length}</strong>{' '}
-            dari {orders.length} pesanan
+            Menampilkan <strong className="text-zinc-900">{visibleOrders.length}</strong>{' '}
+            dari {effectiveTotalCount} pesanan
           </p>
         </div>
 
         <div className="flex items-center gap-1 overflow-x-auto no-scrollbar p-1 rounded-lg bg-stone-200/70">
           {STATUS_FILTERS.map((f) => {
             const active = statusFilter === f.id;
-            const count = statusCounts[f.id] || 0;
+            const count =
+              f.id === 'all' && statusFilter === 'all' && !searchQuery.trim()
+                ? effectiveTotalCount
+                : statusCounts[f.id] || 0;
             return (
               <button
                 key={f.id}
@@ -656,35 +720,35 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
               <span className="tabular-nums">
                 Menampilkan{' '}
                 <strong className="text-zinc-900">{visibleOrders.length}</strong>{' '}
-                dari <strong className="text-zinc-900">{filteredOrders.length}</strong>{' '}
+                dari <strong className="text-zinc-900">{effectiveTotalCount}</strong>{' '}
                 pesanan
               </span>
-              {hasMore ? (
+              {combinedHasMore ? (
                 <button
                   type="button"
-                  onClick={loadMore}
-                  disabled={isStepping}
+                  onClick={handleCombinedLoadMore}
+                  disabled={isStepping || loadingMoreServer}
                   className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-3.5 py-2 text-xs font-semibold text-zinc-800 hover:bg-stone-50 disabled:opacity-70 min-h-[38px]"
                 >
-                  {isStepping ? (
+                  {isStepping || loadingMoreServer ? (
                     <>
                       <Loader2 className="w-3.5 h-3.5 animate-spin text-teal-800" />
-                      <span>Memuat {nextBatchCount} pesanan...</span>
+                      <span>Memuat {combinedNextBatchCount} pesanan...</span>
                     </>
                   ) : (
                     <>
                       <ChevronDown className="w-3.5 h-3.5 text-teal-800" />
                       <span>
-                        Muat {nextBatchCount} Pesanan Berikutnya (sisa{' '}
-                        {remainingCount})
+                        Muat {combinedNextBatchCount} Pesanan Berikutnya (sisa{' '}
+                        {combinedRemainingCount})
                       </span>
                     </>
                   )}
                 </button>
               ) : (
-                filteredOrders.length > 15 && (
+                effectiveTotalCount > 15 && (
                   <span className="text-[11px] text-zinc-400">
-                    Semua {filteredOrders.length} pesanan telah dimuat
+                    Semua {effectiveTotalCount} pesanan telah dimuat
                   </span>
                 )
               )}

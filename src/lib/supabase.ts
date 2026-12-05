@@ -5,25 +5,36 @@ const supabaseAnonKey = (import.meta.env.VITE_SUPABASE_ANON_KEY || '').trim();
 
 export const isSupabaseConfigured = Boolean(supabaseUrl && supabaseAnonKey);
 
-export const supabase: SupabaseClient = createClient(
-  supabaseUrl || 'https://placeholder.supabase.co',
-  supabaseAnonKey || 'placeholder-anon-key',
-  {
-    auth: {
-      autoRefreshToken: true,
-      persistSession: true,
-      detectSessionInUrl: true,
+export const SUPABASE_CONFIG_ERROR_MESSAGE =
+  'Konfigurasi Supabase belum lengkap. Pastikan variabel lingkungan VITE_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY telah diatur.';
+
+const realClient: SupabaseClient | null = isSupabaseConfigured
+  ? createClient(supabaseUrl, supabaseAnonKey, {
+      auth: {
+        autoRefreshToken: true,
+        persistSession: true,
+        detectSessionInUrl: true,
+      },
+    })
+  : null;
+
+function createUnconfiguredClientProxy(): SupabaseClient {
+  return new Proxy({} as SupabaseClient, {
+    get(_target, prop) {
+      if (prop === 'then') return undefined;
+      throw new Error(SUPABASE_CONFIG_ERROR_MESSAGE);
     },
-  }
-);
+  });
+}
+
+export const supabase: SupabaseClient =
+  realClient ?? createUnconfiguredClientProxy();
 
 export function getSupabaseClient(): SupabaseClient {
-  if (!isSupabaseConfigured) {
-    throw new Error(
-      'Konfigurasi Supabase belum lengkap. Pastikan VITE_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY tersedia.'
-    );
+  if (!realClient) {
+    throw new Error(SUPABASE_CONFIG_ERROR_MESSAGE);
   }
-  return supabase;
+  return realClient;
 }
 
 /**
@@ -36,18 +47,28 @@ export function translateSupabaseError(
   options?: { preserveBusinessMessage?: boolean; fallback?: string }
 ): string {
   const fallback =
-    options?.fallback || 'Terjadi gangguan saat memproses permintaan. Coba beberapa saat lagi.';
+    options?.fallback ||
+    'Terjadi gangguan saat memproses permintaan. Coba beberapa saat lagi.';
 
   if (!error) return fallback;
 
   const errObj =
     typeof error === 'object' && error !== null
-      ? (error as { code?: string; message?: string; details?: string; hint?: string })
+      ? (error as {
+          code?: string;
+          message?: string;
+          details?: string;
+          hint?: string;
+        })
       : null;
 
   const rawMsg =
     errObj?.message ||
-    (error instanceof Error ? error.message : typeof error === 'string' ? error : '');
+    (error instanceof Error
+      ? error.message
+      : typeof error === 'string'
+      ? error
+      : '');
   const lower = rawMsg.toLowerCase();
   const code = (errObj?.code || '').toUpperCase();
 
@@ -70,7 +91,10 @@ export function translateSupabaseError(
   if (lower.includes('jwt expired') || lower.includes('invalid jwt')) {
     return 'Sesi masuk Anda telah berakhir. Silakan masuk kembali.';
   }
-  if (lower.includes('not authenticated') || lower.includes('auth session missing')) {
+  if (
+    lower.includes('not authenticated') ||
+    lower.includes('auth session missing')
+  ) {
     return 'Silakan masuk terlebih dahulu untuk melanjutkan.';
   }
   if (lower.includes('rate limit') || lower.includes('too many requests')) {
@@ -89,7 +113,10 @@ export function translateSupabaseError(
   ) {
     return 'Kode OTP tidak valid. Periksa kembali 6 digit kode dari email Anda.';
   }
-  if (lower.includes('invalid email') || lower.includes('unable to validate email')) {
+  if (
+    lower.includes('invalid email') ||
+    lower.includes('unable to validate email')
+  ) {
     return 'Format alamat email tidak valid.';
   }
   if (lower.includes('foreign key') || code === '23503') {

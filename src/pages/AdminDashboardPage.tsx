@@ -39,11 +39,9 @@ import {
   syncAndNotifyUnreadChats,
 } from '../lib/externalNotifications';
 import { useLiveStorePresence } from '../lib/livePresence';
-import { DEFAULT_VENUES } from '../lib/venues';
 import { getProductTotalStock } from '../lib/variants';
 import { ORDER_STATUS_META } from '../lib/format';
-import { isSupabaseConfigured, supabase, translateSupabaseError } from '../lib/supabase';
-import { mockSignOut } from '../lib/mockStore';
+import { supabase, translateSupabaseError } from '../lib/supabase';
 import { StoreLogo } from '../components/StoreLogo';
 import { NotificationPermissionControl } from '../components/NotificationPermissionControl';
 import { ChatInboxPanel } from '../components/ChatInboxPanel';
@@ -121,7 +119,7 @@ const NAV_ITEMS: {
 
 export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
   profile,
-  venues: initialVenues = DEFAULT_VENUES,
+  venues: initialVenues = [],
   categories,
   storeSettings: initialStoreSettings,
   onDataUpdated,
@@ -134,7 +132,27 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
 
   const [summary, setSummary] = useState<AdminDashboardSummary | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
+  const [ordersPage, setOrdersPage] = useState(0);
+  const [ordersTotal, setOrdersTotal] = useState(0);
+  const [ordersHasMore, setOrdersHasMore] = useState(false);
+  const [loadingMoreOrders, setLoadingMoreOrders] = useState(false);
+  const [orderQuery, setOrderQuery] = useState<{
+    status: 'all' | OrderStatus;
+    search: string;
+  }>({ status: 'all', search: '' });
+
   const [products, setProducts] = useState<Product[]>([]);
+  const [productsPage, setProductsPage] = useState(0);
+  const [productsTotal, setProductsTotal] = useState(0);
+  const [productsHasMore, setProductsHasMore] = useState(false);
+  const [loadingMoreProducts, setLoadingMoreProducts] = useState(false);
+  const [productQuery, setProductQuery] = useState<{
+    venueSlug: string;
+    categoryId: string;
+    stockFilter: 'all' | 'low' | 'out' | 'inactive';
+    search: string;
+  }>({ venueSlug: 'all', categoryId: 'all', stockFilter: 'all', search: '' });
+
   const [adminVenues, setAdminVenues] = useState<ShoppingVenue[]>(initialVenues);
   const [adminCategories, setAdminCategories] = useState<Category[]>(categories);
   const [settings, setSettings] = useState<StoreSettingsAdmin>(initialStoreSettings);
@@ -172,9 +190,15 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
   }, []);
 
   const loadSeqRef = useRef(0);
+  const orderQuerySeqRef = useRef(0);
+  const productQuerySeqRef = useRef(0);
   const settingsDirtyRef = useRef(false);
   const onDataUpdatedRef = useRef(onDataUpdated);
   onDataUpdatedRef.current = onDataUpdated;
+  const orderQueryRef = useRef(orderQuery);
+  orderQueryRef.current = orderQuery;
+  const productQueryRef = useRef(productQuery);
+  productQueryRef.current = productQuery;
 
   const handleSettingsChange = useCallback<
     React.Dispatch<React.SetStateAction<StoreSettingsAdmin>>
@@ -208,10 +232,22 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
           ? new Promise<void>((resolve) => window.setTimeout(resolve, 650))
           : Promise.resolve();
 
-        const [sumRes, ordRes, prodRes, venueRes, catRes, setRes] = await Promise.all([
+        const [sumRes, ordPageRes, prodPageRes, venueRes, catRes, setRes] = await Promise.all([
           apiClient.adminDashboard(),
-          apiClient.adminListOrders(),
-          apiClient.adminListProducts(),
+          apiClient.adminListOrdersPage({
+            page: 0,
+            pageSize: 25,
+            status: orderQueryRef.current.status,
+            search: orderQueryRef.current.search,
+          }),
+          apiClient.adminListProductsPage({
+            page: 0,
+            pageSize: 24,
+            venueSlug: productQueryRef.current.venueSlug,
+            categoryId: productQueryRef.current.categoryId,
+            stockFilter: productQueryRef.current.stockFilter,
+            search: productQueryRef.current.search,
+          }),
           apiClient.adminListVenues(),
           apiClient.adminListCategories(),
           apiClient.adminGetStoreSettings(),
@@ -220,8 +256,14 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
         if (seq !== loadSeqRef.current) return;
 
         setSummary(sumRes);
-        setOrders(ordRes);
-        setProducts(prodRes);
+        setOrders(ordPageRes.items);
+        setOrdersPage(ordPageRes.page);
+        setOrdersTotal(ordPageRes.total);
+        setOrdersHasMore(ordPageRes.hasMore);
+        setProducts(prodPageRes.items);
+        setProductsPage(prodPageRes.page);
+        setProductsTotal(prodPageRes.total);
+        setProductsHasMore(prodPageRes.hasMore);
         setAdminVenues(venueRes);
         setAdminCategories(catRes);
         if (!silent || !settingsDirtyRef.current) {
@@ -230,7 +272,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
         }
         setLastUpdated(new Date());
 
-        void syncAndNotifyAdminOrders(ordRes);
+        void syncAndNotifyAdminOrders(ordPageRes.items);
 
         if (manual) {
           await onDataUpdatedRef.current().catch(() => undefined);
@@ -257,6 +299,137 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
     [profile?.id, profile?.role]
   );
 
+  const handleOrderQueryChange = useCallback(
+    async (nextQuery: { status: 'all' | OrderStatus; search: string }) => {
+      if (!profile || profile.role !== 'admin') return;
+      setOrderQuery(nextQuery);
+      orderQueryRef.current = nextQuery;
+      const seq = ++orderQuerySeqRef.current;
+      try {
+        const res = await apiClient.adminListOrdersPage({
+          page: 0,
+          pageSize: 25,
+          status: nextQuery.status,
+          search: nextQuery.search,
+        });
+        if (seq !== orderQuerySeqRef.current) return;
+        setOrders(res.items);
+        setOrdersPage(res.page);
+        setOrdersTotal(res.total);
+        setOrdersHasMore(res.hasMore);
+      } catch (err) {
+        if (seq !== orderQuerySeqRef.current) return;
+        setErrorMsg(
+          err instanceof ApiError
+            ? err.message
+            : translateSupabaseError(err, { fallback: 'Gagal memuat daftar pesanan.' })
+        );
+      }
+    },
+    [profile?.id, profile?.role]
+  );
+
+  const loadMoreAdminOrders = useCallback(async () => {
+    if (!profile || profile.role !== 'admin' || loadingMoreOrders || !ordersHasMore) {
+      return;
+    }
+    const nextPage = ordersPage + 1;
+    setLoadingMoreOrders(true);
+    try {
+      const res = await apiClient.adminListOrdersPage({
+        page: nextPage,
+        pageSize: 25,
+        status: orderQueryRef.current.status,
+        search: orderQueryRef.current.search,
+      });
+      setOrders((prev) => {
+        const seen = new Set(prev.map((o) => o.id));
+        return [...prev, ...res.items.filter((o) => !seen.has(o.id))];
+      });
+      setOrdersPage(res.page);
+      setOrdersTotal(res.total);
+      setOrdersHasMore(res.hasMore);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof ApiError
+          ? err.message
+          : translateSupabaseError(err, { fallback: 'Gagal memuat pesanan berikutnya.' })
+      );
+    } finally {
+      setLoadingMoreOrders(false);
+    }
+  }, [profile?.id, profile?.role, loadingMoreOrders, ordersHasMore, ordersPage]);
+
+  const handleProductQueryChange = useCallback(
+    async (nextQuery: {
+      venueSlug: string;
+      categoryId: string;
+      stockFilter: 'all' | 'low' | 'out' | 'inactive';
+      search: string;
+    }) => {
+      if (!profile || profile.role !== 'admin') return;
+      setProductQuery(nextQuery);
+      productQueryRef.current = nextQuery;
+      const seq = ++productQuerySeqRef.current;
+      try {
+        const res = await apiClient.adminListProductsPage({
+          page: 0,
+          pageSize: 24,
+          venueSlug: nextQuery.venueSlug,
+          categoryId: nextQuery.categoryId,
+          stockFilter: nextQuery.stockFilter,
+          search: nextQuery.search,
+        });
+        if (seq !== productQuerySeqRef.current) return;
+        setProducts(res.items);
+        setProductsPage(res.page);
+        setProductsTotal(res.total);
+        setProductsHasMore(res.hasMore);
+      } catch (err) {
+        if (seq !== productQuerySeqRef.current) return;
+        setErrorMsg(
+          err instanceof ApiError
+            ? err.message
+            : translateSupabaseError(err, { fallback: 'Gagal memuat daftar produk.' })
+        );
+      }
+    },
+    [profile?.id, profile?.role]
+  );
+
+  const loadMoreAdminProducts = useCallback(async () => {
+    if (!profile || profile.role !== 'admin' || loadingMoreProducts || !productsHasMore) {
+      return;
+    }
+    const nextPage = productsPage + 1;
+    setLoadingMoreProducts(true);
+    try {
+      const res = await apiClient.adminListProductsPage({
+        page: nextPage,
+        pageSize: 24,
+        venueSlug: productQueryRef.current.venueSlug,
+        categoryId: productQueryRef.current.categoryId,
+        stockFilter: productQueryRef.current.stockFilter,
+        search: productQueryRef.current.search,
+      });
+      setProducts((prev) => {
+        const seen = new Set(prev.map((p) => p.id));
+        return [...prev, ...res.items.filter((p) => !seen.has(p.id))];
+      });
+      setProductsPage(res.page);
+      setProductsTotal(res.total);
+      setProductsHasMore(res.hasMore);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof ApiError
+          ? err.message
+          : translateSupabaseError(err, { fallback: 'Gagal memuat produk berikutnya.' })
+      );
+    } finally {
+      setLoadingMoreProducts(false);
+    }
+  }, [profile?.id, profile?.role, loadingMoreProducts, productsHasMore, productsPage]);
+
   useEffect(() => {
     void loadAdminData(false);
     return () => {
@@ -282,7 +455,6 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
       triggerBackgroundSync();
     });
 
-    const timer = window.setInterval(triggerBackgroundSync, 12000);
     const onVisible = () => {
       if (document.visibilityState === 'visible') {
         triggerBackgroundSync();
@@ -294,7 +466,6 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
 
     return () => {
       unsubTx();
-      window.clearInterval(timer);
       window.removeEventListener('online', triggerBackgroundSync);
       document.removeEventListener('visibilitychange', onVisible);
     };
@@ -582,7 +753,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
       setErrorMsg(
         err instanceof ApiError
           ? err.message
-          : 'Gagal menyimpan tujuan belanja.'
+          : translateSupabaseError(err, { fallback: 'Gagal menyimpan tujuan belanja.' })
       );
       throw err;
     }
@@ -600,7 +771,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
       setErrorMsg(
         err instanceof ApiError
           ? err.message
-          : 'Gagal menghapus tujuan belanja.'
+          : translateSupabaseError(err, { fallback: 'Gagal menghapus tujuan belanja.' })
       );
     }
   };
@@ -623,26 +794,24 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
       setErrorMsg(
         err instanceof ApiError
           ? err.message
-          : 'Gagal menyimpan pengaturan toko.'
+          : translateSupabaseError(err, { fallback: 'Gagal menyimpan pengaturan toko.' })
       );
       return false;
     }
   };
 
   const handleLogout = async () => {
-    if (isSupabaseConfigured) {
-      await supabase.auth.signOut();
-    } else {
-      mockSignOut();
-    }
+    await supabase.auth.signOut();
     onLoggedOut();
   };
 
   const activeNav = NAV_ITEMS.find((n) => n.id === tab) || NAV_ITEMS[0];
-  const pendingCount = orders.filter((o) => o.status === 'baru').length;
-  const lowStockCount = products.filter(
-    (p) => p.is_active && getProductTotalStock(p) <= 5
-  ).length;
+  const pendingCount =
+    summary?.pending_orders_count ??
+    orders.filter((o) => o.status === 'baru').length;
+  const lowStockCount =
+    summary?.low_stock_count ??
+    products.filter((p) => p.is_active && getProductTotalStock(p) <= 5).length;
 
   const renderSidebarContent = (isMobile = false) => (
     <div className="flex flex-col h-full justify-between bg-white text-zinc-900">
@@ -974,6 +1143,11 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                 <AdminOrdersView
                   orders={orders}
                   products={products}
+                  totalServerCount={ordersTotal}
+                  hasMoreServer={ordersHasMore}
+                  loadingMoreServer={loadingMoreOrders}
+                  onLoadMoreServer={() => void loadMoreAdminOrders()}
+                  onQueryChange={(q) => void handleOrderQueryChange(q)}
                   accentColor={accentColor}
                   onUpdateOrderStatus={handleUpdateOrderStatus}
                   onOpenOrderChat={(ord) => {
@@ -1010,6 +1184,11 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                   venues={adminVenues}
                   products={products}
                   categories={adminCategories}
+                  totalServerCount={productsTotal}
+                  hasMoreServer={productsHasMore}
+                  loadingMoreServer={loadingMoreProducts}
+                  onLoadMoreServer={() => void loadMoreAdminProducts()}
+                  onQueryChange={(q) => void handleProductQueryChange(q)}
                   accentColor={accentColor}
                   showFormExternal={openNewProductSignal}
                   onCloseFormExternal={() => setOpenNewProductSignal(false)}

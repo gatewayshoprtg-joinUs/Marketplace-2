@@ -183,10 +183,15 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
   getProductImage,
 }) => {
   const [orders, setOrders] = useState<Order[]>([]);
+  const [ordersPage, setOrdersPage] = useState(0);
+  const [ordersHasMore, setOrdersHasMore] = useState(false);
+  const [ordersTotal, setOrdersTotal] = useState(0);
+  const [loadingMoreOrders, setLoadingMoreOrders] = useState(false);
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [cancelTargetId, setCancelTargetId] = useState<string | null>(null);
+  const [cancelReason, setCancelReason] = useState('');
   const [cancelling, setCancelling] = useState(false);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
   const [actionErr, setActionErr] = useState<string | null>(null);
@@ -217,7 +222,6 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
   const {
     visibleCount,
     hasMore,
-    remainingCount,
     nextBatchCount,
     isStepping,
     loadMore,
@@ -233,9 +237,25 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
   const listSeq = useRef(0);
   const detailSeq = useRef(0);
   const selectedIdRef = useRef<string | null>(null);
+  const ordersRef = useRef<Order[]>([]);
+  ordersRef.current = orders;
+  const wasLoadingMoreOrdersRef = useRef(false);
   const detailRef = useRef<HTMLDivElement | null>(null);
   const onOrdersUpdatedRef = useRef(onOrdersUpdated);
   onOrdersUpdatedRef.current = onOrdersUpdated;
+
+  useEffect(() => {
+    if (loadingMoreOrders) {
+      wasLoadingMoreOrdersRef.current = true;
+      return;
+    }
+    if (wasLoadingMoreOrdersRef.current) {
+      wasLoadingMoreOrdersRef.current = false;
+      if (visibleCount < orders.length) {
+        loadMore();
+      }
+    }
+  }, [loadingMoreOrders, visibleCount, orders.length, loadMore]);
 
   const primary = storeConfig.primary_color || '#356B65';
   const gradient = `linear-gradient(135deg, ${shade(primary, 0.16)} 0%, ${primary} 52%, ${shade(primary, -0.18)} 100%)`;
@@ -260,9 +280,13 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
         const minSpinPromise = manual
           ? new Promise<void>((resolve) => window.setTimeout(resolve, 650))
           : Promise.resolve();
-        const list = await apiClient.listMyOrders();
+        const pageRes = await apiClient.listMyOrdersPage(0, 20);
         if (seq !== listSeq.current) return;
+        const list = pageRes.items;
         setOrders(list);
+        setOrdersPage(pageRes.page);
+        setOrdersHasMore(pageRes.hasMore);
+        setOrdersTotal(pageRes.total);
         onOrdersUpdatedRef.current?.(list);
 
         const keepId =
@@ -328,6 +352,29 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [profile?.id]
   );
+
+  const loadMoreOrders = useCallback(async () => {
+    if (!profile || loadingMoreOrders || !ordersHasMore) return;
+    const nextPage = ordersPage + 1;
+    setLoadingMoreOrders(true);
+    try {
+      const res = await apiClient.listMyOrdersPage(nextPage, 20);
+      const prev = ordersRef.current;
+      const seen = new Set(prev.map((o) => o.id));
+      const merged = [...prev, ...res.items.filter((o) => !seen.has(o.id))];
+      setOrders(merged);
+      setOrdersPage(res.page);
+      setOrdersHasMore(res.hasMore);
+      setOrdersTotal(res.total);
+      onOrdersUpdatedRef.current?.(merged);
+    } catch (err) {
+      setActionErr(
+        err instanceof ApiError ? err.message : 'Gagal memuat pesanan berikutnya.'
+      );
+    } finally {
+      setLoadingMoreOrders(false);
+    }
+  }, [profile, loadingMoreOrders, ordersHasMore, ordersPage]);
 
   useEffect(() => {
     void loadOrders(initialSelectedOrderId);
@@ -443,6 +490,7 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
     setActionMsg(null);
     setReloadNotice(null);
     setCancelTargetId(null);
+    setCancelReason('');
     const seq = ++detailSeq.current;
     selectedIdRef.current = orderId;
 
@@ -473,13 +521,14 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
     setReloadNotice(null);
     setCancelling(true);
     try {
-      const updated = await apiClient.cancelMyOrder(orderId);
+      const updated = await apiClient.cancelMyOrder(orderId, cancelReason);
       applySelected(updated);
       // Side effect ke parent dijalankan di luar updater state.
       const next = orders.map((o) => (o.id === updated.id ? updated : o));
       setOrders(next);
       onOrdersUpdatedRef.current?.(next);
       setCancelTargetId(null);
+      setCancelReason('');
       setActionMsg('Pesanan berhasil dibatalkan dan stok dikembalikan.');
       onProductsChanged?.();
     } catch (err) {
@@ -557,7 +606,7 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
               </h1>
               {orders.length > 0 && (
                 <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-semibold ring-1 ring-white/20 tabular-nums">
-                  {orders.length} pesanan
+                  {ordersTotal > 0 ? ordersTotal : orders.length} pesanan
                 </span>
               )}
             </div>
@@ -764,33 +813,49 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
                 </button>
               );
             })}
-            {hasMore && (
-              <div
-                ref={sentinelRef}
-                className="md:col-span-2 lg:col-span-1 flex justify-center pt-1"
-              >
-                <button
-                  type="button"
-                  onClick={loadMore}
-                  disabled={isStepping}
-                  className="w-full inline-flex items-center justify-center gap-2 rounded-2xl border border-zinc-200 bg-white px-4 text-[13px] font-semibold text-zinc-700 shadow-card hover:bg-stone-50 disabled:opacity-60 min-h-[44px]"
+            {(hasMore || ordersHasMore) && (() => {
+              const effectiveTotal = Math.max(orders.length, ordersTotal);
+              const displayedCount = Math.min(visibleCount, orders.length);
+              const combinedRemaining = Math.max(0, effectiveTotal - displayedCount);
+              const combinedNext = hasMore
+                ? nextBatchCount
+                : Math.min(20, Math.max(1, combinedRemaining));
+              const busy = isStepping || loadingMoreOrders;
+              const onStep = () => {
+                if (hasMore) {
+                  loadMore();
+                } else if (ordersHasMore && !loadingMoreOrders) {
+                  void loadMoreOrders();
+                }
+              };
+              return (
+                <div
+                  ref={sentinelRef}
+                  className="md:col-span-2 lg:col-span-1 flex justify-center pt-1"
                 >
-                  {isStepping ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin text-brand-deep" />
-                      <span>Memuat {nextBatchCount} pesanan...</span>
-                    </>
-                  ) : (
-                    <>
-                      <ChevronDown className="w-4 h-4 text-brand-deep" />
-                      <span>
-                        Muat {nextBatchCount} Pesanan Lainnya (sisa {remainingCount})
-                      </span>
-                    </>
-                  )}
-                </button>
-              </div>
-            )}
+                  <button
+                    type="button"
+                    onClick={onStep}
+                    disabled={busy}
+                    className="w-full inline-flex items-center justify-center gap-2 rounded-2xl border border-zinc-200 bg-white px-4 text-[13px] font-semibold text-zinc-700 shadow-card hover:bg-stone-50 disabled:opacity-60 min-h-[44px]"
+                  >
+                    {busy ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin text-brand-deep" />
+                        <span>Memuat {combinedNext} pesanan...</span>
+                      </>
+                    ) : (
+                      <>
+                        <ChevronDown className="w-4 h-4 text-brand-deep" />
+                        <span>
+                          Muat {combinedNext} Pesanan Lainnya (sisa {combinedRemaining})
+                        </span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              );
+            })()}
           </div>
 
           {/* Detail Pesanan */}
@@ -1008,7 +1073,10 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
                   {canBuyerCancel(selectedOrder.status) ? (
                     <button
                       type="button"
-                      onClick={() => setCancelTargetId(selectedOrder.id)}
+                      onClick={() => {
+                        setCancelReason('');
+                        setCancelTargetId(selectedOrder.id);
+                      }}
                       className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-gradient-to-b from-white to-rose-50 px-4 py-2.5 text-xs font-semibold text-rose-700 shadow-sm transition hover:to-rose-100 hover:shadow-md min-h-[44px] motion-reduce:transition-none"
                     >
                       <XCircle className="w-4 h-4 shrink-0" />
@@ -1034,6 +1102,24 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
                     <p className="text-xs text-rose-800">
                       Pembatalan hanya dapat dilakukan selama pesanan masih berstatus Baru.
                     </p>
+                    <div>
+                      <label
+                        htmlFor="cancel-order-reason"
+                        className="block text-[11px] font-semibold text-rose-900 mb-1"
+                      >
+                        Alasan pembatalan (opsional)
+                      </label>
+                      <input
+                        id="cancel-order-reason"
+                        type="text"
+                        maxLength={150}
+                        disabled={cancelling}
+                        value={cancelReason}
+                        onChange={(e) => setCancelReason(e.target.value)}
+                        placeholder="Contoh: Salah pilih produk atau ingin ubah alamat"
+                        className="w-full h-10 rounded-xl border border-rose-200 bg-white px-3 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-rose-400 focus:outline-none"
+                      />
+                    </div>
                     <div className="grid grid-cols-2 sm:flex gap-2">
                       <button
                         type="button"
@@ -1046,7 +1132,10 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
                       <button
                         type="button"
                         disabled={cancelling}
-                        onClick={() => setCancelTargetId(null)}
+                        onClick={() => {
+                          setCancelTargetId(null);
+                          setCancelReason('');
+                        }}
                         className="rounded-xl bg-white border border-zinc-300 px-4 py-2 text-xs font-semibold text-zinc-700 hover:bg-stone-50 disabled:opacity-60 min-h-[44px]"
                       >
                         Tutup

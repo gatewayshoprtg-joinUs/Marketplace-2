@@ -23,6 +23,8 @@ interface ProductCardProps {
   gridColumnsDesktop?: number;
   /** Mode pratinjau di Pengaturan Penjual untuk memaksa skala mobile/desktop. */
   forcePreviewViewport?: 'mobile' | 'desktop';
+  /** Tandai true untuk 6 kartu pertama agar langsung dimuat dengan prioritas tinggi. */
+  priority?: boolean;
   onSelect: (product: Product) => void;
   onPickVariant?: (product: Product) => void;
   onAdd: (product: Product) => void;
@@ -39,19 +41,18 @@ const ProductCardInner: React.FC<ProductCardProps> = ({
   gridColumnsMobile = DEFAULT_MOBILE_GRID_COLUMNS,
   gridColumnsDesktop = DEFAULT_DESKTOP_GRID_COLUMNS,
   forcePreviewViewport,
+  priority = false,
   onSelect,
   onPickVariant,
   onAdd,
   onChangeQty,
 }) => {
   const [imgError, setImgError] = useState(false);
-  const [imgLoaded, setImgLoaded] = useState(false);
   const [bumpKey, setBumpKey] = useState(0);
 
-  // Gambar produk bisa berganti (admin mengedit) — reset status muat.
+  // Gambar produk bisa berganti (admin mengedit) — reset status error.
   useEffect(() => {
     setImgError(false);
-    setImgLoaded(false);
   }, [product.image_url]);
 
   const { activeVariants, hasVariants, minPrice, totalStock } = useMemo(() => {
@@ -115,24 +116,18 @@ const ProductCardInner: React.FC<ProductCardProps> = ({
         }}
       >
         {hasImage ? (
-          <>
-            {!imgLoaded && <span aria-hidden="true" className="skeleton absolute inset-0" />}
-            <img
-              src={product.image_url}
-              alt={product.name}
-              width={400}
-              height={300}
-              loading="lazy"
-              decoding="async"
-              fetchPriority="low"
-              referrerPolicy="no-referrer"
-              onLoad={() => setImgLoaded(true)}
-              onError={() => setImgError(true)}
-              className={`h-full w-full object-cover transition-transform duration-200 ease-out group-hover:scale-[1.03] ${
-                imgLoaded ? 'opacity-100' : 'opacity-0'
-              }`}
-            />
-          </>
+          <img
+            src={product.image_url}
+            alt={product.name}
+            width={400}
+            height={300}
+            loading={priority ? 'eager' : 'lazy'}
+            decoding="async"
+            fetchPriority={priority ? 'high' : 'low'}
+            referrerPolicy="no-referrer"
+            onError={() => setImgError(true)}
+            className="h-full w-full object-cover transition-transform duration-200 ease-out group-hover:scale-[1.03]"
+          />
         ) : (
           <span className="flex h-full w-full flex-col items-center justify-center gap-2 p-3 text-center">
             <span

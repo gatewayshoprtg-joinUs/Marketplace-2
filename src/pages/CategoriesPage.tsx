@@ -1,4 +1,4 @@
-import React, { useCallback, useDeferredValue, useMemo, useRef } from 'react';
+import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef } from 'react';
 import { Compass, Grid } from 'lucide-react';
 import {
   Category,
@@ -32,6 +32,10 @@ interface CategoriesPageProps {
   venues: ShoppingVenue[];
   categories: Category[];
   products: Product[];
+  totalServerCount?: number;
+  hasMoreServer?: boolean;
+  loadingMoreServer?: boolean;
+  onLoadMoreServer?: () => void;
   selectedVenue: string;
   selectedCategory: string;
   searchQuery?: string;
@@ -50,6 +54,10 @@ export const CategoriesPage: React.FC<CategoriesPageProps> = ({
   venues,
   categories,
   products,
+  totalServerCount,
+  hasMoreServer = false,
+  loadingMoreServer = false,
+  onLoadMoreServer,
   selectedVenue,
   selectedCategory,
   searchQuery = '',
@@ -168,6 +176,40 @@ export const CategoriesPage: React.FC<CategoriesPageProps> = ({
     [filtered, batch.visibleCount]
   );
 
+  const wasLoadingMoreRef = useRef(false);
+  useEffect(() => {
+    if (loadingMoreServer) {
+      wasLoadingMoreRef.current = true;
+      return;
+    }
+    if (wasLoadingMoreRef.current) {
+      wasLoadingMoreRef.current = false;
+      if (batch.visibleCount < filtered.length) {
+        batch.loadMore();
+      }
+    }
+  }, [loadingMoreServer, batch.visibleCount, filtered.length, batch.loadMore]);
+
+  const effectiveTotalCount =
+    totalServerCount !== undefined
+      ? Math.max(filtered.length, totalServerCount)
+      : filtered.length;
+  const combinedHasMore = batch.hasMore || Boolean(hasMoreServer);
+  const combinedRemainingCount = Math.max(
+    0,
+    effectiveTotalCount - visibleProducts.length
+  );
+  const combinedNextBatchCount = batch.hasMore
+    ? batch.nextBatchCount
+    : Math.min(24, Math.max(1, combinedRemainingCount));
+  const handleCombinedLoadMore = useCallback(() => {
+    if (batch.hasMore) {
+      batch.loadMore();
+    } else if (hasMoreServer && onLoadMoreServer && !loadingMoreServer) {
+      onLoadMoreServer();
+    }
+  }, [batch, hasMoreServer, onLoadMoreServer, loadingMoreServer]);
+
   const scrollToGrid = useCallback(() => {
     window.requestAnimationFrame(() => {
       gridRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -247,7 +289,7 @@ export const CategoriesPage: React.FC<CategoriesPageProps> = ({
                 }}
                 className="min-h-[36px] px-1 text-[12px] font-semibold text-brand-deep hover:underline whitespace-nowrap"
               >
-                Reset ({filtered.length} hasil)
+                Reset ({effectiveTotalCount} hasil)
               </button>
             )}
           </div>
@@ -263,7 +305,13 @@ export const CategoriesPage: React.FC<CategoriesPageProps> = ({
               }`}
             >
               <Compass className="w-4 h-4 shrink-0" />
-              <span className="truncate">Semua ({products.length})</span>
+              <span className="truncate">
+                Semua (
+                {!hasFilter && totalServerCount !== undefined
+                  ? totalServerCount
+                  : products.length}
+                )
+              </span>
             </button>
 
             {venues.map((v) => {
@@ -402,10 +450,11 @@ export const CategoriesPage: React.FC<CategoriesPageProps> = ({
                 storeConfig.product_grid_columns_desktop
               )}
             >
-              {visibleProducts.map((p) => (
+              {visibleProducts.map((p, idx) => (
                 <ProductCard
                   key={p.id}
                   product={p}
+                  priority={idx < 6}
                   iconName={categoryIconMap[p.category_id || '']}
                   isCategoryFeatured={
                     Boolean(selectedCategory) &&
@@ -428,14 +477,14 @@ export const CategoriesPage: React.FC<CategoriesPageProps> = ({
             </div>
 
             <BatchedProductFooter
-              visibleCount={batch.visibleCount}
-              totalCount={filtered.length}
-              hasMore={batch.hasMore}
-              nextBatchCount={batch.nextBatchCount}
-              remainingCount={batch.remainingCount}
-              isStepping={batch.isStepping}
+              visibleCount={visibleProducts.length}
+              totalCount={effectiveTotalCount}
+              hasMore={combinedHasMore}
+              nextBatchCount={combinedNextBatchCount}
+              remainingCount={combinedRemainingCount}
+              isStepping={batch.isStepping || loadingMoreServer}
               accentColor={accent}
-              onLoadMore={batch.loadMore}
+              onLoadMore={handleCombinedLoadMore}
               sentinelRef={batch.sentinelRef}
             />
           </>

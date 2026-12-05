@@ -268,6 +268,8 @@ export interface ProductReviewSummary {
 export interface ProductReviewListResponse {
   summary: ProductReviewSummary;
   items: ProductReview[];
+  has_more?: boolean;
+  total_count?: number;
 }
 
 export interface ReviewEligibilityResponse {

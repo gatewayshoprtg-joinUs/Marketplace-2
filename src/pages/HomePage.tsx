@@ -51,6 +51,10 @@ interface HomePageProps {
   venues: ShoppingVenue[];
   categories: Category[];
   products: Product[];
+  totalServerCount?: number;
+  hasMoreServer?: boolean;
+  loadingMoreServer?: boolean;
+  onLoadMoreServer?: () => void;
   loading: boolean;
   error: string | null;
   selectedVenue: string;
@@ -103,6 +107,10 @@ export const HomePage: React.FC<HomePageProps> = ({
   venues,
   categories,
   products,
+  totalServerCount,
+  hasMoreServer = false,
+  loadingMoreServer = false,
+  onLoadMoreServer,
   loading,
   error,
   selectedVenue,
@@ -206,19 +214,19 @@ export const HomePage: React.FC<HomePageProps> = ({
   }, [categories, products]);
 
   const categoryProductStats = useMemo(() => {
-    const map: Record<string, { count: number; sampleImg?: string }> = {};
+    const map: Record<string, { count: number; firstProductImg?: string }> = {};
     products.forEach((p) => {
       if (!p.category_id) return;
       const prev = map[p.category_id];
       if (!prev) {
         map[p.category_id] = {
           count: 1,
-          sampleImg: p.image_url || undefined,
+          firstProductImg: p.image_url || undefined,
         };
       } else {
         prev.count += 1;
-        if (!prev.sampleImg && p.image_url) {
-          prev.sampleImg = p.image_url;
+        if (!prev.firstProductImg && p.image_url) {
+          prev.firstProductImg = p.image_url;
         }
       }
     });
@@ -288,6 +296,40 @@ export const HomePage: React.FC<HomePageProps> = ({
     () => filteredProducts.slice(0, batch.visibleCount),
     [filteredProducts, batch.visibleCount]
   );
+
+  const wasLoadingMoreRef = useRef(false);
+  useEffect(() => {
+    if (loadingMoreServer) {
+      wasLoadingMoreRef.current = true;
+      return;
+    }
+    if (wasLoadingMoreRef.current) {
+      wasLoadingMoreRef.current = false;
+      if (batch.visibleCount < filteredProducts.length) {
+        batch.loadMore();
+      }
+    }
+  }, [loadingMoreServer, batch.visibleCount, filteredProducts.length, batch.loadMore]);
+
+  const effectiveTotalCount =
+    totalServerCount !== undefined
+      ? Math.max(filteredProducts.length, totalServerCount)
+      : filteredProducts.length;
+  const combinedHasMore = batch.hasMore || Boolean(hasMoreServer);
+  const combinedRemainingCount = Math.max(
+    0,
+    effectiveTotalCount - visibleCatalogProducts.length
+  );
+  const combinedNextBatchCount = batch.hasMore
+    ? batch.nextBatchCount
+    : Math.min(24, Math.max(1, combinedRemainingCount));
+  const handleCombinedLoadMore = useCallback(() => {
+    if (batch.hasMore) {
+      batch.loadMore();
+    } else if (hasMoreServer && onLoadMoreServer && !loadingMoreServer) {
+      onLoadMoreServer();
+    }
+  }, [batch, hasMoreServer, onLoadMoreServer, loadingMoreServer]);
 
   const hasActiveFilter = Boolean(
     selectedVenue || selectedCategory || searchQuery.trim()
@@ -621,7 +663,13 @@ export const HomePage: React.FC<HomePageProps> = ({
                 }`}
               >
                 <Compass className="w-3.5 h-3.5 shrink-0" />
-                <span>Semua ({products.length})</span>
+                <span>
+                  Semua (
+                  {!hasActiveFilter && totalServerCount !== undefined
+                    ? totalServerCount
+                    : products.length}
+                  )
+                </span>
               </button>
 
               <button
@@ -729,13 +777,13 @@ export const HomePage: React.FC<HomePageProps> = ({
             <h2 className="font-display text-[16px] font-semibold text-zinc-900 truncate">
               {activeVenue
                 ? activeCategoryObj
-                  ? `${activeVenue.name} · ${activeCategoryObj.name} (${filteredProducts.length})`
-                  : `Produk ${activeVenue.name} (${filteredProducts.length})`
+                  ? `${activeVenue.name} · ${activeCategoryObj.name} (${effectiveTotalCount})`
+                  : `Produk ${activeVenue.name} (${effectiveTotalCount})`
                 : activeCategoryObj
-                ? `${activeCategoryObj.name} (${filteredProducts.length})`
+                ? `${activeCategoryObj.name} (${effectiveTotalCount})`
                 : searchQuery.trim()
-                ? `Hasil Cari (${filteredProducts.length})`
-                : `Produk Pilihan (${filteredProducts.length})`}
+                ? `Hasil Cari (${effectiveTotalCount})`
+                : `Produk Pilihan (${effectiveTotalCount})`}
             </h2>
 
             <div className="flex items-center gap-1.5 shrink-0">
@@ -867,10 +915,11 @@ export const HomePage: React.FC<HomePageProps> = ({
                   storeConfig.product_grid_columns_desktop
                 )}
               >
-                {visibleCatalogProducts.map((p) => (
+                {visibleCatalogProducts.map((p, idx) => (
                   <ProductCard
                     key={p.id}
                     product={p}
+                    priority={idx < 6}
                     iconName={categoryIconMap[p.category_id || '']}
                     isCategoryFeatured={
                       sortBy === 'featured' &&
@@ -894,14 +943,14 @@ export const HomePage: React.FC<HomePageProps> = ({
               </div>
 
               <BatchedProductFooter
-                visibleCount={batch.visibleCount}
-                totalCount={filteredProducts.length}
-                hasMore={batch.hasMore}
-                nextBatchCount={batch.nextBatchCount}
-                remainingCount={batch.remainingCount}
-                isStepping={batch.isStepping}
+                visibleCount={visibleCatalogProducts.length}
+                totalCount={effectiveTotalCount}
+                hasMore={combinedHasMore}
+                nextBatchCount={combinedNextBatchCount}
+                remainingCount={combinedRemainingCount}
+                isStepping={batch.isStepping || loadingMoreServer}
                 accentColor={accent}
-                onLoadMore={batch.loadMore}
+                onLoadMore={handleCombinedLoadMore}
                 sentinelRef={batch.sentinelRef}
               />
             </>

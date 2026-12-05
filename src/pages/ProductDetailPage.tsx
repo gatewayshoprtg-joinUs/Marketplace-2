@@ -2,8 +2,10 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   CheckCircle2,
+  ChevronDown,
   ChevronRight,
   Layers,
+  Loader2,
   MessageSquareText,
   Minus,
   Package,
@@ -77,8 +79,12 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   onReviewsUpdated,
 }) => {
   const accent = storeConfig.primary_color || '#356B65';
-  const activeVariants = useMemo(() => getActiveVariants(product), [product]);
-  const variantMatrix = useMemo(() => extractVariantMatrix(product), [product]);
+  const [detailProduct, setDetailProduct] = useState<Product | null>(null);
+  const activeProduct =
+    detailProduct && detailProduct.id === product.id ? detailProduct : product;
+
+  const activeVariants = useMemo(() => getActiveVariants(activeProduct), [activeProduct]);
+  const variantMatrix = useMemo(() => extractVariantMatrix(activeProduct), [activeProduct]);
   const hasVariants = activeVariants.length > 0;
   const [selectedVariantId, setSelectedVariantId] = useState<string | null>(() => {
     const firstInStock = activeVariants.find((v) => v.stock > 0);
@@ -91,6 +97,8 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
 
   const [reviewsData, setReviewsData] = useState<ProductReviewListResponse | null>(null);
   const [reviewsLoading, setReviewsLoading] = useState(true);
+  const [reviewPage, setReviewPage] = useState(0);
+  const [loadingMoreReviews, setLoadingMoreReviews] = useState(false);
   const [eligibility, setEligibility] = useState<ReviewEligibilityResponse | null>(null);
 
   const [ratingInput, setRatingInput] = useState<number>(5);
@@ -101,6 +109,10 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   const [submittingReview, setSubmittingReview] = useState(false);
   const [reviewError, setReviewError] = useState<string | null>(null);
   const [reviewSuccess, setReviewSuccess] = useState<string | null>(null);
+
+  useEffect(() => {
+    setDetailProduct(null);
+  }, [product.id]);
 
   useEffect(() => {
     if (!hasVariants) {
@@ -121,17 +133,17 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     );
   }, [hasVariants, activeVariants, selectedVariantId]);
 
-  const activePrice = selectedVariant ? selectedVariant.price_idr : product.price_idr;
-  const activeStock = selectedVariant ? selectedVariant.stock : product.stock;
+  const activePrice = selectedVariant ? selectedVariant.price_idr : activeProduct.price_idr;
+  const activeStock = selectedVariant ? selectedVariant.stock : activeProduct.stock;
 
   const variantCartQty = useMemo(() => {
     if (!hasVariants || !selectedVariant) return currentCartQty;
-    const key = getCartItemKey(product.id, selectedVariant.id);
+    const key = getCartItemKey(activeProduct.id, selectedVariant.id);
     const matched = cart.find(
       (c) => getCartItemKey(c.product.id, c.variant?.id) === key
     );
     return matched ? matched.quantity : 0;
-  }, [hasVariants, selectedVariant, cart, product.id, currentCartQty]);
+  }, [hasVariants, selectedVariant, cart, activeProduct.id, currentCartQty]);
 
   const maxAddable = Math.max(0, activeStock - variantCartQty);
   const outOfStock = activeStock <= 0;
@@ -139,10 +151,17 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   const loadReviewsAndEligibility = useCallback(async () => {
     setReviewsLoading(true);
     try {
-      const listRes = await apiClient.listProductReviews(product.id);
+      const [freshProduct, listRes, elig] = await Promise.all([
+        apiClient.getProductById(product.id).catch(() => null),
+        apiClient.listProductReviews(product.id, 0, 20),
+        profile ? apiClient.getProductReviewEligibility(product.id) : Promise.resolve(null),
+      ]);
+      if (freshProduct) {
+        setDetailProduct(freshProduct);
+      }
       setReviewsData(listRes);
+      setReviewPage(0);
       if (profile) {
-        const elig = await apiClient.getProductReviewEligibility(product.id);
         setEligibility(elig);
         setRatingInput(5);
         setHoverRating(0);
@@ -158,22 +177,47 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     }
   }, [product.id, profile]);
 
+  const handleLoadMoreReviews = async () => {
+    if (loadingMoreReviews || !reviewsData?.has_more) return;
+    const nextPage = reviewPage + 1;
+    setLoadingMoreReviews(true);
+    try {
+      const res = await apiClient.listProductReviews(product.id, nextPage, 20);
+      setReviewsData((prev) => {
+        if (!prev) return res;
+        const seen = new Set(prev.items.map((r) => r.id));
+        const merged = [...prev.items, ...res.items.filter((r) => !seen.has(r.id))];
+        return {
+          summary: prev.summary,
+          items: merged,
+          has_more: res.has_more,
+          total_count: res.total_count ?? prev.total_count,
+        };
+      });
+      setReviewPage(nextPage);
+    } catch {
+      // Pertahankan daftar ulasan yang sudah termuat
+    } finally {
+      setLoadingMoreReviews(false);
+    }
+  };
+
   useEffect(() => {
     setImgError(false);
     setQty(1);
     setReviewError(null);
     setReviewSuccess(null);
-    loadReviewsAndEligibility();
+    void loadReviewsAndEligibility();
   }, [loadReviewsAndEligibility]);
 
   const handleAdd = () => {
     if (hasVariants && onOpenVariantPicker) {
-      onOpenVariantPicker(product, selectedVariant?.id);
+      onOpenVariantPicker(activeProduct, selectedVariant?.id);
       return;
     }
     if (maxAddable <= 0) return;
     const addCount = Math.min(qty, maxAddable);
-    onAddQty(product, addCount, selectedVariant);
+    onAddQty(activeProduct, addCount, selectedVariant);
     setQty(1);
     setAddedFeedback(true);
     setTimeout(() => setAddedFeedback(false), 1800);
@@ -181,15 +225,15 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
 
   const handleBuyNow = () => {
     if (hasVariants && onOpenVariantPicker) {
-      onOpenVariantPicker(product, selectedVariant?.id);
+      onOpenVariantPicker(activeProduct, selectedVariant?.id);
       return;
     }
     if (maxAddable <= 0) return;
     const addCount = Math.min(qty, maxAddable);
     if (onBuyNowDirect) {
-      onBuyNowDirect(product, addCount, selectedVariant);
+      onBuyNowDirect(activeProduct, addCount, selectedVariant);
     } else {
-      onAddQty(product, addCount, selectedVariant);
+      onAddQty(activeProduct, addCount, selectedVariant);
       onGoToCart();
     }
   };
@@ -236,10 +280,10 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   const summary = reviewsData?.summary;
   const displayRating = summary
     ? summary.average_rating
-    : product.avg_rating || 0;
+    : activeProduct.avg_rating || 0;
   const displayCount = summary
     ? summary.total_reviews
-    : product.review_count || 0;
+    : activeProduct.review_count || 0;
   const activeStarValue = hoverRating || ratingInput;
 
   return (
@@ -260,11 +304,11 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
             type="button"
             onClick={async () => {
               const shareUrl = window.location.href;
-              const shareText = `Belanja ${product.name}${selectedVariant ? ` (${selectedVariant.name})` : ''} (${formatRupiah(activePrice)}) di ${storeConfig.store_name}. Cek selengkapnya: ${shareUrl}`;
+              const shareText = `Belanja ${activeProduct.name}${selectedVariant ? ` (${selectedVariant.name})` : ''} (${formatRupiah(activePrice)}) di ${storeConfig.store_name}. Cek selengkapnya: ${shareUrl}`;
               if (navigator.share) {
                 try {
                   await navigator.share({
-                    title: product.name,
+                    title: activeProduct.name,
                     text: shareText,
                     url: shareUrl,
                   });
@@ -292,10 +336,10 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
         <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-4 lg:gap-8 items-start">
           {/* Foto Produk (4:3 seragam, sinkron foto varian bila tersedia) */}
           <div className="aspect-[4/3] w-full rounded-[15px] bg-stone-100 border border-zinc-200/80 overflow-hidden shadow-card md:sticky md:top-20">
-            {!imgError && (selectedVariant?.image_url || product.image_url) ? (
+            {!imgError && (selectedVariant?.image_url || activeProduct.image_url) ? (
               <img
-                src={selectedVariant?.image_url || product.image_url}
-                alt={product.name}
+                src={selectedVariant?.image_url || activeProduct.image_url}
+                alt={activeProduct.name}
                 referrerPolicy="no-referrer"
                 onError={() => setImgError(true)}
                 className="h-full w-full object-cover"
@@ -304,7 +348,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
               <div className="flex h-full w-full flex-col items-center justify-center bg-stone-100 p-6 text-center">
                 <Package className="w-12 h-12 text-zinc-400 mb-2" />
                 <span className="text-[14px] font-medium text-zinc-500">
-                  {product.name}
+                  {activeProduct.name}
                 </span>
               </div>
             )}
@@ -315,10 +359,10 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
             <div>
               <p className="text-[12px] font-medium text-zinc-500">
                 {venueName ? `${venueName} · ` : ''}
-                {product.category_name || 'Produk Lokal'} · per {product.unit}
+                {activeProduct.category_name || 'Produk Lokal'} · per {activeProduct.unit}
               </p>
               <h1 className="mt-1 font-display text-[20px] sm:text-2xl font-bold text-zinc-900 leading-snug break-words">
-                {product.name}
+                {activeProduct.name}
               </h1>
 
               {/* Ringkasan Rating & Terjual Inline */}
@@ -342,7 +386,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 </a>
                 <span aria-hidden="true">·</span>
                 <span className="font-semibold text-zinc-700">
-                  Terjual {product.sold_count ?? 0} {product.unit}
+                  Terjual {activeProduct.sold_count ?? 0} {activeProduct.unit}
                 </span>
               </div>
 
@@ -352,7 +396,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
               <p className="mt-1 text-[13px] font-medium text-zinc-600 tabular-nums">
                 {outOfStock
                   ? `Stok${selectedVariant ? ` varian ${selectedVariant.name}` : ''} saat ini habis`
-                  : `Stok tersedia: ${activeStock} ${product.unit}`}
+                  : `Stok tersedia: ${activeStock} ${activeProduct.unit}`}
                 {variantCartQty > 0 && ` (${variantCartQty} di keranjang)`}
               </p>
             </div>
@@ -361,14 +405,14 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
               <div className="border-t border-zinc-100 pt-4 space-y-2.5">
                 <button
                   type="button"
-                  onClick={() => onOpenVariantPicker?.(product, selectedVariant?.id)}
+                  onClick={() => onOpenVariantPicker?.(activeProduct, selectedVariant?.id)}
                   className="w-full rounded-[14px] border border-zinc-200 bg-stone-50/80 hover:bg-stone-100/80 px-3.5 py-3 text-left transition-colors"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="inline-flex items-center gap-1.5 text-[14px] font-semibold text-zinc-900 min-w-0">
                       <Layers className="w-4 h-4 text-brand-deep shrink-0" />
                       <span className="truncate">
-                        Pilih Variasi ({product.variant_group_name || 'Varian'})
+                        Pilih Variasi ({activeProduct.variant_group_name || 'Varian'})
                       </span>
                     </div>
                     <span className="inline-flex items-center gap-0.5 text-[12px] font-semibold text-brand-deep shrink-0">
@@ -427,7 +471,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 Deskripsi Produk
               </h2>
               <p className="mt-1.5 text-[13px] sm:text-[14px] text-zinc-600 leading-relaxed break-words">
-                {product.description || 'Produk pilihan segar langsung dari toko lokal.'}
+                {activeProduct.description || 'Produk pilihan segar langsung dari toko lokal.'}
               </p>
             </div>
 
@@ -436,7 +480,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
               <div className="space-y-0.5">
                 <p className="font-semibold text-zinc-900">Estimasi Tiba Barang</p>
                 <p className="text-zinc-700 leading-snug">
-                  {product.estimated_delivery_text?.trim() ||
+                  {activeProduct.estimated_delivery_text?.trim() ||
                     'Pengantaran di hari yang sama sesuai jadwal operasional toko.'}
                 </p>
               </div>
@@ -681,7 +725,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
               ) : (
                 <form onSubmit={handleSubmitReview} className="space-y-3.5">
                   <div className="rounded-xl border border-zinc-200 bg-stone-50 px-3 py-2 text-[13px] text-zinc-700">
-                    Produk: <strong className="text-zinc-900">{product.name}</strong>
+                    Produk: <strong className="text-zinc-900">{activeProduct.name}</strong>
                   </div>
                   {eligibility.already_reviewed && (
                     <p className="rounded-xl bg-brand-soft border border-[var(--brand)]/25 px-3 py-2 text-[12px] text-brand-deep leading-relaxed">
@@ -930,6 +974,29 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                   )}
                 </article>
               ))
+            )}
+
+            {reviewsData?.has_more && (
+              <div className="pt-1 flex justify-center">
+                <button
+                  type="button"
+                  onClick={() => void handleLoadMoreReviews()}
+                  disabled={loadingMoreReviews}
+                  className="inline-flex items-center justify-center gap-2 rounded-xl border border-zinc-300 bg-white px-4 py-2.5 text-[13px] font-semibold text-zinc-800 hover:bg-stone-50 disabled:opacity-60 min-h-[44px]"
+                >
+                  {loadingMoreReviews ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin text-brand-deep" />
+                      <span>Memuat ulasan...</span>
+                    </>
+                  ) : (
+                    <>
+                      <ChevronDown className="w-4 h-4 text-brand-deep" />
+                      <span>Muat Ulasan Lainnya</span>
+                    </>
+                  )}
+                </button>
+              </div>
             )}
           </div>
         </div>

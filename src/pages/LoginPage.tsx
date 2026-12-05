@@ -12,8 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { PublicStoreConfig } from '../types/marketplace';
-import { isSupabaseConfigured, supabase, translateSupabaseError } from '../lib/supabase';
-import { mockSignIn } from '../lib/mockStore';
+import { supabase, translateSupabaseError } from '../lib/supabase';
 import { StoreLogo } from '../components/StoreLogo';
 
 interface LoginPageProps {
@@ -84,17 +83,6 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     setErrorMsg(null);
     setInfoMsg(null);
 
-    if (!isSupabaseConfigured) {
-      setGoogleLoading(true);
-      try {
-        mockSignIn('pembeli@pasarlokal.id', 'Pembeli Lokal');
-        await onLoginSuccess();
-      } finally {
-        setGoogleLoading(false);
-      }
-      return;
-    }
-
     setGoogleLoading(true);
     try {
       const { error } = await supabase.auth.signInWithOAuth({
@@ -128,16 +116,6 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     const cleanEmail = email.trim().toLowerCase();
     if (!EMAIL_REGEX.test(cleanEmail)) {
       setErrorMsg('Masukkan alamat email yang valid (contoh: nama@email.com).');
-      return;
-    }
-
-    if (!isSupabaseConfigured) {
-      setOtpCode('');
-      setResendCooldown(RESEND_COOLDOWN_SECONDS);
-      setInfoMsg(
-        `Mode pratinjau lokal: masukkan kode 6 digit apa saja (misal 123456) untuk masuk sebagai ${cleanEmail}.`
-      );
-      setStep('otp');
       return;
     }
 
@@ -180,13 +158,6 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     const cleanEmail = email.trim().toLowerCase();
     if (!EMAIL_REGEX.test(cleanEmail)) {
       setStep('email');
-      return;
-    }
-    if (!isSupabaseConfigured) {
-      setResendCooldown(RESEND_COOLDOWN_SECONDS);
-      setInfoMsg(
-        `Mode pratinjau lokal: masukkan kode 6 digit apa saja (misal 123456) untuk ${cleanEmail}.`
-      );
       return;
     }
 
@@ -232,16 +203,6 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     const cleanToken = otpCode.replace(/\D/g, '').trim();
     if (cleanToken.length !== 6) {
       setErrorMsg('Masukkan 6 digit angka kode verifikasi dari email Anda.');
-      return;
-    }
-    if (!isSupabaseConfigured) {
-      setLoading(true);
-      try {
-        mockSignIn(cleanEmail);
-        await onLoginSuccess();
-      } finally {
-        setLoading(false);
-      }
       return;
     }
 
