@@ -1,6 +1,7 @@
 import React from 'react';
 import { PublicStoreConfig } from '../types/marketplace';
 import { StoreLogo } from './StoreLogo';
+import { Loader2 } from 'lucide-react';
 
 interface SplashScreenProps {
   storeConfig: PublicStoreConfig;
@@ -19,50 +20,33 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
       role="status"
       aria-live="polite"
       aria-label={`Memuat ${storeName}`}
-      className={`fixed inset-0 z-[100] flex flex-col items-center justify-between px-6 py-10 text-white hero-surface transition-opacity duration-300 ${
+      className={`fixed inset-0 z-[100] flex items-center justify-center bg-[#F8F8F6] text-zinc-900 transition-opacity duration-300 ${
         fadingOut ? 'opacity-0 pointer-events-none' : 'opacity-100'
       }`}
     >
-      {/* Cahaya dekoratif halus */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute -top-24 right-0 h-72 w-72 rounded-full bg-white/15 blur-3xl"
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute -bottom-24 left-0 h-72 w-72 rounded-full bg-white/10 blur-3xl"
-      />
-
-      <div className="h-6" />
-
-      {/* Konten utama tengah */}
-      <div className="relative flex flex-col items-center text-center animate-rise-in">
-        <div className="rounded-[2rem] bg-white p-3.5 shadow-[0_18px_45px_-18px_rgba(24,24,27,0.3)] ring-4 ring-white/15">
-          <StoreLogo
-            size="lg"
-            logoUrl={storeConfig.logo_url}
-            logoText={storeConfig.logo_text}
-            primaryColor={accent}
+      <div className="flex flex-col items-center gap-4 animate-rise-in">
+        <div className="relative flex items-center justify-center">
+          <div
+            className="absolute -inset-3 rounded-full border-2 border-dashed animate-spin"
+            style={{ borderColor: accent, animationDuration: '3s' }}
           />
+          <div className="rounded-2xl bg-white p-4 shadow-card ring-1 ring-black/5">
+            <StoreLogo
+              size="lg"
+              logoUrl={storeConfig.logo_url}
+              logoText={storeConfig.logo_text}
+              primaryColor={accent}
+            />
+          </div>
         </div>
-
-        <h1 className="mt-6 font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
-          {storeName}
-        </h1>
-        <p className="mt-2 max-w-xs text-[13px] sm:text-sm text-white/90 leading-relaxed">
-          Belanja kebutuhan harian lokal, bayar tunai di tempat (COD) saat pesanan tiba.
-        </p>
-      </div>
-
-      {/* Indikator muat di bagian bawah */}
-      <div className="relative flex flex-col items-center gap-3 pb-[env(safe-area-inset-bottom,0px)]">
-        <div className="h-1.5 w-36 overflow-hidden rounded-full bg-white/20">
-          <div className="h-full w-1/2 rounded-full bg-white/90 animate-splash-slide" />
+        <div className="flex items-center gap-2 mt-2">
+          <Loader2 className="w-5 h-5 animate-spin" style={{ color: accent }} />
+          <span className="text-xs font-semibold text-zinc-600 tracking-wide">
+            Memuat...
+          </span>
         </div>
-        <span className="text-[12px] font-medium tracking-wide text-white/85">
-          Menyiapkan etalase toko...
-        </span>
       </div>
     </div>
   );
 };
+
